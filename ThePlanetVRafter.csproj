@@ -28,13 +28,25 @@
       <HintPath>$(GameManagedDir)\UnityEngine.CoreModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.XRModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.XRModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.SubsystemsModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.SubsystemsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <!-- Auto-deploy to game plugins folder on build -->
   <Target Name="CopyToPlugins" AfterTargets="Build" Condition="Exists('$(GameDir)\BepInEx')">
     <MakeDir Directories="$(PluginsDir)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginsDir)" />
-    <Message Importance="high" Text="Copied $(TargetFileName) to $(PluginsDir)" />
+    <ItemGroup>
+      <NativeFiles Include="$(ProjectDir)Native\x64\*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(NativeFiles)" DestinationFolder="$(PluginsDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Copied $(TargetFileName) and native files to $(PluginsDir)" />
   </Target>
 
 </Project>

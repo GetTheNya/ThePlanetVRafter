@@ -22,6 +22,12 @@ namespace ThePlanetVRafter
             Logger.LogInfo("========================================");
             Logger.LogInfo($"Hello from {MyPluginInfo.PLUGIN_NAME} v{MyPluginInfo.PLUGIN_VERSION}!");
             Logger.LogInfo("========================================");
+
+            // Configure DLL directory so all native dependencies load from BepInEx/plugins/ThePlanetVRafter
+            NativeLoader.Initialize(Info.Location, Logger);
+
+            // Check what XR capabilities Unity has registered
+            VRManager.CheckXRStatus(Logger);
         }
     }
 }
