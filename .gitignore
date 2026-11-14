@@ -1,0 +1,17 @@
+# Build results
+bin/
+obj/
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+*.user
+*.userosscache
+*.sln.docstates
+*.suo
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
