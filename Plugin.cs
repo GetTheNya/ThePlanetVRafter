@@ -1,11 +1,13 @@
+using System.Collections;
 using BepInEx;
 using BepInEx.Logging;
+using UnityEngine;
 
 namespace ThePlanetVRafter
 {
     public static class MyPluginInfo
     {
-        public const string PLUGIN_GUID = "com.getthenya.theplanetvrafter";
+        public const string PLUGIN_GUID = "com.theplanetvrafter.vr";
         public const string PLUGIN_NAME = "The Planet VRafter";
         public const string PLUGIN_VERSION = "0.1.0";
     }
@@ -20,14 +22,25 @@ namespace ThePlanetVRafter
             Logger = base.Logger;
 
             Logger.LogInfo("========================================");
-            Logger.LogInfo($"Hello from {MyPluginInfo.PLUGIN_NAME} v{MyPluginInfo.PLUGIN_VERSION}!");
+            Logger.LogInfo($" {MyPluginInfo.PLUGIN_NAME} v{MyPluginInfo.PLUGIN_VERSION}");
+            Logger.LogInfo(" Target: Meta Quest 3 / VDXR (OpenXR)");
             Logger.LogInfo("========================================");
 
-            // Configure DLL directory so all native dependencies load from BepInEx/plugins/ThePlanetVRafter
-            NativeLoader.Initialize(Info.Location, Logger);
+            NativeLoader.SetupDllDirectory(Info.Location, Logger);
+        }
 
-            // Check what XR capabilities Unity has registered
-            VRManager.CheckXRStatus(Logger);
+        private IEnumerator Start()
+        {
+            Logger.LogInfo("Waiting for graphics device to settle...");
+            yield return new WaitForSeconds(1.5f);
+
+            Logger.LogInfo("Graphics device ready. Initializing VR subsystem...");
+            VRManager.Initialize(Logger);
+        }
+
+        private void OnDestroy()
+        {
+            VRManager.Shutdown(Logger);
         }
     }
 }

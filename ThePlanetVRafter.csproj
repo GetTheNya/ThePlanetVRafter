@@ -36,17 +36,27 @@
       <HintPath>$(GameManagedDir)\UnityEngine.SubsystemsModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="Unity.XR.Management">
+      <HintPath>$(ProjectDir)Libs\Unity.XR.Management.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Unity.XR.OpenXR">
+      <HintPath>$(ProjectDir)Libs\Unity.XR.OpenXR.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
 
   <!-- Auto-deploy to game plugins folder on build -->
-  <Target Name="CopyToPlugins" AfterTargets="Build" Condition="Exists('$(GameDir)\BepInEx')">
+  <Target Name="CopyToPlugins" AfterTargets="Build" Condition="Exists('$(GameDir)\BepInEx') And '$(NoAutoDeploy)' != 'true'">
     <MakeDir Directories="$(PluginsDir)" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginsDir)" />
     <ItemGroup>
       <NativeFiles Include="$(ProjectDir)Native\x64\*.*" />
+      <LibFiles Include="$(ProjectDir)Libs\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(NativeFiles)" DestinationFolder="$(PluginsDir)" SkipUnchangedFiles="true" />
-    <Message Importance="high" Text="Copied $(TargetFileName) and native files to $(PluginsDir)" />
+    <Copy SourceFiles="@(LibFiles)" DestinationFolder="$(PluginsDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Copied $(TargetFileName), native files, and libs to $(PluginsDir)" />
   </Target>
 
 </Project>

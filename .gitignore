@@ -1,6 +1,7 @@
 # Build results
 bin/
 obj/
+dist/
 
 # Visual Studio / Rider / VS Code
 .vs/
