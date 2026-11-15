@@ -52,7 +52,7 @@ namespace ThePlanetVRafter.Config
                 "General",
                 "RenderMode",
                 OpenXRSettings.RenderMode.MultiPass,
-                new ConfigDescription("Stereoscopic OpenXR rendering mode. MultiPass (stable) or SinglePassInstanced.")
+                new ConfigDescription("Stereoscopic OpenXR rendering mode. MultiPass (required for flat game URP injection) or SinglePassInstanced.")
             );
 
             // 2. Menus & Windows UI

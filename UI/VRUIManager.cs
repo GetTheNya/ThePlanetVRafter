@@ -35,6 +35,16 @@ namespace ThePlanetVRafter.UI
             _log.LogInfo("VR UI Manager initialized!");
         }
 
+        public static void Shutdown()
+        {
+            if (_controllerGo != null)
+            {
+                Object.Destroy(_controllerGo);
+                _controllerGo = null;
+                _controller = null;
+            }
+        }
+
         public static Camera? GetActiveCamera()
         {
             if (VRUIController.ActiveCamera != null && VRUIController.ActiveCamera.enabled)

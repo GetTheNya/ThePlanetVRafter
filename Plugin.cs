@@ -46,6 +46,19 @@ namespace ThePlanetVRafter
             IsVrEnabled = true;
             Logger.LogInfo("'-vr' launch flag detected (or forced via config). Initializing VR mode...");
             NativeLoader.SetupDllDirectory(Info.Location, Logger);
+
+            // Apply Harmony patches
+            try
+            {
+                var harmony = new HarmonyLib.Harmony(MyPluginInfo.PLUGIN_GUID);
+                harmony.PatchAll();
+                Patches.PlanetChangerPatch.Initialize();
+                Logger.LogInfo("Harmony patches applied successfully!");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError($"Failed to apply Harmony patches: {ex.Message}\n{ex.StackTrace}");
+            }
         }
 
         private IEnumerator Start()
@@ -72,6 +85,8 @@ namespace ThePlanetVRafter
             if (!IsVrEnabled)
                 return;
 
+            Patches.PlanetChangerPatch.Shutdown();
+            UI.VRUIManager.Shutdown();
             VRCameraController.Shutdown();
             VRManager.Shutdown(Logger);
         }

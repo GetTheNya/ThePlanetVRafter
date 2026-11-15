@@ -67,6 +67,7 @@ namespace ThePlanetVRafter.UI
                     _cursorMaterial = new Material(uiShader);
                     _cursorMaterial.hideFlags = HideFlags.DontSave;
                     _cursorMaterial.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                    _cursorMaterial.renderQueue = 4100; // Always render on top of Overlay UI (queue 4000)
                 }
             }
 

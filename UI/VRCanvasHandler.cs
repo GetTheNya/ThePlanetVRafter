@@ -44,6 +44,10 @@ namespace ThePlanetVRafter.UI
                 _canvas.renderMode = RenderMode.WorldSpace;
             }
 
+            // Force high sorting order so UI always renders in front of 3D meshes & background objects
+            _canvas.overrideSorting = true;
+            _canvas.sortingOrder = 1000;
+
             // Disable CanvasScaler to avoid fighting worldspace dimensions & localScale
             if (_canvas.TryGetComponent<CanvasScaler>(out var scaler))
             {
@@ -198,11 +202,14 @@ namespace ThePlanetVRafter.UI
             if (!VRConfig.PreventTerrainClipping.Value)
                 return;
 
-            // 1. Globally disable ZTest on standard UI elements via default canvas material
+            _patchedMaterials.RemoveWhere(m => m == null);
+
+            // 1. Globally disable ZTest on standard UI elements via default canvas material & force overlay queue
             var defaultMat = Canvas.GetDefaultCanvasMaterial();
             if (defaultMat != null && _patchedMaterials.Add(defaultMat))
             {
                 defaultMat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                defaultMat.renderQueue = 4000;
             }
 
             // 2. Patch TextMeshPro font shared materials
@@ -214,6 +221,7 @@ namespace ThePlanetVRafter.UI
                 if (fontMat != null && _patchedMaterials.Add(fontMat))
                 {
                     fontMat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                    fontMat.renderQueue = 4000;
                 }
             }
 
@@ -228,6 +236,7 @@ namespace ThePlanetVRafter.UI
                 if (mat != null && mat != defaultMat && _patchedMaterials.Add(mat))
                 {
                     mat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                    mat.renderQueue = 4000;
                 }
             }
         }
