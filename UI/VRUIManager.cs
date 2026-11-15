@@ -37,19 +37,10 @@ namespace ThePlanetVRafter.UI
 
         public static Camera? GetActiveCamera()
         {
-            if (Camera.main != null && Camera.main.enabled)
-                return Camera.main;
+            if (VRUIController.ActiveCamera != null && VRUIController.ActiveCamera.enabled)
+                return VRUIController.ActiveCamera;
 
-            var cameras = Camera.allCameras;
-            foreach (var cam in cameras)
-            {
-                if (cam != null && cam.enabled && cam.targetTexture == null)
-                {
-                    return cam;
-                }
-            }
-
-            return null;
+            return VRUIController.UpdateActiveCamera();
         }
 
         public static void SetCurrentScene(string sceneName)
@@ -105,6 +96,37 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        public static Camera? ActiveCamera { get; private set; }
+        private static readonly Camera[] _cameraBuffer = new Camera[16];
+
+        private void Update()
+        {
+            UpdateActiveCamera();
+        }
+
+        public static Camera? UpdateActiveCamera()
+        {
+            if (Camera.main != null && Camera.main.enabled)
+            {
+                ActiveCamera = Camera.main;
+                return ActiveCamera;
+            }
+
+            int count = Camera.GetAllCameras(_cameraBuffer);
+            for (int i = 0; i < count; i++)
+            {
+                var cam = _cameraBuffer[i];
+                if (cam != null && cam.enabled && cam.targetTexture == null)
+                {
+                    ActiveCamera = cam;
+                    return ActiveCamera;
+                }
+            }
+
+            ActiveCamera = null;
+            return null;
+        }
+
         public void ScanCanvases()
         {
             var canvases = Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -113,15 +135,17 @@ namespace ThePlanetVRafter.UI
                 if (canvas == null || !canvas.isRootCanvas)
                     continue;
 
-                // Ignore canvases already managed
-                var handler = canvas.GetComponent<VRCanvasHandler>();
-                if (handler == null)
-                {
-                    _log?.LogInfo($"Converting Canvas to VR WorldSpace: '{canvas.gameObject.name}'");
-                    handler = canvas.gameObject.AddComponent<VRCanvasHandler>();
-                    handler.Initialize(canvas);
-                    _handlers.Add(handler);
-                }
+                // Ignore already processed canvases and diegetic 3D monitors inside player bases
+                if (canvas.TryGetComponent<VRCanvasHandler>(out _))
+                    continue;
+
+                if (canvas.renderMode == RenderMode.WorldSpace)
+                    continue;
+
+                _log?.LogInfo($"Converting Canvas to VR WorldSpace: '{canvas.gameObject.name}'");
+                var handler = canvas.gameObject.AddComponent<VRCanvasHandler>();
+                handler.Initialize(canvas);
+                _handlers.Add(handler);
             }
 
             _handlers.RemoveAll(h => h == null);

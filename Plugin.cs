@@ -38,17 +38,19 @@ namespace ThePlanetVRafter
         {
             float delay = VRConfig.StartupDelay.Value;
             Logger.LogInfo($"Waiting {delay:F1}s for graphics device to settle...");
-            yield return new WaitForSeconds(delay);
+            yield return new WaitForSecondsRealtime(delay);
 
             Logger.LogInfo("Graphics device ready. Initializing VR subsystem...");
             if (VRManager.Initialize(Logger))
             {
                 VRUIManager.Initialize(this, Logger);
+                VRCameraController.Initialize(this, Logger);
             }
         }
 
         private void OnDestroy()
         {
+            VRCameraController.Shutdown();
             VRManager.Shutdown(Logger);
         }
     }

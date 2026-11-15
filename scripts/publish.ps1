@@ -10,7 +10,18 @@ $projectDir = Resolve-Path (Join-Path $scriptDir "..")
 Set-Location $projectDir
 
 Write-Host "=== Building The Planet VRafter ($Configuration) ===" -ForegroundColor Cyan
+
+$builtDll = "$projectDir\bin\$Configuration\netstandard2.1\ThePlanetVRafter.dll"
+if (Test-Path $builtDll) {
+    Remove-Item $builtDll -Force
+}
+
 dotnet build -c $Configuration -p:NoAutoDeploy=true
+
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "=== Build failed (exit code $LASTEXITCODE). Aborting ZIP creation. ===" -ForegroundColor Red
+    exit $LASTEXITCODE
+}
 
 $distDir = Join-Path $projectDir "dist"
 $stagingDir = Join-Path $distDir "staging"

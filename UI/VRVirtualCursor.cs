@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
@@ -13,6 +14,7 @@ namespace ThePlanetVRafter.UI
     {
         private static Sprite? _cursorSprite;
         private static Material? _cursorMaterial;
+        private static readonly List<VRVirtualCursor> _activeCursors = new List<VRVirtualCursor>();
 
         private RectTransform? _rectTransform;
         private Image? _cursorImage;
@@ -26,6 +28,24 @@ namespace ThePlanetVRafter.UI
             var cursor = cursorGo.GetComponent<VRVirtualCursor>();
             cursor.Initialize(canvas);
             return cursor;
+        }
+
+        private void OnEnable()
+        {
+            if (!_activeCursors.Contains(this))
+            {
+                _activeCursors.Add(this);
+            }
+        }
+
+        private void OnDisable()
+        {
+            _activeCursors.Remove(this);
+        }
+
+        private void OnDestroy()
+        {
+            _activeCursors.Remove(this);
         }
 
         private void Initialize(Canvas canvas)
@@ -61,8 +81,11 @@ namespace ThePlanetVRafter.UI
             _rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             _rectTransform.pivot = new Vector2(0.5f, 0.5f);
 
-            // Put cursor in front of all other UI elements
-            transform.SetAsLastSibling();
+            // Put cursor in front of other UI elements without redundant re-sorting
+            if (transform.parent != null && transform.GetSiblingIndex() < transform.parent.childCount - 1)
+            {
+                transform.SetAsLastSibling();
+            }
         }
 
         private void LateUpdate()
@@ -81,10 +104,20 @@ namespace ThePlanetVRafter.UI
                               _parentCanvas.gameObject.activeInHierarchy &&
                               _parentCanvas.enabled;
 
-            _cursorImage.enabled = shouldShow;
-
-            if (!_cursorImage.enabled)
+            if (!shouldShow)
+            {
+                _cursorImage.enabled = false;
                 return;
+            }
+
+            // Ensure virtual cursor only renders on the active foreground menu canvas
+            if (!IsForegroundCursor())
+            {
+                _cursorImage.enabled = false;
+                return;
+            }
+
+            _cursorImage.enabled = true;
 
             // Update live color and size from config
             _cursorImage.color = VRConfig.CursorColor.Value;
@@ -94,8 +127,11 @@ namespace ThePlanetVRafter.UI
                 _rectTransform.sizeDelta = new Vector2(size, size);
             }
 
-            // Ensure cursor stays on top
-            transform.SetAsLastSibling();
+            // Ensure cursor stays on top without redundant hierarchy re-sorting
+            if (transform.parent != null && transform.GetSiblingIndex() < transform.parent.childCount - 1)
+            {
+                transform.SetAsLastSibling();
+            }
 
             Vector2 screenPos = GetCurrentMousePosition();
             Camera eventCamera = _parentCanvas.worldCamera != null ? _parentCanvas.worldCamera : Camera.main;
@@ -108,6 +144,28 @@ namespace ThePlanetVRafter.UI
                     _rectTransform.localPosition = localPoint;
                 }
             }
+        }
+
+        private bool IsForegroundCursor()
+        {
+            if (_activeCursors.Count <= 1)
+                return true;
+
+            // Only show on the canvas with the highest sortingOrder or active foreground
+            for (int i = 0; i < _activeCursors.Count; i++)
+            {
+                var other = _activeCursors[i];
+                if (other == null || other == this || other._parentCanvas == null)
+                    continue;
+
+                if (!other._parentCanvas.gameObject.activeInHierarchy || !other._parentCanvas.enabled)
+                    continue;
+
+                if (other._parentCanvas.sortingOrder > _parentCanvas!.sortingOrder)
+                    return false;
+            }
+
+            return true;
         }
 
         private static Vector2 GetCurrentMousePosition()

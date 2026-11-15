@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
+using TMPro;
 using ThePlanetVRafter.Config;
 
 namespace ThePlanetVRafter.UI
@@ -20,19 +21,33 @@ namespace ThePlanetVRafter.UI
         private Vector3 _anchorPosition;
         private Quaternion _anchorRotation;
 
-        private static readonly Dictionary<Material, Material> _materialCache = new Dictionary<Material, Material>();
+        private static readonly HashSet<Material> _patchedMaterials = new HashSet<Material>();
 
         public Canvas? Canvas => _canvas;
+        public bool IsHud { get; private set; }
 
         public void Initialize(Canvas canvas)
         {
             _canvas = canvas;
             _rectTransform = canvas.GetComponent<RectTransform>();
 
+            // Identify whether this canvas is the in-game HUD
+            IsHud = !VRUIManager.IsIntroScene && (
+                canvas.GetComponentInChildren<SpaceCraft.BaseHudHandler>(true) != null ||
+                canvas.GetComponentInChildren<SpaceCraft.CanvasCompass>(true) != null ||
+                canvas.gameObject.name.IndexOf("hud", System.StringComparison.OrdinalIgnoreCase) >= 0
+            ) && canvas.GetComponentInChildren<SpaceCraft.UiWindow>(true) == null;
+
             // Convert to WorldSpace
             if (_canvas.renderMode != RenderMode.WorldSpace)
             {
                 _canvas.renderMode = RenderMode.WorldSpace;
+            }
+
+            // Disable CanvasScaler to avoid fighting worldspace dimensions & localScale
+            if (_canvas.TryGetComponent<CanvasScaler>(out var scaler))
+            {
+                scaler.enabled = false;
             }
 
             // Ensure GraphicRaycaster is attached for pointer events
@@ -52,8 +67,11 @@ namespace ThePlanetVRafter.UI
                 }
             }
 
-            // Create in-VR mouse cursor
-            VRVirtualCursor.Create(_canvas);
+            // Create in-VR mouse cursor only on interactive menus/windows (not on HUD)
+            if (!IsHud)
+            {
+                VRVirtualCursor.Create(_canvas);
+            }
 
             // Apply ZTest Always to avoid terrain/prop clipping
             ApplyOverlayShader(_canvas);
@@ -78,33 +96,49 @@ namespace ThePlanetVRafter.UI
 
             bool isWindowOpen = IsWindowOrMenuOpen();
 
-            if (isWindowOpen)
+            if (IsHud)
             {
-                // In menu/inventory: anchor in 3D world space at the moment it opened
-                if (!_isAnchored)
+                // Hide HUD canvas when a menu/inventory is open to prevent depth clutter
+                if (_canvas.enabled == isWindowOpen)
                 {
-                    AnchorToCamera(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
-                    _isAnchored = true;
+                    _canvas.enabled = !isWindowOpen;
                 }
 
-                transform.position = _anchorPosition;
-                transform.rotation = _anchorRotation;
-                transform.localScale = Vector3.one * VRConfig.MenuScale.Value;
+                if (!isWindowOpen)
+                {
+                    // Smooth follow with frame-rate independent exponential decay
+                    Vector3 forward = activeCam.transform.forward;
+                    Vector3 targetPos = activeCam.transform.position + forward * VRConfig.HudDistance.Value;
+                    Quaternion targetRot = Quaternion.LookRotation(forward, activeCam.transform.up);
+
+                    float t = 1f - Mathf.Exp(-VRConfig.HudFollowSpeed.Value * Time.unscaledDeltaTime);
+                    transform.position = Vector3.Lerp(transform.position, targetPos, t);
+                    transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, t);
+                    transform.localScale = Vector3.one * VRConfig.HudScale.Value;
+                }
             }
             else
             {
-                // Normal gameplay (HUD): follow player camera smoothly
-                _isAnchored = false;
+                if (isWindowOpen)
+                {
+                    // In menu/inventory: anchor in 3D world space at the moment it opened
+                    if (!_isAnchored)
+                    {
+                        AnchorToCamera(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
+                        _isAnchored = true;
 
-                Vector3 forward = activeCam.transform.forward;
-                Vector3 targetPos = activeCam.transform.position + forward * VRConfig.HudDistance.Value;
-                Quaternion targetRot = Quaternion.LookRotation(forward, activeCam.transform.up);
+                        // Ensure dynamic elements (e.g. inventory icons, tooltips) get overlay shaders
+                        ApplyOverlayShader(_canvas);
+                    }
 
-                // Smooth follow for comfortable HUD
-                float followSpeed = VRConfig.HudFollowSpeed.Value;
-                transform.position = Vector3.Lerp(transform.position, targetPos, Time.unscaledDeltaTime * followSpeed);
-                transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.unscaledDeltaTime * followSpeed);
-                transform.localScale = Vector3.one * VRConfig.HudScale.Value;
+                    transform.position = _anchorPosition;
+                    transform.rotation = _anchorRotation;
+                    transform.localScale = Vector3.one * VRConfig.MenuScale.Value;
+                }
+                else
+                {
+                    _isAnchored = false;
+                }
             }
         }
 
@@ -114,11 +148,17 @@ namespace ThePlanetVRafter.UI
             if (activeCam == null)
                 return;
 
-            bool isWindowOpen = IsWindowOrMenuOpen();
-            float dist = isWindowOpen ? VRConfig.MenuDistance.Value : VRConfig.HudDistance.Value;
-            float scale = isWindowOpen ? VRConfig.MenuScale.Value : VRConfig.HudScale.Value;
-
-            AnchorToCamera(activeCam, dist, scale);
+            if (IsHud)
+            {
+                Vector3 forward = activeCam.transform.forward;
+                transform.position = activeCam.transform.position + forward * VRConfig.HudDistance.Value;
+                transform.rotation = Quaternion.LookRotation(forward, activeCam.transform.up);
+                transform.localScale = Vector3.one * VRConfig.HudScale.Value;
+            }
+            else
+            {
+                AnchorToCamera(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
+            }
         }
 
         private void AnchorToCamera(Camera cam, float distance, float scale)
@@ -153,29 +193,42 @@ namespace ThePlanetVRafter.UI
             return false;
         }
 
-        private static void ApplyOverlayShader(Canvas canvas)
+        public static void ApplyOverlayShader(Canvas canvas)
         {
             if (!VRConfig.PreventTerrainClipping.Value)
                 return;
 
+            // 1. Globally disable ZTest on standard UI elements via default canvas material
+            var defaultMat = Canvas.GetDefaultCanvasMaterial();
+            if (defaultMat != null && _patchedMaterials.Add(defaultMat))
+            {
+                defaultMat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+            }
+
+            // 2. Patch TextMeshPro font shared materials
+            var tmpTexts = canvas.GetComponentsInChildren<TMP_Text>(true);
+            foreach (var tmp in tmpTexts)
+            {
+                if (tmp == null) continue;
+                var fontMat = tmp.fontSharedMaterial;
+                if (fontMat != null && _patchedMaterials.Add(fontMat))
+                {
+                    fontMat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                }
+            }
+
+            // 3. Patch custom Graphic materials
             var graphics = canvas.GetComponentsInChildren<Graphic>(true);
             foreach (var graphic in graphics)
             {
-                if (graphic == null || graphic.materialForRendering == null)
-                    continue;
+                if (graphic == null) continue;
+                if (graphic.GetComponent<VRVirtualCursor>() != null) continue;
 
-                // Never overwrite the virtual cursor's dedicated sprite material
-                if (graphic.GetComponent<VRVirtualCursor>() != null)
-                    continue;
-
-                Material mat = graphic.materialForRendering;
-                if (!_materialCache.TryGetValue(mat, out var overlayMat))
+                Material mat = graphic.material;
+                if (mat != null && mat != defaultMat && _patchedMaterials.Add(mat))
                 {
-                    overlayMat = new Material(mat);
-                    overlayMat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
-                    _materialCache[mat] = overlayMat;
+                    mat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
                 }
-                graphic.material = overlayMat;
             }
         }
     }

@@ -56,6 +56,10 @@
       <HintPath>$(GameManagedDir)\Unity.TextMeshPro.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="Unity.Netcode.Runtime">
+      <HintPath>$(GameManagedDir)\Unity.Netcode.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Unity.XR.Management">
       <HintPath>$(ProjectDir)Libs\Unity.XR.Management.dll</HintPath>
       <Private>true</Private>
