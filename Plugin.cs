@@ -1,4 +1,6 @@
+using System;
 using System.Collections;
+using System.Text.RegularExpressions;
 using BepInEx;
 using BepInEx.Logging;
 using UnityEngine;
@@ -18,6 +20,7 @@ namespace ThePlanetVRafter
     public class Plugin : BaseUnityPlugin
     {
         internal static new ManualLogSource Logger { get; private set; } = null!;
+        public static bool IsVrEnabled { get; private set; }
 
         private void Awake()
         {
@@ -31,11 +34,27 @@ namespace ThePlanetVRafter
             // Initialize BepInEx Configuration Manager
             VRConfig.Initialize(Config);
 
+            // Check for -vr launch argument
+            bool hasVrArg = HasVrArgument();
+            if (VRConfig.RequireVrFlag.Value && !hasVrArg)
+            {
+                Logger.LogInfo("No '-vr' launch flag detected. VR mode disabled; running in standard flat desktop mode.");
+                IsVrEnabled = false;
+                return;
+            }
+
+            IsVrEnabled = true;
+            Logger.LogInfo("'-vr' launch flag detected (or forced via config). Initializing VR mode...");
             NativeLoader.SetupDllDirectory(Info.Location, Logger);
         }
 
         private IEnumerator Start()
         {
+            if (!IsVrEnabled)
+            {
+                yield break;
+            }
+
             float delay = VRConfig.StartupDelay.Value;
             Logger.LogInfo($"Waiting {delay:F1}s for graphics device to settle...");
             yield return new WaitForSecondsRealtime(delay);
@@ -50,8 +69,37 @@ namespace ThePlanetVRafter
 
         private void OnDestroy()
         {
+            if (!IsVrEnabled)
+                return;
+
             VRCameraController.Shutdown();
             VRManager.Shutdown(Logger);
+        }
+
+        private static bool HasVrArgument()
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            for (int i = 0; i < args.Length; i++)
+            {
+                string a = args[i].Trim();
+                if (string.Equals(a, "-vr", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(a, "--vr", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(a, "/vr", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            string cmdLine = Environment.CommandLine;
+            if (!string.IsNullOrEmpty(cmdLine))
+            {
+                if (Regex.IsMatch(cmdLine, @"(?:\s|^)[-/]{1,2}vr(?:\s|$)", RegexOptions.IgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

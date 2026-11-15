@@ -11,6 +11,7 @@ namespace ThePlanetVRafter.Config
     public static class VRConfig
     {
         // --- General & Initialization ---
+        public static ConfigEntry<bool> RequireVrFlag { get; private set; } = null!;
         public static ConfigEntry<float> StartupDelay { get; private set; } = null!;
         public static ConfigEntry<OpenXRSettings.RenderMode> RenderMode { get; private set; } = null!;
 
@@ -32,6 +33,13 @@ namespace ThePlanetVRafter.Config
         public static void Initialize(ConfigFile config)
         {
             // 1. General
+            RequireVrFlag = config.Bind(
+                "General",
+                "RequireVrFlag",
+                true,
+                new ConfigDescription("When true, the mod only initializes VR if the '-vr' command line argument is present. Allows running the game in standard flat mode when launched normally.")
+            );
+
             StartupDelay = config.Bind(
                 "General",
                 "StartupDelay",
