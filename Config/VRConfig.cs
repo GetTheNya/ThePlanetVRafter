@@ -1,0 +1,123 @@
+using BepInEx.Configuration;
+using UnityEngine;
+using UnityEngine.XR.OpenXR;
+
+namespace ThePlanetVRafter.Config
+{
+    /// <summary>
+    /// Centralized configuration manager for The Planet VRafter mod.
+    /// Exposes settings via BepInEx ConfigFile (auto-saved to BepInEx/config/com.theplanetvrafter.vr.cfg).
+    /// </summary>
+    public static class VRConfig
+    {
+        // --- General & Initialization ---
+        public static ConfigEntry<float> StartupDelay { get; private set; } = null!;
+        public static ConfigEntry<OpenXRSettings.RenderMode> RenderMode { get; private set; } = null!;
+
+        // --- Menus & Windows UI ---
+        public static ConfigEntry<float> MenuDistance { get; private set; } = null!;
+        public static ConfigEntry<float> MenuScale { get; private set; } = null!;
+
+        // --- In-Game HUD ---
+        public static ConfigEntry<float> HudDistance { get; private set; } = null!;
+        public static ConfigEntry<float> HudScale { get; private set; } = null!;
+        public static ConfigEntry<float> HudFollowSpeed { get; private set; } = null!;
+        public static ConfigEntry<bool> PreventTerrainClipping { get; private set; } = null!;
+
+        // --- In-VR Virtual Cursor ---
+        public static ConfigEntry<bool> EnableVirtualCursor { get; private set; } = null!;
+        public static ConfigEntry<float> CursorSize { get; private set; } = null!;
+        public static ConfigEntry<Color> CursorColor { get; private set; } = null!;
+
+        public static void Initialize(ConfigFile config)
+        {
+            // 1. General
+            StartupDelay = config.Bind(
+                "General",
+                "StartupDelay",
+                1.5f,
+                new ConfigDescription("Seconds to wait on game launch for graphics device to settle before initializing VR.",
+                    new AcceptableValueRange<float>(0.5f, 5.0f))
+            );
+
+            RenderMode = config.Bind(
+                "General",
+                "RenderMode",
+                OpenXRSettings.RenderMode.MultiPass,
+                new ConfigDescription("Stereoscopic OpenXR rendering mode. MultiPass (stable) or SinglePassInstanced.")
+            );
+
+            // 2. Menus & Windows UI
+            MenuDistance = config.Bind(
+                "UI - Menus & Windows",
+                "MenuDistance",
+                1.8f,
+                new ConfigDescription("Distance in meters from player head to floating menus, inventory, and crafting screens.",
+                    new AcceptableValueRange<float>(0.5f, 5.0f))
+            );
+
+            MenuScale = config.Bind(
+                "UI - Menus & Windows",
+                "MenuScale",
+                0.001f,
+                new ConfigDescription("Scale factor for 3D menus and windows (0.001 = ~1.92m wide for 1080p).",
+                    new AcceptableValueRange<float>(0.0002f, 0.005f))
+            );
+
+            // 3. In-Game HUD
+            HudDistance = config.Bind(
+                "UI - In-Game HUD",
+                "HudDistance",
+                1.25f,
+                new ConfigDescription("Distance in meters from player head to in-game HUD gauges, oxygen, and compass.",
+                    new AcceptableValueRange<float>(0.5f, 3.0f))
+            );
+
+            HudScale = config.Bind(
+                "UI - In-Game HUD",
+                "HudScale",
+                0.00075f,
+                new ConfigDescription("Scale factor for in-game HUD gauges and indicators.",
+                    new AcceptableValueRange<float>(0.0001f, 0.003f))
+            );
+
+            HudFollowSpeed = config.Bind(
+                "UI - In-Game HUD",
+                "HudFollowSpeed",
+                12.0f,
+                new ConfigDescription("Smoothing speed for HUD following gaze rotation. Higher values follow faster.",
+                    new AcceptableValueRange<float>(1.0f, 30.0f))
+            );
+
+            PreventTerrainClipping = config.Bind(
+                "UI - In-Game HUD",
+                "PreventTerrainClipping",
+                true,
+                new ConfigDescription("Forces UI shaders to render through terrain and rocks, preventing geometry clipping.")
+            );
+
+            // 4. In-VR Virtual Cursor
+            EnableVirtualCursor = config.Bind(
+                "UI - Virtual Cursor",
+                "EnableVirtualCursor",
+                true,
+                new ConfigDescription("Renders a glowing in-headset mouse reticle on 3D UI screens when mouse is unlocked.")
+            );
+
+            CursorSize = config.Bind(
+                "UI - Virtual Cursor",
+                "CursorSize",
+                28.0f,
+                new ConfigDescription("Diameter in UI pixels of the virtual mouse pointer.",
+                    new AcceptableValueRange<float>(8.0f, 64.0f))
+            );
+
+            CursorColor = config.Bind(
+                "UI - Virtual Cursor",
+                "CursorColor",
+                new Color(0.2f, 0.85f, 1f, 0.95f),
+                new ConfigDescription("RGBA color of the in-headset virtual cursor reticle.")
+            );
+        }
+    }
+}

@@ -5,6 +5,7 @@ using UnityEngine.XR;
 using UnityEngine.XR.Management;
 using UnityEngine.XR.OpenXR;
 using BepInEx.Logging;
+using ThePlanetVRafter.Config;
 
 namespace ThePlanetVRafter
 {
@@ -34,7 +35,8 @@ namespace ThePlanetVRafter
                 _generalSettings.Manager = _managerSettings;
 
                 var openXrLoader = ScriptableObject.CreateInstance<OpenXRLoader>();
-                OpenXRSettings.Instance.renderMode = OpenXRSettings.RenderMode.MultiPass;
+                OpenXRSettings.Instance.renderMode = VRConfig.RenderMode.Value;
+                log.LogInfo($"Configured OpenXR RenderMode: {VRConfig.RenderMode.Value}");
 
 #pragma warning disable CS0618
                 _managerSettings.loaders.Add(openXrLoader);
