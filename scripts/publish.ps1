@@ -31,7 +31,13 @@ if (Test-Path $stagingDir) {
     Remove-Item $stagingDir -Recurse -Force
 }
 if (Test-Path $zipPath) {
-    Remove-Item $zipPath -Force
+    try {
+        Remove-Item $zipPath -Force -ErrorAction Stop
+    } catch {
+        Write-Host "=== ERROR: '$zipPath' is locked by another program! ===" -ForegroundColor Red
+        Write-Host "Please close File Explorer, 7-Zip, or any archive viewer that currently has the ZIP file open, then re-run publish." -ForegroundColor Yellow
+        exit 1
+    }
 }
 
 New-Item -ItemType Directory -Force -Path $stagingDir | Out-Null
@@ -46,8 +52,8 @@ $pluginStaging = Join-Path $stagingDir "BepInEx\plugins\ThePlanetVRafter"
 New-Item -ItemType Directory -Force -Path $pluginStaging | Out-Null
 
 Copy-Item "$projectDir\bin\$Configuration\netstandard2.1\ThePlanetVRafter.dll" -Destination "$pluginStaging\ThePlanetVRafter.dll" -Force
-Copy-Item "$projectDir\Libs\Unity.XR.Management.dll" -Destination "$pluginStaging\Unity.XR.Management.dll" -Force
-Copy-Item "$projectDir\Libs\Unity.XR.OpenXR.dll" -Destination "$pluginStaging\Unity.XR.OpenXR.dll" -Force
+Copy-Item "$projectDir\Libs\*.dll" -Destination "$pluginStaging\" -Force
+Copy-Item "$projectDir\Assets\*" -Destination "$pluginStaging" -Recurse -Force
 
 # 3. Native Plugins into Planet Crafter_Data\Plugins
 $nativePluginsStaging = Join-Path $stagingDir "Planet Crafter_Data\Plugins"

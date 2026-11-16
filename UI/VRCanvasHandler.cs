@@ -98,7 +98,7 @@ namespace ThePlanetVRafter.UI
                 _canvas.worldCamera = activeCam;
             }
 
-            bool isWindowOpen = IsWindowOrMenuOpen();
+            bool isWindowOpen = IsAnyWindowOrMenuOpen();
 
             if (IsHud)
             {
@@ -184,7 +184,7 @@ namespace ThePlanetVRafter.UI
             transform.localScale = Vector3.one * scale;
         }
 
-        private bool IsWindowOrMenuOpen()
+        public static bool IsAnyWindowOrMenuOpen()
         {
             // In main menu (Intro), always treated as menu
             if (VRUIManager.IsIntroScene)

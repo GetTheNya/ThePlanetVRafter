@@ -19,6 +19,8 @@ namespace ThePlanetVRafter.UI
 
         public static bool IsIntroScene { get; private set; } = true;
 
+        public static IReadOnlyList<VRCanvasHandler> Handlers => _controller != null ? _controller.Handlers : System.Array.Empty<VRCanvasHandler>();
+
         public static void Initialize(MonoBehaviour host, ManualLogSource log)
         {
             _log = log;
@@ -72,6 +74,8 @@ namespace ThePlanetVRafter.UI
     {
         private ManualLogSource? _log;
         private readonly List<VRCanvasHandler> _handlers = new List<VRCanvasHandler>();
+
+        public List<VRCanvasHandler> Handlers => _handlers;
 
         public void Initialize(ManualLogSource log)
         {

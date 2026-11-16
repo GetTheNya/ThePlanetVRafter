@@ -27,8 +27,8 @@ PLUGIN_STAGING="${STAGING_DIR}/BepInEx/plugins/ThePlanetVRafter"
 mkdir -p "${PLUGIN_STAGING}"
 
 cp "${PROJECT_DIR}/bin/${CONFIGURATION}/netstandard2.1/ThePlanetVRafter.dll" "${PLUGIN_STAGING}/"
-cp "${PROJECT_DIR}/Libs/Unity.XR.Management.dll" "${PLUGIN_STAGING}/"
-cp "${PROJECT_DIR}/Libs/Unity.XR.OpenXR.dll" "${PLUGIN_STAGING}/"
+cp "${PROJECT_DIR}/Libs/"*.dll "${PLUGIN_STAGING}/"
+cp -r "${PROJECT_DIR}/Assets/"* "${PLUGIN_STAGING}/"
 
 # 3. Native Plugins
 NATIVE_STAGING="${STAGING_DIR}/Planet Crafter_Data/Plugins"

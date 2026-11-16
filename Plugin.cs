@@ -6,6 +6,7 @@ using BepInEx.Logging;
 using UnityEngine;
 using ThePlanetVRafter.Config;
 using ThePlanetVRafter.UI;
+using ThePlanetVRafter.VR;
 
 namespace ThePlanetVRafter
 {
@@ -77,6 +78,7 @@ namespace ThePlanetVRafter
             {
                 VRUIManager.Initialize(this, Logger);
                 VRCameraController.Initialize(this, Logger);
+                VRControllerManager.Initialize(this, Logger);
             }
         }
 
@@ -86,7 +88,8 @@ namespace ThePlanetVRafter
                 return;
 
             Patches.PlanetChangerPatch.Shutdown();
-            UI.VRUIManager.Shutdown();
+            VRControllerManager.Shutdown();
+            VRUIManager.Shutdown();
             VRCameraController.Shutdown();
             VRManager.Shutdown(Logger);
         }

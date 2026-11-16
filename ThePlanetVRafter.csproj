@@ -36,6 +36,14 @@
       <HintPath>$(GameManagedDir)\UnityEngine.SubsystemsModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.AssetBundleModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.AssetBundleModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.PhysicsModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityEngine.UI">
       <HintPath>$(GameManagedDir)\UnityEngine.UI.dll</HintPath>
       <Private>false</Private>
@@ -60,6 +68,10 @@
       <HintPath>$(GameManagedDir)\Unity.Netcode.Runtime.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="Unity.RenderPipelines.Universal.Runtime">
+      <HintPath>$(GameManagedDir)\Unity.RenderPipelines.Universal.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Unity.XR.Management">
       <HintPath>$(ProjectDir)Libs\Unity.XR.Management.dll</HintPath>
       <Private>true</Private>
@@ -68,6 +80,16 @@
       <HintPath>$(ProjectDir)Libs\Unity.XR.OpenXR.dll</HintPath>
       <Private>true</Private>
     </Reference>
+    <Reference Include="UnityEngine.SpatialTracking">
+      <HintPath>$(ProjectDir)Libs\UnityEngine.SpatialTracking.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Assets\theplanetvrafter_controllers">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
   <!-- Auto-deploy to game plugins folder on build -->
@@ -77,10 +99,12 @@
     <ItemGroup>
       <NativeFiles Include="$(ProjectDir)Native\x64\*.*" />
       <LibFiles Include="$(ProjectDir)Libs\*.*" />
+      <AssetBundleFiles Include="$(ProjectDir)Assets\*.*" />
     </ItemGroup>
     <Copy SourceFiles="@(NativeFiles)" DestinationFolder="$(PluginsDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(LibFiles)" DestinationFolder="$(PluginsDir)" SkipUnchangedFiles="true" />
-    <Message Importance="high" Text="Copied $(TargetFileName), native files, and libs to $(PluginsDir)" />
+    <Copy SourceFiles="@(AssetBundleFiles)" DestinationFolder="$(PluginsDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Copied $(TargetFileName), native files, libs, and Assets to $(PluginsDir)" />
   </Target>
 
 </Project>

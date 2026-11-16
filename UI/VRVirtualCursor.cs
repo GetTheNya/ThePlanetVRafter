@@ -16,6 +16,16 @@ namespace ThePlanetVRafter.UI
         private static Material? _cursorMaterial;
         private static readonly List<VRVirtualCursor> _activeCursors = new List<VRVirtualCursor>();
 
+        /// <summary>
+        /// Canvas currently hit by the VR controller laser pointer.
+        /// </summary>
+        public static Canvas? LaserTargetCanvas { get; set; }
+
+        /// <summary>
+        /// Local RectTransform coordinate on the target canvas hit by the laser.
+        /// </summary>
+        public static Vector2? LaserLocalPositionOverride { get; set; }
+
         private RectTransform? _rectTransform;
         private Image? _cursorImage;
         private Canvas? _parentCanvas;
@@ -100,8 +110,11 @@ namespace ThePlanetVRafter.UI
                 return;
             }
 
-            // Show cursor only when cursor is unlocked (menus, inventory, dialogs) and canvas is visible
-            bool shouldShow = (Cursor.visible || Cursor.lockState != CursorLockMode.Locked) &&
+            bool isLaserAiming = LaserTargetCanvas == _parentCanvas && LaserLocalPositionOverride.HasValue;
+
+            // Show cursor when laser is pointing directly at this canvas,
+            // or when cursor is unlocked (menus, inventory, dialogs) and canvas is visible
+            bool shouldShow = (isLaserAiming || Cursor.visible || Cursor.lockState != CursorLockMode.Locked || VRUIManager.IsIntroScene) &&
                               _parentCanvas.gameObject.activeInHierarchy &&
                               _parentCanvas.enabled;
 
@@ -111,8 +124,8 @@ namespace ThePlanetVRafter.UI
                 return;
             }
 
-            // Ensure virtual cursor only renders on the active foreground menu canvas
-            if (!IsForegroundCursor())
+            // Ensure virtual cursor only renders on the active foreground menu canvas when not laser-driven
+            if (!isLaserAiming && !IsForegroundCursor())
             {
                 _cursorImage.enabled = false;
                 return;
@@ -134,15 +147,22 @@ namespace ThePlanetVRafter.UI
                 transform.SetAsLastSibling();
             }
 
-            Vector2 screenPos = GetCurrentMousePosition();
-            Camera eventCamera = _parentCanvas.worldCamera != null ? _parentCanvas.worldCamera : Camera.main;
-
-            var canvasRect = _parentCanvas.GetComponent<RectTransform>();
-            if (canvasRect != null && eventCamera != null)
+            if (isLaserAiming)
             {
-                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screenPos, eventCamera, out Vector2 localPoint))
+                _rectTransform.localPosition = LaserLocalPositionOverride!.Value;
+            }
+            else
+            {
+                Vector2 screenPos = GetCurrentMousePosition();
+                Camera eventCamera = _parentCanvas.worldCamera != null ? _parentCanvas.worldCamera : Camera.main;
+
+                var canvasRect = _parentCanvas.GetComponent<RectTransform>();
+                if (canvasRect != null && eventCamera != null)
                 {
-                    _rectTransform.localPosition = localPoint;
+                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screenPos, eventCamera, out Vector2 localPoint))
+                    {
+                        _rectTransform.localPosition = localPoint;
+                    }
                 }
             }
         }
