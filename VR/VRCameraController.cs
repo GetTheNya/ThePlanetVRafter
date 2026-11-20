@@ -5,6 +5,7 @@ using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using BepInEx.Logging;
 using SpaceCraft;
+using ThePlanetVRafter.UI;
 
 namespace ThePlanetVRafter.VR
 {
@@ -13,27 +14,46 @@ namespace ThePlanetVRafter.VR
     /// In gameplay: wraps player Camera in VRCameraRig so player body controller rotates
     /// Yaw without fighting or locking HMD head tracking on the child Camera.
     /// In menus: wraps menu Camera in VRMenuRig with VRHeadTracker for 1:1 room head look.
+    /// Single owner of the active rig transform.
     /// </summary>
     public class VRCameraController : MonoBehaviour
     {
         private static ManualLogSource? _log;
         private static GameObject? _controllerGo;
-        private static VRCameraController? _instance;
+        private static bool _isQuitting;
+        private bool _subsystemsRunning;
+
+        public static Transform? ActiveRig { get; private set; }
+        public static event Action<Transform>? OnRigChanged;
 
         private PlayerLookable? _currentLookable;
-        private Camera? _currentPlayerCam;
         private Camera? _currentMenuCam;
+        private float _lastLookableSearchTime = float.NegativeInfinity;
 
-        public static void Initialize(MonoBehaviour host, ManualLogSource log)
+        private static readonly FieldInfo? s_PitchField = typeof(PlayerLookable).GetField("_pitch", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo? s_CamField = typeof(PlayerLookable).GetField("_camera", BindingFlags.NonPublic | BindingFlags.Instance);
+
+        private static void SetActiveRig(Transform? rig)
+        {
+            if (ActiveRig == rig) return;
+            ActiveRig = rig;
+            if (rig != null)
+            {
+                OnRigChanged?.Invoke(rig);
+            }
+        }
+
+        public static void Initialize(ManualLogSource log)
         {
             _log = log;
+            _isQuitting = false;
             _log.LogInfo("Initializing VR Camera Controller...");
 
             if (_controllerGo == null)
             {
                 _controllerGo = new GameObject("VRCameraController");
                 DontDestroyOnLoad(_controllerGo);
-                _instance = _controllerGo.AddComponent<VRCameraController>();
+                _controllerGo.AddComponent<VRCameraController>();
             }
 
             _log.LogInfo("VR Camera Controller initialized!");
@@ -41,16 +61,18 @@ namespace ThePlanetVRafter.VR
 
         public static void Shutdown()
         {
+            _isQuitting = true;
+            SetActiveRig(null);
             if (_controllerGo != null)
             {
                 Destroy(_controllerGo);
                 _controllerGo = null;
-                _instance = null;
             }
         }
 
         private void Awake()
         {
+            _isQuitting = false;
             SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
@@ -61,25 +83,24 @@ namespace ThePlanetVRafter.VR
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            if (mode != LoadSceneMode.Single)
+                return;
+
             _currentLookable = null;
-            _currentPlayerCam = null;
             _currentMenuCam = null;
+            _lastLookableSearchTime = float.NegativeInfinity;
+            SetActiveRig(null);
         }
 
         private void Update()
         {
-            // Keep subsystems running if they were delayed in starting
-            if (VRManager.DisplaySubsystem != null && !VRManager.DisplaySubsystem.running)
-            {
-                VRManager.DisplaySubsystem.Start();
-            }
-            if (VRManager.InputSubsystem != null && !VRManager.InputSubsystem.running)
-            {
-                VRManager.InputSubsystem.Start();
-            }
+            if (_isQuitting || VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized)
+                return;
 
-            // 1. In Gameplay: Rig player camera if PlayerLookable exists
-            if (_currentLookable == null || _currentLookable.m_Camera == null || _currentLookable.m_Camera.name != "VRCameraRig")
+            EnsureSubsystemsRunning();
+
+            // 1. In Gameplay: Rig player camera if PlayerLookable exists (skip full-scene searches in Intro/Menu)
+            if (!VRUIManager.IsIntroScene && (_currentLookable == null || _currentLookable.m_Camera == null || _currentLookable.m_Camera.name != "VRCameraRig"))
             {
                 CheckAndSetupPlayerCamera();
             }
@@ -88,6 +109,37 @@ namespace ThePlanetVRafter.VR
             if (_currentLookable == null)
             {
                 CheckAndSetupMenuCamera();
+            }
+        }
+
+        private void EnsureSubsystemsRunning()
+        {
+            if (_subsystemsRunning || _isQuitting || VRManager.IsShuttingDown || !VRManager.IsInitialized)
+                return;
+
+            try
+            {
+                var display = VRManager.DisplaySubsystem;
+                if (display != null && !display.running)
+                {
+                    display.Start();
+                }
+
+                var input = VRManager.InputSubsystem;
+                if (input != null && !input.running)
+                {
+                    input.Start();
+                }
+
+                if ((display == null || display.running) && (input == null || input.running))
+                {
+                    _subsystemsRunning = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                // Subsystems may be shutting down or in transition natively; swallow to prevent exit crash
+                _log?.LogDebug($"[VRCameraController] Subsystem check skipped: {ex.Message}");
             }
         }
 
@@ -106,10 +158,14 @@ namespace ThePlanetVRafter.VR
                 }
             }
 
-            // 2. Fallback to finding PlayerLookable in scene
+            // 2. Fallback to finding PlayerLookable in scene with 0.25s throttling
             if (lookable == null)
             {
-                lookable = FindAnyObjectByType<PlayerLookable>();
+                if (Time.unscaledTime - _lastLookableSearchTime >= 0.25f)
+                {
+                    _lastLookableSearchTime = Time.unscaledTime;
+                    lookable = FindAnyObjectByType<PlayerLookable>();
+                }
             }
 
             if (lookable == null)
@@ -144,7 +200,7 @@ namespace ThePlanetVRafter.VR
             {
                 lookable.m_Camera = camTransform.parent;
                 _currentLookable = lookable;
-                _currentPlayerCam = cam;
+                SetActiveRig(camTransform.parent);
                 EnsureHeadTracker(cam);
                 return;
             }
@@ -153,13 +209,13 @@ namespace ThePlanetVRafter.VR
 
             Transform? originalParent = camTransform.parent;
             Vector3 originalLocalPos = camTransform.localPosition;
-            Quaternion originalLocalRot = camTransform.localRotation;
 
             // Create VRCameraRig GameObject as new parent for the Camera
+            // Level horizon: Player body already controls Yaw, so rig localRotation is Quaternion.identity
             GameObject rigGo = new GameObject("VRCameraRig");
             rigGo.transform.SetParent(originalParent, false);
             rigGo.transform.localPosition = originalLocalPos;
-            rigGo.transform.localRotation = originalLocalRot;
+            rigGo.transform.localRotation = Quaternion.identity;
             rigGo.transform.localScale = Vector3.one;
 
             // Reparent player camera under VRCameraRig with zeroed local offsets
@@ -172,18 +228,10 @@ namespace ThePlanetVRafter.VR
 
             // Disable vertical mouse pitch on player body in VR (HMD drives vertical pitch directly)
             lookable.PitchSpeed = 0f;
-            var pitchField = typeof(PlayerLookable).GetField("_pitch", BindingFlags.NonPublic | BindingFlags.Instance);
-            if (pitchField != null)
-            {
-                pitchField.SetValue(lookable, 0f);
-            }
+            s_PitchField?.SetValue(lookable, 0f);
 
             // Update private _camera on PlayerLookable to point to the real Camera component
-            var camField = typeof(PlayerLookable).GetField("_camera", BindingFlags.NonPublic | BindingFlags.Instance);
-            if (camField != null)
-            {
-                camField.SetValue(lookable, cam);
-            }
+            s_CamField?.SetValue(lookable, cam);
 
             // Attach VRHeadTracker to the child Camera for HMD 6DOF tracking
             EnsureHeadTracker(cam);
@@ -197,7 +245,7 @@ namespace ThePlanetVRafter.VR
             }
 
             _currentLookable = lookable;
-            _currentPlayerCam = cam;
+            SetActiveRig(rigGo.transform);
 
             _log?.LogInfo("[VRCameraController] VRCameraRig successfully created! Player controller now drives rig, child Camera drives 6DOF HMD pose.");
         }
@@ -215,6 +263,9 @@ namespace ThePlanetVRafter.VR
             if (cam.name.Contains("UI") || cam.name.Contains("Preview"))
                 return;
 
+            if (cam.GetComponentInParent<PlayerLookable>() != null)
+                return;
+
             SetupMenuRig(cam);
         }
 
@@ -228,6 +279,7 @@ namespace ThePlanetVRafter.VR
             {
                 EnsureHeadTracker(cam);
                 _currentMenuCam = cam;
+                SetActiveRig(parent);
                 return;
             }
 
@@ -236,10 +288,11 @@ namespace ThePlanetVRafter.VR
             Vector3 worldPos = camTransform.position;
             Quaternion worldRot = camTransform.rotation;
 
+            // Level horizon: keep only Yaw so roll/pitch do not tilt the menu horizon
             GameObject menuRig = new GameObject("VRMenuRig");
             menuRig.transform.SetParent(parent, false);
             menuRig.transform.position = worldPos;
-            menuRig.transform.rotation = worldRot;
+            menuRig.transform.rotation = Quaternion.Euler(0f, worldRot.eulerAngles.y, 0f);
             menuRig.transform.localScale = Vector3.one;
 
             camTransform.SetParent(menuRig.transform, false);
@@ -248,6 +301,7 @@ namespace ThePlanetVRafter.VR
 
             EnsureHeadTracker(cam);
             _currentMenuCam = cam;
+            SetActiveRig(menuRig.transform);
 
             _log?.LogInfo($"[VRCameraController] Menu camera '{cam.name}' wrapped in VRMenuRig with active VRHeadTracker.");
         }

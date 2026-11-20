@@ -15,14 +15,26 @@ namespace ThePlanetVRafter.Patches
     [HarmonyPatch(typeof(VisualsToggler), "Start")]
     public static class VisualsTogglerPatch
     {
+        private static readonly FieldInfo? s_HandObjectsField = typeof(VisualsToggler).GetField("_handObjectsToHide", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo? s_NameVisField = typeof(VisualsToggler).GetField("_nameVisibility", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static bool s_LoggedReflectionWarning;
+
         public static bool Prefix(VisualsToggler __instance)
         {
+            if (!s_LoggedReflectionWarning && (s_HandObjectsField == null || s_NameVisField == null))
+            {
+                s_LoggedReflectionWarning = true;
+                Plugin.Logger.LogWarning($"[VisualsTogglerPatch] Reflection field not found: _handObjectsToHide={s_HandObjectsField != null}, _nameVisibility={s_NameVisField != null}");
+            }
+
             var playersManager = Managers.GetManager<PlayersManager>();
             if (playersManager == null)
                 return true;
 
             playersManager.RegisterToLocalPlayerStarted(delegate
             {
+                if (__instance == null) return;
+
                 try
                 {
                     var activePlayer = playersManager.GetActivePlayerController();
@@ -53,8 +65,7 @@ namespace ThePlanetVRafter.Patches
 
                     if (bodyTransform != null)
                     {
-                        var field = typeof(VisualsToggler).GetField("_handObjectsToHide", BindingFlags.NonPublic | BindingFlags.Instance);
-                        field?.SetValue(__instance, bodyTransform.gameObject);
+                        s_HandObjectsField?.SetValue(__instance, bodyTransform.gameObject);
                         Plugin.Logger.LogInfo($"[VisualsTogglerPatch] Successfully bound _handObjectsToHide to '{bodyTransform.name}'");
                     }
                     else
@@ -70,10 +81,11 @@ namespace ThePlanetVRafter.Patches
 
             playersManager.RegisterToPlayerStarted(delegate (PlayerMainController player)
             {
+                if (__instance == null) return;
+
                 try
                 {
-                    var nameVisField = typeof(VisualsToggler).GetField("_nameVisibility", BindingFlags.NonPublic | BindingFlags.Instance);
-                    bool nameVis = nameVisField != null ? (bool)nameVisField.GetValue(__instance) : true;
+                    bool nameVis = s_NameVisField != null ? (bool)s_NameVisField.GetValue(__instance) : true;
                     player.SetNameVisibility(nameVis);
                 }
                 catch {}

@@ -26,7 +26,7 @@ namespace ThePlanetVRafter.Patches
             if (__result == null)
                 return;
 
-            Plugin.Logger.LogInfo($"[SaveFilesSelectorPatch] Intercepted AddSaveToList result: '{__result.name}'. Raw localPos: {__result.transform.localPosition}, localScale: {__result.transform.localScale}");
+            Plugin.Logger.LogDebug($"[SaveFilesSelectorPatch] Intercepted AddSaveToList result: '{__result.name}'. Raw localPos: {__result.transform.localPosition}, localScale: {__result.transform.localScale}");
 
             // Reset local transform offsets caused by SetParent(..., worldPositionStays: true)
             __result.transform.localPosition = Vector3.zero;
@@ -39,14 +39,7 @@ namespace ThePlanetVRafter.Patches
                 rect.anchoredPosition3D = Vector3.zero;
             }
 
-            // Ensure dynamic elements get overlay shaders
-            var canvas = __instance.GetComponentInParent<Canvas>();
-            if (canvas != null)
-            {
-                VRCanvasHandler.ApplyOverlayShader(canvas);
-            }
-
-            Plugin.Logger.LogInfo($"[SaveFilesSelectorPatch] Corrected save slot '{__result.name}' localPosition to {__result.transform.localPosition}");
+            Plugin.Logger.LogDebug($"[SaveFilesSelectorPatch] Corrected save slot '{__result.name}' localPosition to {__result.transform.localPosition}");
         }
 
         [HarmonyPatch("RefreshList")]
@@ -58,7 +51,7 @@ namespace ThePlanetVRafter.Patches
 
             Transform container = __instance.displayersContainer.transform;
             int count = container.childCount;
-            Plugin.Logger.LogInfo($"[SaveFilesSelectorPatch] RefreshList completed. displayersContainer child count: {count}");
+            Plugin.Logger.LogDebug($"[SaveFilesSelectorPatch] RefreshList completed. displayersContainer child count: {count}");
 
             for (int i = 0; i < count; i++)
             {
@@ -66,10 +59,17 @@ namespace ThePlanetVRafter.Patches
                 if (child != null)
                 {
                     Vector3 localPos = child.localPosition;
-                    if (Mathf.Abs(localPos.z) > 0.01f || Mathf.Abs(localPos.y) > 10000f)
+                    bool badZ = Mathf.Abs(localPos.z) > 0.01f;
+                    bool badY = Mathf.Abs(localPos.y) > 10000f;
+                    if (badZ || badY)
                     {
-                        Plugin.Logger.LogWarning($"[SaveFilesSelectorPatch] Clamping stray child '{child.name}' localPos from {localPos} to zero Z.");
-                        child.localPosition = new Vector3(localPos.x, localPos.y, 0f);
+                        float newY = badY ? 0f : localPos.y;
+                        Plugin.Logger.LogDebug($"[SaveFilesSelectorPatch] Correcting stray child '{child.name}' localPos from {localPos} (badY: {badY}, badZ: {badZ}).");
+                        child.localPosition = new Vector3(localPos.x, newY, 0f);
+                        if (child.TryGetComponent<RectTransform>(out var rect))
+                        {
+                            rect.anchoredPosition3D = new Vector3(rect.anchoredPosition3D.x, badY ? 0f : rect.anchoredPosition3D.y, 0f);
+                        }
                     }
                     child.localScale = Vector3.one;
                 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using BepInEx.Logging;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using ThePlanetVRafter.VR;
 
 namespace ThePlanetVRafter.UI
 {
@@ -21,7 +22,7 @@ namespace ThePlanetVRafter.UI
 
         public static IReadOnlyList<VRCanvasHandler> Handlers => _controller != null ? _controller.Handlers : System.Array.Empty<VRCanvasHandler>();
 
-        public static void Initialize(MonoBehaviour host, ManualLogSource log)
+        public static void Initialize(ManualLogSource log)
         {
             _log = log;
             _log.LogInfo("Initializing VR UI Manager...");
@@ -57,7 +58,8 @@ namespace ThePlanetVRafter.UI
 
         public static void SetCurrentScene(string sceneName)
         {
-            IsIntroScene = sceneName.ToLower().Contains("intro") || sceneName.ToLower().Contains("boot");
+            IsIntroScene = sceneName.IndexOf("intro", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                           sceneName.IndexOf("boot", System.StringComparison.OrdinalIgnoreCase) >= 0;
             _log?.LogInfo($"VR UI Scene changed: {sceneName} (IsIntro: {IsIntroScene})");
         }
 
@@ -74,6 +76,7 @@ namespace ThePlanetVRafter.UI
     {
         private ManualLogSource? _log;
         private readonly List<VRCanvasHandler> _handlers = new List<VRCanvasHandler>();
+        private bool _lastWindowOpenState;
 
         public List<VRCanvasHandler> Handlers => _handlers;
 
@@ -95,14 +98,23 @@ namespace ThePlanetVRafter.UI
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            VRUIManager.SetCurrentScene(scene.name);
+            if (mode == LoadSceneMode.Single)
+            {
+                VRUIManager.SetCurrentScene(scene.name);
+            }
+            else
+            {
+                VRUIManager.SetCurrentScene(SceneManager.GetActiveScene().name);
+            }
+
             _handlers.RemoveAll(h => h == null);
+            VRCanvasHandler.CleanupDestroyedMaterials();
             ScanCanvases();
         }
 
         private IEnumerator ScanCanvasesRoutine()
         {
-            var wait = new WaitForSeconds(1.0f);
+            var wait = new WaitForSeconds(8.0f);
             while (true)
             {
                 ScanCanvases();
@@ -115,7 +127,34 @@ namespace ThePlanetVRafter.UI
 
         private void Update()
         {
+            if (VRManager.IsShuttingDown || VRManager.IsQuitting)
+                return;
+
             UpdateActiveCamera();
+
+            bool isWindowOpen = VRCanvasHandler.IsAnyWindowOrMenuOpen();
+            if (isWindowOpen && !_lastWindowOpenState)
+            {
+                ScanCanvases();
+            }
+            _lastWindowOpenState = isWindowOpen;
+
+            // Input System keyboard shortcuts
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.f8Key.wasPressedThisFrame)
+                {
+                    RecenterAll();
+                }
+
+#if DEBUG
+                if (kb.f9Key.wasPressedThisFrame && _log != null)
+                {
+                    Diagnostics.SceneDiagnostics.DumpScene(SceneManager.GetActiveScene(), _log);
+                }
+#endif
+            }
         }
 
         public static Camera? UpdateActiveCamera()
@@ -130,7 +169,9 @@ namespace ThePlanetVRafter.UI
             for (int i = 0; i < count; i++)
             {
                 var cam = _cameraBuffer[i];
-                if (cam != null && cam.enabled && cam.targetTexture == null)
+                if (cam != null && cam.enabled && cam.targetTexture == null &&
+                    cam.name.IndexOf("UI", System.StringComparison.OrdinalIgnoreCase) < 0 &&
+                    cam.name.IndexOf("Preview", System.StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     ActiveCamera = cam;
                     return ActiveCamera;
@@ -149,11 +190,15 @@ namespace ThePlanetVRafter.UI
                 if (canvas == null || !canvas.isRootCanvas)
                     continue;
 
-                // Ignore already processed canvases and diegetic 3D monitors inside player bases
+                // Ignore already processed canvases
                 if (canvas.TryGetComponent<VRCanvasHandler>(out _))
                     continue;
 
                 if (canvas.renderMode == RenderMode.WorldSpace)
+                    continue;
+
+                // Skip canvases drawing to textures (diegetic 3D monitors in base)
+                if (canvas.worldCamera != null && canvas.worldCamera.targetTexture != null)
                     continue;
 
                 _log?.LogInfo($"Converting Canvas to VR WorldSpace: '{canvas.gameObject.name}'");

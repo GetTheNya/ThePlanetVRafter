@@ -15,10 +15,20 @@ namespace ThePlanetVRafter.VR
     {
         private static XRGeneralSettings? _generalSettings;
         private static XRManagerSettings? _managerSettings;
+        private static OpenXRLoader? _openXrLoader;
+        private static OpenXRFeature[]? _features;
 
         public static bool IsInitialized { get; private set; }
+        public static bool IsShuttingDown { get; private set; }
+        public static bool IsQuitting { get; private set; }
         public static XRDisplaySubsystem? DisplaySubsystem { get; private set; }
         public static XRInputSubsystem? InputSubsystem { get; private set; }
+
+        public static void NotifyQuitting()
+        {
+            IsQuitting = true;
+            IsShuttingDown = true;
+        }
 
         public static bool Initialize(ManualLogSource log)
         {
@@ -33,41 +43,29 @@ namespace ThePlanetVRafter.VR
             try
             {
                 _generalSettings = ScriptableObject.CreateInstance<XRGeneralSettings>();
+                _generalSettings.hideFlags = HideFlags.HideAndDontSave;
+
                 _managerSettings = ScriptableObject.CreateInstance<XRManagerSettings>();
+                _managerSettings.hideFlags = HideFlags.HideAndDontSave;
                 _generalSettings.Manager = _managerSettings;
 
-                var openXrLoader = ScriptableObject.CreateInstance<OpenXRLoader>();
+                _openXrLoader = ScriptableObject.CreateInstance<OpenXRLoader>();
+                _openXrLoader.hideFlags = HideFlags.HideAndDontSave;
+
                 OpenXRSettings.Instance.renderMode = VRConfig.RenderMode.Value;
                 log.LogInfo($"Configured OpenXR RenderMode: {VRConfig.RenderMode.Value}");
 
-                // Register Quest Touch Plus (Quest 3), Touch Pro, Oculus Touch, Valve Index, HTC Vive, WMR, and KHR Simple profiles
+                // Register standard Unity OpenXR interaction profiles
                 // for native 6DOF controller pose & button tracking across all OpenXR runtimes (VDXR, Oculus, SteamVR)
                 var quest3Profile = ScriptableObject.CreateInstance<MetaQuestTouchPlusControllerProfile>();
-                quest3Profile.enabled = true;
-
                 var questProProfile = ScriptableObject.CreateInstance<MetaQuestTouchProControllerProfile>();
-                questProProfile.enabled = true;
-
                 var oculusProfile = ScriptableObject.CreateInstance<OculusTouchControllerProfile>();
-                oculusProfile.enabled = true;
-
                 var simpleProfile = ScriptableObject.CreateInstance<KHRSimpleControllerProfile>();
-                simpleProfile.enabled = true;
-
                 var indexProfile = ScriptableObject.CreateInstance<ValveIndexControllerProfile>();
-                indexProfile.enabled = true;
-
                 var viveProfile = ScriptableObject.CreateInstance<HTCViveControllerProfile>();
-                viveProfile.enabled = true;
-
                 var wmrProfile = ScriptableObject.CreateInstance<MicrosoftMotionControllerProfile>();
-                wmrProfile.enabled = true;
 
-                var touchProfile = ScriptableObject.CreateInstance<MetaQuestTouchProfile>();
-                touchProfile.InitializeMetadata();
-                touchProfile.enabled = true;
-
-                var featureList = new OpenXRFeature[]
+                _features = new OpenXRFeature[]
                 {
                     quest3Profile,
                     questProProfile,
@@ -75,15 +73,21 @@ namespace ThePlanetVRafter.VR
                     simpleProfile,
                     indexProfile,
                     viveProfile,
-                    wmrProfile,
-                    touchProfile
+                    wmrProfile
                 };
+
+                for (int i = 0; i < _features.Length; i++)
+                {
+                    var f = _features[i];
+                    f.hideFlags = HideFlags.HideAndDontSave;
+                    f.enabled = true;
+                }
 
                 var featuresField = typeof(OpenXRSettings).GetField("features", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
                 if (featuresField != null)
                 {
-                    featuresField.SetValue(OpenXRSettings.Instance, featureList);
-                    log.LogInfo($"[VRManager] Successfully registered {featureList.Length} OpenXR interaction profiles (OculusTouch, KHRSimple, ValveIndex, HTCVive, WMR, MetaQuestTouch).");
+                    featuresField.SetValue(OpenXRSettings.Instance, _features);
+                    log.LogInfo($"[VRManager] Successfully registered {_features.Length} standard OpenXR interaction profiles (QuestTouchPlus, QuestTouchPro, OculusTouch, KHRSimple, ValveIndex, HTCVive, WMR).");
                 }
                 else
                 {
@@ -91,7 +95,7 @@ namespace ThePlanetVRafter.VR
                 }
 
 #pragma warning disable CS0618
-                _managerSettings.loaders.Add(openXrLoader);
+                _managerSettings.loaders.Add(_openXrLoader);
 #pragma warning restore CS0618
 
                 _managerSettings.InitializeLoaderSync();
@@ -99,6 +103,7 @@ namespace ThePlanetVRafter.VR
                 if (_managerSettings.activeLoader == null)
                 {
                     log.LogError("Failed to initialize OpenXR loader. Make sure your headset or OpenXR runtime is active.");
+                    Shutdown(log);
                     return false;
                 }
 
@@ -130,8 +135,22 @@ namespace ThePlanetVRafter.VR
                         InputSubsystem.Start();
                     }
                     log.LogInfo($"XR Input Subsystem: {InputSubsystem.subsystemDescriptor?.id} (running: {InputSubsystem.running})");
+
+                    // Set tracking origin to Device (eye-level) to avoid double-counting floor offset with player rig
+                    bool modeSet = InputSubsystem.TrySetTrackingOriginMode(TrackingOriginModeFlags.Device);
+                    var actualMode = InputSubsystem.GetTrackingOriginMode();
+                    if (modeSet)
+                    {
+                        log.LogInfo($"[VRManager] TrackingOriginMode successfully set to Device (eye-level). Actual mode: {actualMode}");
+                    }
+                    else
+                    {
+                        log.LogWarning($"[VRManager] Failed to set TrackingOriginMode to Device; runtime active mode: {actualMode}. Supported: {InputSubsystem.GetSupportedTrackingOriginModes()}");
+                    }
                 }
 
+                IsShuttingDown = false;
+                IsQuitting = false;
                 IsInitialized = true;
                 log.LogInfo("VRManager initialized successfully!");
                 return true;
@@ -139,26 +158,84 @@ namespace ThePlanetVRafter.VR
             catch (Exception ex)
             {
                 log.LogError($"Exception during VR initialization: {ex.Message}\n{ex.StackTrace}");
+                Shutdown(log);
                 return false;
             }
         }
 
         public static void Shutdown(ManualLogSource log)
         {
-            if (!IsInitialized || _managerSettings == null)
+            IsShuttingDown = true;
+            if (!IsInitialized && _generalSettings == null && _managerSettings == null && _openXrLoader == null && _features == null)
                 return;
 
             log.LogInfo("Shutting down VRManager and deinitializing XR loaders...");
             try
             {
-                _managerSettings.DeinitializeLoader();
-                IsInitialized = false;
-                DisplaySubsystem = null;
-                InputSubsystem = null;
+                if (_managerSettings != null && _managerSettings.activeLoader != null)
+                {
+                    _managerSettings.StopSubsystems();
+                }
             }
             catch (Exception ex)
             {
-                log.LogError($"Exception during VR shutdown: {ex.Message}");
+                log.LogWarning($"Exception stopping XR subsystems: {ex.Message}");
+            }
+
+            try
+            {
+                if (_managerSettings != null)
+                {
+                    _managerSettings.DeinitializeLoader();
+                }
+            }
+            catch (Exception ex)
+            {
+                log.LogError($"Exception during VR loader deinitialization: {ex.Message}");
+            }
+
+            try
+            {
+                if (_features != null)
+                {
+                    for (int i = 0; i < _features.Length; i++)
+                    {
+                        var f = _features[i];
+                        if (f != null)
+                        {
+                            UnityEngine.Object.Destroy(f);
+                        }
+                    }
+                    _features = null;
+                }
+
+                if (_openXrLoader != null)
+                {
+                    UnityEngine.Object.Destroy(_openXrLoader);
+                    _openXrLoader = null;
+                }
+
+                if (_managerSettings != null)
+                {
+                    UnityEngine.Object.Destroy(_managerSettings);
+                    _managerSettings = null;
+                }
+
+                if (_generalSettings != null)
+                {
+                    UnityEngine.Object.Destroy(_generalSettings);
+                    _generalSettings = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                log.LogError($"Exception destroying ScriptableObjects during VR shutdown: {ex.Message}");
+            }
+            finally
+            {
+                IsInitialized = false;
+                DisplaySubsystem = null;
+                InputSubsystem = null;
             }
         }
     }

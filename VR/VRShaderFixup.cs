@@ -10,7 +10,7 @@ namespace ThePlanetVRafter.VR
     public static class VRShaderFixup
     {
         private static Shader? _nativeUrpLitShader;
-        private static bool _searched;
+        private static float _lastSearchTime = float.NegativeInfinity;
 
         /// <summary>
         /// Finds the game's native in-memory URP Lit shader, using Resources.FindObjectsOfTypeAll as a robust fallback.
@@ -20,10 +20,11 @@ namespace ThePlanetVRafter.VR
             if (_nativeUrpLitShader != null)
                 return _nativeUrpLitShader;
 
-            if (_searched)
-                return _nativeUrpLitShader;
+            // Throttle retries to 1.0s if shaders aren't loaded in memory yet
+            if (Time.unscaledTime - _lastSearchTime < 1.0f)
+                return null;
 
-            _searched = true;
+            _lastSearchTime = Time.unscaledTime;
 
             // 1. Try standard Shader.Find
             _nativeUrpLitShader = Shader.Find("Universal Render Pipeline/Lit")
@@ -81,11 +82,28 @@ namespace ThePlanetVRafter.VR
                     var mat = sharedMats[m];
                     if (mat == null) continue;
 
+                    Texture? mainTex = mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null;
+                    Color? legacyColor = mat.HasProperty("_Color") ? mat.GetColor("_Color") : (Color?)null;
+
                     // Always reassign to the game's native in-memory shader to prevent URP batching artifacts
                     if (mat.shader != nativeShader)
                     {
                         mat.shader = nativeShader;
                         changed = true;
+
+                        if (mainTex != null && mat.HasProperty("_BaseMap") && mat.GetTexture("_BaseMap") == null)
+                        {
+                            mat.SetTexture("_BaseMap", mainTex);
+                        }
+
+                        if (legacyColor.HasValue && mat.HasProperty("_BaseColor"))
+                        {
+                            Color currentBaseColor = mat.GetColor("_BaseColor");
+                            if (currentBaseColor == Color.white || currentBaseColor.a == 0f)
+                            {
+                                mat.SetColor("_BaseColor", legacyColor.Value);
+                            }
+                        }
                     }
 
                     // Ensure controller material is bright and clearly visible against dark space

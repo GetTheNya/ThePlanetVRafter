@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using BepInEx.Logging;
@@ -6,6 +5,7 @@ using SpaceCraft;
 
 namespace ThePlanetVRafter.Diagnostics
 {
+#if DEBUG
     public static class SceneDiagnostics
     {
         public static void DumpScene(Scene scene, ManualLogSource log)
@@ -138,4 +138,5 @@ namespace ThePlanetVRafter.Diagnostics
             log.LogInfo("===================================================================");
         }
     }
+#endif
 }

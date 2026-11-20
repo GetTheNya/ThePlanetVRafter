@@ -12,6 +12,7 @@ namespace ThePlanetVRafter.VR
     /// Runs on Update, LateUpdate, and right before render (onBeforeRender)
     /// to provide minimal latency head tracking across all scenes.
     /// </summary>
+    [DefaultExecutionOrder(-100)]
     public class VRHeadTracker : MonoBehaviour
     {
         private ManualLogSource? _log;
@@ -70,112 +71,87 @@ namespace ThePlanetVRafter.VR
 
         private void Update()
         {
-            UpdatePose();
-        }
-
-        private void LateUpdate()
-        {
-            UpdatePose();
-        }
-
-        private void OnBeforeRender()
-        {
-            UpdatePose();
-        }
-
-        public void UpdatePose()
-        {
             if (!_headDevice.isValid)
             {
                 AcquireDevice();
             }
+
+            if (!_hasLoggedTracking)
+            {
+                _failedFrames++;
+                if (_failedFrames == 120) // Diagnostic warning once after ~2 seconds at 60fps
+                {
+                    _log?.LogWarning($"[VRHeadTracker] Waiting for HMD tracking on '{gameObject.name}'... Device valid: {_headDevice.isValid}, Name: '{_headDevice.name}', Characteristics: {_headDevice.characteristics}");
+                }
+            }
+
+            UpdatePose();
+        }
+
+        private void LateUpdate() => UpdatePose();
+
+        private void OnBeforeRender() => UpdatePose();
+
+        public void UpdatePose()
+        {
+            if (VRManager.IsShuttingDown || VRManager.IsQuitting)
+                return;
 
             bool gotRot = false;
             bool gotPos = false;
             Vector3 pos = Vector3.zero;
             Quaternion rot = Quaternion.identity;
 
-            // Path 1: Query InputDevice feature values
-            if (_headDevice.isValid)
+            try
             {
-                if (_headDevice.TryGetFeatureValue(CommonUsages.deviceRotation, out rot) ||
-                    _headDevice.TryGetFeatureValue(CommonUsages.centerEyeRotation, out rot))
+                // Path 1: Query InputDevice feature values (prefer centerEye* — more
+                // specific for HMDs; deviceRotation can return identity on some runtimes
+                // like Oculus Desktop while centerEyeRotation carries the real tracked pose)
+                if (_headDevice.isValid)
                 {
-                    gotRot = true;
-                }
-
-                if (_headDevice.TryGetFeatureValue(CommonUsages.devicePosition, out pos) ||
-                    _headDevice.TryGetFeatureValue(CommonUsages.centerEyePosition, out pos))
-                {
-                    gotPos = true;
-                }
-            }
-
-            // Path 2: Fallback to InputTracking.GetNodeStates (direct native subsystem query)
-            if (!gotRot || !gotPos)
-            {
-                s_NodeStateBuffer.Clear();
-                InputTracking.GetNodeStates(s_NodeStateBuffer);
-                for (int i = 0; i < s_NodeStateBuffer.Count; i++)
-                {
-                    var state = s_NodeStateBuffer[i];
-                    if (state.nodeType == XRNode.Head || state.nodeType == XRNode.CenterEye)
+                    if (_headDevice.TryGetFeatureValue(CommonUsages.centerEyeRotation, out rot) ||
+                        _headDevice.TryGetFeatureValue(CommonUsages.deviceRotation, out rot))
                     {
-                        if (!gotRot && state.TryGetRotation(out Quaternion r))
-                        {
-                            rot = r;
-                            gotRot = true;
-                        }
-                        if (!gotPos && state.TryGetPosition(out Vector3 p))
-                        {
-                            pos = p;
-                            gotPos = true;
-                        }
-                        if (gotRot && gotPos) break;
-                    }
-                }
-            }
-
-            // Path 3: Direct XRNode query fallback
-#pragma warning disable CS0618
-            if (!gotRot)
-            {
-                Quaternion r = InputTracking.GetLocalRotation(XRNode.Head);
-                if (r != Quaternion.identity)
-                {
-                    rot = r;
-                    gotRot = true;
-                }
-                else
-                {
-                    r = InputTracking.GetLocalRotation(XRNode.CenterEye);
-                    if (r != Quaternion.identity)
-                    {
-                        rot = r;
                         gotRot = true;
                     }
-                }
-            }
 
-            if (!gotPos)
-            {
-                Vector3 p = InputTracking.GetLocalPosition(XRNode.Head);
-                if (p != Vector3.zero)
-                {
-                    pos = p;
-                    gotPos = true;
-                }
-                else
-                {
-                    p = InputTracking.GetLocalPosition(XRNode.CenterEye);
-                    if (p != Vector3.zero)
+                    if (_headDevice.TryGetFeatureValue(CommonUsages.centerEyePosition, out pos) ||
+                        _headDevice.TryGetFeatureValue(CommonUsages.devicePosition, out pos))
                     {
-                        pos = p;
                         gotPos = true;
                     }
                 }
+
+                // Path 2: Fallback to InputTracking.GetNodeStates (direct native subsystem query)
+                if (!gotRot || !gotPos)
+                {
+                    s_NodeStateBuffer.Clear();
+                    InputTracking.GetNodeStates(s_NodeStateBuffer);
+                    for (int i = 0; i < s_NodeStateBuffer.Count; i++)
+                    {
+                        var state = s_NodeStateBuffer[i];
+                        if (state.nodeType == XRNode.Head || state.nodeType == XRNode.CenterEye)
+                        {
+                            if (!gotRot && state.TryGetRotation(out Quaternion r))
+                            {
+                                rot = r;
+                                gotRot = true;
+                            }
+                            if (!gotPos && state.TryGetPosition(out Vector3 p))
+                            {
+                                pos = p;
+                                gotPos = true;
+                            }
+                            if (gotRot && gotPos) break;
+                        }
+                    }
+                }
             }
-#pragma warning restore CS0618
+            catch (Exception)
+            {
+                // Native input system may be tearing down on exit; safe to ignore
+                return;
+            }
 
             // Apply tracked local pose to Camera transform
             if (gotPos)
@@ -192,14 +168,6 @@ namespace ThePlanetVRafter.VR
             {
                 _hasLoggedTracking = true;
                 _log?.LogInfo($"[VRHeadTracker] Active HMD pose tracking established on '{gameObject.name}' (6DOF position: {gotPos} {pos}, rotation: {gotRot} {rot.eulerAngles})");
-            }
-            else if (!_hasLoggedTracking)
-            {
-                _failedFrames++;
-                if (_failedFrames == 120) // Diagnostic warning once after ~2 seconds at 60fps
-                {
-                    _log?.LogWarning($"[VRHeadTracker] Waiting for HMD tracking on '{gameObject.name}'... Device valid: {_headDevice.isValid}, Name: '{_headDevice.name}', Characteristics: {_headDevice.characteristics}");
-                }
             }
         }
     }

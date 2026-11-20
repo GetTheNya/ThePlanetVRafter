@@ -8,8 +8,9 @@ namespace ThePlanetVRafter.UI
 {
     /// <summary>
     /// Renders an in-headset glowing cursor reticle on WorldSpace UI canvases
-    /// so the player can see where their mouse is aiming inside VR.
+    /// so the player can see where their mouse or VR laser is aiming inside VR.
     /// </summary>
+    [DefaultExecutionOrder(50)]
     public class VRVirtualCursor : MonoBehaviour
     {
         private static Sprite? _cursorSprite;
@@ -27,6 +28,7 @@ namespace ThePlanetVRafter.UI
         public static Vector2? LaserLocalPositionOverride { get; set; }
 
         private RectTransform? _rectTransform;
+        private RectTransform? _parentCanvasRect;
         private Image? _cursorImage;
         private Canvas? _parentCanvas;
 
@@ -61,6 +63,7 @@ namespace ThePlanetVRafter.UI
         private void Initialize(Canvas canvas)
         {
             _parentCanvas = canvas;
+            _parentCanvasRect = canvas.GetComponent<RectTransform>();
             _rectTransform = GetComponent<RectTransform>();
             _cursorImage = GetComponent<Image>();
 
@@ -110,6 +113,12 @@ namespace ThePlanetVRafter.UI
                 return;
             }
 
+            if (LaserTargetCanvas != null && LaserTargetCanvas != _parentCanvas)
+            {
+                _cursorImage.enabled = false;
+                return;
+            }
+
             bool isLaserAiming = LaserTargetCanvas == _parentCanvas && LaserLocalPositionOverride.HasValue;
 
             // Show cursor when laser is pointing directly at this canvas,
@@ -153,13 +162,17 @@ namespace ThePlanetVRafter.UI
             }
             else
             {
-                Vector2 screenPos = GetCurrentMousePosition();
+                if (!TryGetCurrentMousePosition(out Vector2 screenPos))
+                {
+                    // No mouse device — hide cursor rather than pinning it at screen center
+                    _cursorImage.enabled = false;
+                    return;
+                }
                 Camera eventCamera = _parentCanvas.worldCamera != null ? _parentCanvas.worldCamera : Camera.main;
 
-                var canvasRect = _parentCanvas.GetComponent<RectTransform>();
-                if (canvasRect != null && eventCamera != null)
+                if (_parentCanvasRect != null && eventCamera != null)
                 {
-                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, screenPos, eventCamera, out Vector2 localPoint))
+                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_parentCanvasRect, screenPos, eventCamera, out Vector2 localPoint))
                     {
                         _rectTransform.localPosition = localPoint;
                     }
@@ -172,7 +185,13 @@ namespace ThePlanetVRafter.UI
             if (_activeCursors.Count <= 1)
                 return true;
 
-            // Only show on the canvas with the highest sortingOrder or active foreground
+            Camera? cam = VRUIManager.GetActiveCamera();
+            Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
+            float myDist = _parentCanvas != null && cam != null
+                ? Vector3.SqrMagnitude(_parentCanvas.transform.position - camPos)
+                : float.MaxValue;
+
+            // Only show on the canvas with the highest sortingOrder or active foreground (closest to camera)
             for (int i = 0; i < _activeCursors.Count; i++)
             {
                 var other = _activeCursors[i];
@@ -184,19 +203,31 @@ namespace ThePlanetVRafter.UI
 
                 if (other._parentCanvas.sortingOrder > _parentCanvas!.sortingOrder)
                     return false;
+
+                // When sorting orders are tied, prioritize the canvas closer to the player's eyes
+                if (other._parentCanvas.sortingOrder == _parentCanvas!.sortingOrder && cam != null)
+                {
+                    float otherDist = Vector3.SqrMagnitude(other._parentCanvas.transform.position - camPos);
+                    if (otherDist < myDist - 0.001f)
+                    {
+                        return false;
+                    }
+                }
             }
 
             return true;
         }
 
-        private static Vector2 GetCurrentMousePosition()
+        private static bool TryGetCurrentMousePosition(out Vector2 position)
         {
             if (UnityEngine.InputSystem.Mouse.current != null)
             {
-                return UnityEngine.InputSystem.Mouse.current.position.ReadValue();
+                position = UnityEngine.InputSystem.Mouse.current.position.ReadValue();
+                return true;
             }
 
-            return new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            position = default;
+            return false;
         }
 
         private static Sprite GenerateCursorSprite()
@@ -217,7 +248,8 @@ namespace ThePlanetVRafter.UI
             {
                 for (int x = 0; x < size; x++)
                 {
-                    float dist = Vector2.Distance(new Vector2(x, y), new Vector2(center, center));
+                    float dx = x - center, dy = y - center;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
 
                     // Center dot alpha
                     float dotAlpha = Mathf.Clamp01(1.0f - (dist - dotRadius));

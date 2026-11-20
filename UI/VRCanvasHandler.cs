@@ -9,7 +9,7 @@ namespace ThePlanetVRafter.UI
 {
     /// <summary>
     /// Attaches to game Canvases to convert them into VR-compatible WorldSpace screens.
-    /// Handles 3D positioning, head alignment, distance scaling, and Z-test rendering.
+    /// Handles 3D positioning, head alignment, distance scaling, and isolated Z-test rendering.
     /// </summary>
     public class VRCanvasHandler : MonoBehaviour
     {
@@ -20,10 +20,18 @@ namespace ThePlanetVRafter.UI
         private bool _isAnchored;
         private Vector3 _anchorPosition;
         private Quaternion _anchorRotation;
+        private bool _hudWasHidden;
+        private bool _hiddenByMod;
 
-        private static readonly HashSet<Material> _patchedMaterials = new HashSet<Material>();
+        private static Material? s_OverlayDefaultMat;
+        private static readonly HashSet<Material> s_OwnedOverlayMaterials = new HashSet<Material>();
+        private static readonly Dictionary<Material, Material> s_FontMaterialClones = new Dictionary<Material, Material>();
+        private static readonly Dictionary<Material, Material> s_GraphicMaterialClones = new Dictionary<Material, Material>();
+        private static readonly List<TMP_Text> s_TmpList = new List<TMP_Text>(64);
+        private static readonly List<Graphic> s_GraphicList = new List<Graphic>(128);
 
         public Canvas? Canvas => _canvas;
+        public RectTransform? RectTransform => _rectTransform;
         public bool IsHud { get; private set; }
 
         public void Initialize(Canvas canvas)
@@ -32,11 +40,7 @@ namespace ThePlanetVRafter.UI
             _rectTransform = canvas.GetComponent<RectTransform>();
 
             // Identify whether this canvas is the in-game HUD
-            IsHud = !VRUIManager.IsIntroScene && (
-                canvas.GetComponentInChildren<SpaceCraft.BaseHudHandler>(true) != null ||
-                canvas.GetComponentInChildren<SpaceCraft.CanvasCompass>(true) != null ||
-                canvas.gameObject.name.IndexOf("hud", System.StringComparison.OrdinalIgnoreCase) >= 0
-            ) && canvas.GetComponentInChildren<SpaceCraft.UiWindow>(true) == null;
+            IsHud = CheckIsHud(canvas);
 
             // Convert to WorldSpace
             if (_canvas.renderMode != RenderMode.WorldSpace)
@@ -44,9 +48,12 @@ namespace ThePlanetVRafter.UI
                 _canvas.renderMode = RenderMode.WorldSpace;
             }
 
-            // Force high sorting order so UI always renders in front of 3D meshes & background objects
+            // Preserve relative sorting order while boosting above standard 3D opaque geometry
             _canvas.overrideSorting = true;
-            _canvas.sortingOrder = 1000;
+            if (_canvas.sortingOrder < 1000)
+            {
+                _canvas.sortingOrder += 1000;
+            }
 
             // Disable CanvasScaler to avoid fighting worldspace dimensions & localScale
             if (_canvas.TryGetComponent<CanvasScaler>(out var scaler))
@@ -77,7 +84,7 @@ namespace ThePlanetVRafter.UI
                 VRVirtualCursor.Create(_canvas);
             }
 
-            // Apply ZTest Always to avoid terrain/prop clipping
+            // Apply ZTest Always to avoid terrain/prop clipping without mutating global materials
             ApplyOverlayShader(_canvas);
 
             // Initial alignment
@@ -103,21 +110,44 @@ namespace ThePlanetVRafter.UI
             if (IsHud)
             {
                 // Hide HUD canvas when a menu/inventory is open to prevent depth clutter
-                if (_canvas.enabled == isWindowOpen)
+                if (isWindowOpen)
                 {
-                    _canvas.enabled = !isWindowOpen;
+                    if (_canvas.enabled)
+                    {
+                        _canvas.enabled = false;
+                        _hiddenByMod = true;
+                    }
+                }
+                else
+                {
+                    if (_hiddenByMod)
+                    {
+                        _canvas.enabled = true;
+                        _hiddenByMod = false;
+                        _hudWasHidden = true; // Snap gaze on return
+                    }
                 }
 
-                if (!isWindowOpen)
+                if (_canvas.enabled)
                 {
-                    // Smooth follow with frame-rate independent exponential decay
                     Vector3 forward = activeCam.transform.forward;
                     Vector3 targetPos = activeCam.transform.position + forward * VRConfig.HudDistance.Value;
                     Quaternion targetRot = Quaternion.LookRotation(forward, activeCam.transform.up);
 
-                    float t = 1f - Mathf.Exp(-VRConfig.HudFollowSpeed.Value * Time.unscaledDeltaTime);
-                    transform.position = Vector3.Lerp(transform.position, targetPos, t);
-                    transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, t);
+                    if (_hudWasHidden)
+                    {
+                        // Snap immediately to gaze on first frame reopening from menu
+                        _hudWasHidden = false;
+                        transform.position = targetPos;
+                        transform.rotation = targetRot;
+                    }
+                    else
+                    {
+                        // Smooth follow with frame-rate independent exponential decay
+                        float t = 1f - Mathf.Exp(-VRConfig.HudFollowSpeed.Value * Time.unscaledDeltaTime);
+                        transform.position = Vector3.Lerp(transform.position, targetPos, t);
+                        transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, t);
+                    }
                     transform.localScale = Vector3.one * VRConfig.HudScale.Value;
                 }
             }
@@ -152,6 +182,11 @@ namespace ThePlanetVRafter.UI
             if (activeCam == null)
                 return;
 
+            if (!IsHud && _canvas != null && CheckIsHud(_canvas))
+            {
+                IsHud = true;
+            }
+
             if (IsHud)
             {
                 Vector3 forward = activeCam.transform.forward;
@@ -175,8 +210,14 @@ namespace ThePlanetVRafter.UI
             }
             planarForward.Normalize();
 
+            // Offset higher sorting order windows slightly closer to camera (0.5mm per step, capped at 12cm) to prevent Z-fighting
+            float zOffset = _canvas != null
+                ? Mathf.Clamp((_canvas.sortingOrder - 1000) * 0.0005f, 0f, 0.12f)
+                : 0f;
+            float actualDistance = Mathf.Max(0.2f, distance - zOffset);
+
             // Position at eye level in front of player
-            _anchorPosition = cam.transform.position + planarForward * distance;
+            _anchorPosition = cam.transform.position + planarForward * actualDistance;
             _anchorRotation = Quaternion.LookRotation(planarForward, Vector3.up);
 
             transform.position = _anchorPosition;
@@ -197,47 +238,137 @@ namespace ThePlanetVRafter.UI
             return false;
         }
 
+        public static bool CheckIsHud(Canvas canvas)
+        {
+            if (canvas == null) return false;
+            if (VRUIManager.IsIntroScene) return false;
+
+            return (
+                canvas.GetComponentInChildren<SpaceCraft.BaseHudHandler>(true) != null ||
+                canvas.GetComponentInChildren<SpaceCraft.CanvasCompass>(true) != null ||
+                canvas.gameObject.name.IndexOf("hud", System.StringComparison.OrdinalIgnoreCase) >= 0
+            ) && canvas.GetComponentInChildren<SpaceCraft.UiWindow>(true) == null;
+        }
+
         public static void ApplyOverlayShader(Canvas canvas)
         {
-            if (!VRConfig.PreventTerrainClipping.Value)
+            if (!VRConfig.PreventTerrainClipping.Value || canvas == null)
                 return;
 
-            _patchedMaterials.RemoveWhere(m => m == null);
-
-            // 1. Globally disable ZTest on standard UI elements via default canvas material & force overlay queue
-            var defaultMat = Canvas.GetDefaultCanvasMaterial();
-            if (defaultMat != null && _patchedMaterials.Add(defaultMat))
+            // 1. One cached clone of the standard UI material with ZTest Always
+            if (s_OverlayDefaultMat == null)
             {
-                defaultMat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
-                defaultMat.renderQueue = 4000;
+                var baseMat = Canvas.GetDefaultCanvasMaterial();
+                if (baseMat != null)
+                {
+                    s_OverlayDefaultMat = new Material(baseMat)
+                    {
+                        hideFlags = HideFlags.HideAndDontSave
+                    };
+                    s_OverlayDefaultMat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                    s_OverlayDefaultMat.renderQueue = 4000;
+                    s_OwnedOverlayMaterials.Add(s_OverlayDefaultMat);
+                }
             }
 
-            // 2. Patch TextMeshPro font shared materials
-            var tmpTexts = canvas.GetComponentsInChildren<TMP_Text>(true);
-            foreach (var tmp in tmpTexts)
+            var defaultMat = Canvas.GetDefaultCanvasMaterial();
+
+            // 2. Patch TextMeshPro font shared materials via isolated clones without re-cloning
+            s_TmpList.Clear();
+            canvas.GetComponentsInChildren(true, s_TmpList);
+            for (int i = 0; i < s_TmpList.Count; i++)
             {
+                var tmp = s_TmpList[i];
                 if (tmp == null) continue;
                 var fontMat = tmp.fontSharedMaterial;
-                if (fontMat != null && _patchedMaterials.Add(fontMat))
+                if (fontMat == null || s_OwnedOverlayMaterials.Contains(fontMat))
+                    continue;
+
+                if (!s_FontMaterialClones.TryGetValue(fontMat, out var clone) || clone == null)
                 {
-                    fontMat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
-                    fontMat.renderQueue = 4000;
+                    clone = new Material(fontMat)
+                    {
+                        hideFlags = HideFlags.HideAndDontSave
+                    };
+                    clone.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                    clone.renderQueue = 4000;
+                    s_FontMaterialClones[fontMat] = clone;
+                    s_OwnedOverlayMaterials.Add(clone);
+                }
+                tmp.fontSharedMaterial = clone;
+            }
+            s_TmpList.Clear();
+
+            // 3. Patch Graphic materials without mutating shared global materials or re-cloning
+            s_GraphicList.Clear();
+            canvas.GetComponentsInChildren(true, s_GraphicList);
+            for (int i = 0; i < s_GraphicList.Count; i++)
+            {
+                var graphic = s_GraphicList[i];
+                if (graphic == null || graphic.gameObject.name == "VRVirtualCursor") continue;
+
+                Material currentMat = graphic.material;
+                if (currentMat == null || currentMat == defaultMat)
+                {
+                    if (s_OverlayDefaultMat != null)
+                    {
+                        graphic.material = s_OverlayDefaultMat;
+                    }
+                    continue;
+                }
+
+                if (s_OwnedOverlayMaterials.Contains(currentMat))
+                    continue;
+
+                if (!s_GraphicMaterialClones.TryGetValue(currentMat, out var clone) || clone == null)
+                {
+                    clone = new Material(currentMat)
+                    {
+                        hideFlags = HideFlags.HideAndDontSave
+                    };
+                    clone.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                    clone.renderQueue = 4000;
+                    s_GraphicMaterialClones[currentMat] = clone;
+                    s_OwnedOverlayMaterials.Add(clone);
+                }
+                graphic.material = clone;
+            }
+            s_GraphicList.Clear();
+        }
+
+        public static void CleanupDestroyedMaterials()
+        {
+            s_OwnedOverlayMaterials.RemoveWhere(m => m == null);
+            CleanupCloneDictionary(s_FontMaterialClones);
+            CleanupCloneDictionary(s_GraphicMaterialClones);
+        }
+
+        private static void CleanupCloneDictionary(Dictionary<Material, Material> dict)
+        {
+            var deadKeys = new List<Material>();
+            foreach (var kvp in dict)
+            {
+                Material key = kvp.Key;
+                Material? val = kvp.Value;
+                bool keyDead = key == null;
+                bool valDead = val == null;
+                if (keyDead || valDead)
+                {
+                    if (key is not null)
+                    {
+                        deadKeys.Add(key);
+                    }
+                    if (keyDead && !valDead && val is not null)
+                    {
+                        s_OwnedOverlayMaterials.Remove(val);
+                        Destroy(val);
+                    }
                 }
             }
 
-            // 3. Patch custom Graphic materials
-            var graphics = canvas.GetComponentsInChildren<Graphic>(true);
-            foreach (var graphic in graphics)
+            for (int i = 0; i < deadKeys.Count; i++)
             {
-                if (graphic == null) continue;
-                if (graphic.GetComponent<VRVirtualCursor>() != null) continue;
-
-                Material mat = graphic.material;
-                if (mat != null && mat != defaultMat && _patchedMaterials.Add(mat))
-                {
-                    mat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
-                    mat.renderQueue = 4000;
-                }
+                dict.Remove(deadKeys[i]);
             }
         }
     }

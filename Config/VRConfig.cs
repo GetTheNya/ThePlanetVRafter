@@ -6,7 +6,7 @@ namespace ThePlanetVRafter.Config
 {
     /// <summary>
     /// Centralized configuration manager for The Planet VRafter mod.
-    /// Exposes settings via BepInEx ConfigFile (auto-saved to BepInEx/config/com.theplanetvrafter.vr.cfg).
+    /// Exposes settings via BepInEx ConfigFile (auto-saved to BepInEx/config/com.getthenya.theplanetvrafter.cfg).
     /// </summary>
     public static class VRConfig
     {

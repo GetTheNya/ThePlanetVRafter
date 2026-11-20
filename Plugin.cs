@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Text.RegularExpressions;
 using BepInEx;
 using BepInEx.Logging;
 using UnityEngine;
@@ -22,6 +21,8 @@ namespace ThePlanetVRafter
     {
         internal static new ManualLogSource Logger { get; private set; } = null!;
         public static bool IsVrEnabled { get; private set; }
+
+        private HarmonyLib.Harmony? _harmony;
 
         private void Awake()
         {
@@ -51,8 +52,9 @@ namespace ThePlanetVRafter
             // Apply Harmony patches
             try
             {
-                var harmony = new HarmonyLib.Harmony(MyPluginInfo.PLUGIN_GUID);
-                harmony.PatchAll();
+                Application.quitting += OnAppQuitting;
+                _harmony = new HarmonyLib.Harmony(MyPluginInfo.PLUGIN_GUID);
+                _harmony.PatchAll();
                 Patches.PlanetChangerPatch.Initialize();
                 Logger.LogInfo("Harmony patches applied successfully!");
             }
@@ -60,6 +62,11 @@ namespace ThePlanetVRafter
             {
                 Logger.LogError($"Failed to apply Harmony patches: {ex.Message}\n{ex.StackTrace}");
             }
+        }
+
+        private void OnAppQuitting()
+        {
+            VRManager.NotifyQuitting();
         }
 
         private IEnumerator Start()
@@ -74,20 +81,30 @@ namespace ThePlanetVRafter
             yield return new WaitForSecondsRealtime(delay);
 
             Logger.LogInfo("Graphics device ready. Initializing VR subsystem...");
-            if (VRManager.Initialize(Logger))
+            if (!VRManager.Initialize(Logger))
             {
-                VRUIManager.Initialize(this, Logger);
-                VRCameraController.Initialize(this, Logger);
-                VRControllerManager.Initialize(this, Logger);
+                Logger.LogError("VRManager initialization failed! Reverting VR patches and falling back to flat mode.");
+                IsVrEnabled = false;
+                _harmony?.UnpatchSelf();
+                Patches.PlanetChangerPatch.Shutdown();
+                yield break;
             }
+
+            VRUIManager.Initialize(Logger);
+            VRCameraController.Initialize(Logger);
+            VRControllerManager.Initialize(Logger);
         }
 
         private void OnDestroy()
         {
+            Application.quitting -= OnAppQuitting;
+
             if (!IsVrEnabled)
                 return;
 
+            VRManager.NotifyQuitting();
             Patches.PlanetChangerPatch.Shutdown();
+            _harmony?.UnpatchSelf();
             VRControllerManager.Shutdown();
             VRUIManager.Shutdown();
             VRCameraController.Shutdown();
@@ -103,15 +120,6 @@ namespace ThePlanetVRafter
                 if (string.Equals(a, "-vr", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(a, "--vr", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(a, "/vr", StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            string cmdLine = Environment.CommandLine;
-            if (!string.IsNullOrEmpty(cmdLine))
-            {
-                if (Regex.IsMatch(cmdLine, @"(?:\s|^)[-/]{1,2}vr(?:\s|$)", RegexOptions.IgnoreCase))
                 {
                     return true;
                 }
