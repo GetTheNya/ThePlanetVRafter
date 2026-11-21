@@ -29,10 +29,35 @@ namespace ThePlanetVRafter.UI
         private static readonly Dictionary<Material, Material> s_GraphicMaterialClones = new Dictionary<Material, Material>();
         private static readonly List<TMP_Text> s_TmpList = new List<TMP_Text>(64);
         private static readonly List<Graphic> s_GraphicList = new List<Graphic>(128);
+        private static readonly int UnityGuizTestModeID = Shader.PropertyToID("unity_GUIZTestMode");
 
         public Canvas? Canvas => _canvas;
         public RectTransform? RectTransform => _rectTransform;
+        public GraphicRaycaster? Raycaster => _raycaster;
         public bool IsHud { get; private set; }
+
+        public bool HasActiveContent() => CanvasHasActiveContent(_canvas);
+
+        public static bool CanvasHasActiveContent(Canvas? canvas)
+        {
+            if (canvas == null || !canvas.gameObject.activeInHierarchy || !canvas.enabled)
+                return false;
+
+            s_GraphicList.Clear();
+            canvas.GetComponentsInChildren(false, s_GraphicList);
+            bool hasContent = false;
+            for (int i = 0; i < s_GraphicList.Count; i++)
+            {
+                var g = s_GraphicList[i];
+                if (g != null && g.gameObject.name != "VRVirtualCursor" && g.enabled && g.gameObject.activeInHierarchy)
+                {
+                    hasContent = true;
+                    break;
+                }
+            }
+            s_GraphicList.Clear();
+            return hasContent;
+        }
 
         public void Initialize(Canvas canvas)
         {
@@ -50,6 +75,7 @@ namespace ThePlanetVRafter.UI
 
             // Preserve relative sorting order while boosting above standard 3D opaque geometry
             _canvas.overrideSorting = true;
+            _canvas.sortingLayerID = 0;
             if (_canvas.sortingOrder < 1000)
             {
                 _canvas.sortingOrder += 1000;
@@ -265,7 +291,7 @@ namespace ThePlanetVRafter.UI
                     {
                         hideFlags = HideFlags.HideAndDontSave
                     };
-                    s_OverlayDefaultMat.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                    s_OverlayDefaultMat.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
                     s_OverlayDefaultMat.renderQueue = 4000;
                     s_OwnedOverlayMaterials.Add(s_OverlayDefaultMat);
                 }
@@ -290,7 +316,7 @@ namespace ThePlanetVRafter.UI
                     {
                         hideFlags = HideFlags.HideAndDontSave
                     };
-                    clone.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                    clone.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
                     clone.renderQueue = 4000;
                     s_FontMaterialClones[fontMat] = clone;
                     s_OwnedOverlayMaterials.Add(clone);
@@ -326,7 +352,7 @@ namespace ThePlanetVRafter.UI
                     {
                         hideFlags = HideFlags.HideAndDontSave
                     };
-                    clone.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                    clone.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
                     clone.renderQueue = 4000;
                     s_GraphicMaterialClones[currentMat] = clone;
                     s_OwnedOverlayMaterials.Add(clone);

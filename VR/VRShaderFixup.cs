@@ -11,6 +11,12 @@ namespace ThePlanetVRafter.VR
     {
         private static Shader? _nativeUrpLitShader;
         private static float _lastSearchTime = float.NegativeInfinity;
+        
+        private static readonly int MainTexID = Shader.PropertyToID("_MainTex");
+        private static readonly int ColorID = Shader.PropertyToID("_Color");
+        private static readonly int BaseMapID = Shader.PropertyToID("_BaseMap");
+        private static readonly int BaseColorID = Shader.PropertyToID("_BaseColor");
+        private static readonly int SmoothnessID = Shader.PropertyToID("_Smoothness");
 
         /// <summary>
         /// Finds the game's native in-memory URP Lit shader, using Resources.FindObjectsOfTypeAll as a robust fallback.
@@ -74,6 +80,10 @@ namespace ThePlanetVRafter.VR
                 var renderer = renderers[r];
                 if (renderer == null) continue;
 
+                // Above WorldSpace UI (sortingOrder 1000+) and the laser beam (29000)
+                renderer.sortingLayerID = 0;
+                renderer.sortingOrder = 30000;
+
                 var sharedMats = renderer.sharedMaterials;
                 bool changed = false;
 
@@ -82,8 +92,8 @@ namespace ThePlanetVRafter.VR
                     var mat = sharedMats[m];
                     if (mat == null) continue;
 
-                    Texture? mainTex = mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null;
-                    Color? legacyColor = mat.HasProperty("_Color") ? mat.GetColor("_Color") : (Color?)null;
+                    Texture? mainTex = mat.HasProperty(MainTexID) ? mat.GetTexture(MainTexID) : null;
+                    Color? legacyColor = mat.HasProperty(ColorID) ? mat.GetColor(ColorID) : null;
 
                     // Always reassign to the game's native in-memory shader to prevent URP batching artifacts
                     if (mat.shader != nativeShader)
@@ -91,44 +101,50 @@ namespace ThePlanetVRafter.VR
                         mat.shader = nativeShader;
                         changed = true;
 
-                        if (mainTex != null && mat.HasProperty("_BaseMap") && mat.GetTexture("_BaseMap") == null)
+                        if (mainTex != null && mat.HasProperty(BaseMapID) && mat.GetTexture(BaseMapID) == null)
                         {
-                            mat.SetTexture("_BaseMap", mainTex);
+                            mat.SetTexture(BaseMapID, mainTex);
                         }
 
-                        if (legacyColor.HasValue && mat.HasProperty("_BaseColor"))
+                        if (legacyColor.HasValue && mat.HasProperty(BaseColorID))
                         {
-                            Color currentBaseColor = mat.GetColor("_BaseColor");
+                            Color currentBaseColor = mat.GetColor(BaseColorID);
                             if (currentBaseColor == Color.white || currentBaseColor.a == 0f)
                             {
-                                mat.SetColor("_BaseColor", legacyColor.Value);
+                                mat.SetColor(BaseColorID, legacyColor.Value);
                             }
                         }
                     }
 
-                    // Ensure controller material is bright and clearly visible against dark space
-                    if (mat.HasProperty("_BaseColor"))
+                    if (mat.renderQueue != 4250)
                     {
-                        Color c = mat.GetColor("_BaseColor");
+                        mat.renderQueue = 4250;
+                        changed = true;
+                    }
+
+                    // Ensure controller material is bright and clearly visible against dark space
+                    if (mat.HasProperty(BaseColorID))
+                    {
+                        Color c = mat.GetColor(BaseColorID);
                         if (c.r < 0.25f && c.g < 0.25f && c.b < 0.25f)
                         {
-                            mat.SetColor("_BaseColor", new Color(0.85f, 0.87f, 0.90f, 1f));
+                            mat.SetColor(BaseColorID, new Color(0.85f, 0.87f, 0.90f, 1f));
                             changed = true;
                         }
                     }
-                    else if (mat.HasProperty("_Color"))
+                    else if (mat.HasProperty(ColorID))
                     {
-                        Color c = mat.GetColor("_Color");
+                        Color c = mat.GetColor(ColorID);
                         if (c.r < 0.25f && c.g < 0.25f && c.b < 0.25f)
                         {
-                            mat.SetColor("_Color", new Color(0.85f, 0.87f, 0.90f, 1f));
+                            mat.SetColor(ColorID, new Color(0.85f, 0.87f, 0.90f, 1f));
                             changed = true;
                         }
                     }
 
-                    if (mat.HasProperty("_Smoothness"))
+                    if (mat.HasProperty(SmoothnessID))
                     {
-                        mat.SetFloat("_Smoothness", 0.4f);
+                        mat.SetFloat(SmoothnessID, 0.4f);
                     }
                 }
 

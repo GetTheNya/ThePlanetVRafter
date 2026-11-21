@@ -26,10 +26,13 @@ namespace ThePlanetVRafter.UI
         private bool _wasTriggerPressed;
         private bool _isDragging;
         private GameObject? _currentPressedObject;
+        private GameObject? _currentClickObject;
         private GameObject? _currentDragObject;
         private GameObject? _lastHoveredObject;
         private EventSystem? _cachedEventSystem;
+        private EventSystem? _cachedProbeEventSystem;
         private PointerEventData? _cachedPointerData;
+        private PointerEventData? _cachedProbePointerData;
 
         private Transform? _currentOrigin;
         private float _lastHitDistance = 2.5f;
@@ -44,10 +47,16 @@ namespace ThePlanetVRafter.UI
         /// </summary>
         public Transform? RayOrigin { get; set; }
 
+        private const float VrDragThresholdPixels = 35f;
+
         private static readonly List<RaycastResult> s_RaycastResults = new List<RaycastResult>(32);
+        private static readonly List<RaycastResult> s_CanvasProbeResults = new List<RaycastResult>(8);
         private static readonly List<InputDevice> s_DeviceBuffer = new List<InputDevice>(4);
         private static readonly List<Selectable> s_SelectableBuffer = new List<Selectable>(32);
         private static float s_LastFallbackScanTime = float.NegativeInfinity;
+        private static readonly int ColorID = Shader.PropertyToID("_Color");
+        private static readonly int BaseColorID = Shader.PropertyToID("_BaseColor");
+        private static readonly int UnityGuizTestModeID = Shader.PropertyToID("unity_GUIZTestMode");
 
         public void Initialize(XRNode node, ManualLogSource? log)
         {
@@ -69,6 +78,8 @@ namespace ThePlanetVRafter.UI
                 _line.endWidth = 0.001f;
                 _line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 _line.receiveShadows = false;
+                _line.sortingLayerID = 0;
+                _line.sortingOrder = 29000;
 
                 if (_laserMaterial == null)
                 {
@@ -99,9 +110,9 @@ namespace ThePlanetVRafter.UI
                         {
                             hideFlags = HideFlags.HideAndDontSave
                         };
-                        if (_laserMaterial.HasProperty("_Color")) _laserMaterial.SetColor("_Color", VRConfig.CursorColor.Value);
-                        if (_laserMaterial.HasProperty("_BaseColor")) _laserMaterial.SetColor("_BaseColor", VRConfig.CursorColor.Value);
-                        _laserMaterial.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+                        if (_laserMaterial.HasProperty(ColorID)) _laserMaterial.SetColor(ColorID, VRConfig.CursorColor.Value);
+                        if (_laserMaterial.HasProperty(BaseColorID)) _laserMaterial.SetColor(BaseColorID, VRConfig.CursorColor.Value);
+                        _laserMaterial.SetInt(UnityGuizTestModeID, (int)UnityEngine.Rendering.CompareFunction.Always);
                         _laserMaterial.renderQueue = 4200;
                     }
                 }
@@ -174,24 +185,26 @@ namespace ThePlanetVRafter.UI
                 return;
             }
 
-            // Determine origin for the laser:
-            // 1. If right hand controller is tracked, use RayOrigin / transform
-            // 2. Fallback to Camera if controller tracking is not active yet (gaze laser)
-            bool isTracked = (_node == XRNode.RightHand) ? VRControllerManager.IsRightHandTracked : VRControllerManager.IsLeftHandTracked;
+            bool isTracked = (_node == XRNode.RightHand)
+                ? VRControllerManager.IsRightHandTracked
+                : VRControllerManager.IsLeftHandTracked;
 
-            Transform origin = transform;
-            if (isTracked && RayOrigin != null && RayOrigin.gameObject.activeInHierarchy)
+            // If the controller is asleep or not tracked — hide the ray and cursor
+            if (!isTracked)
             {
-                origin = RayOrigin;
+                if (_line != null && _line.enabled)
+                    _line.enabled = false;
+
+                _currentOrigin = null;
+                VRVirtualCursor.LaserTargetCanvas = null;
+                VRVirtualCursor.LaserLocalPositionOverride = null;
+                ReleaseHoverAndPress();
+                return;
             }
-            else if (!isTracked)
-            {
-                Camera? cam = VRUIManager.GetActiveCamera() ?? Camera.main;
-                if (cam != null)
-                {
-                    origin = cam.transform;
-                }
-            }
+
+            Transform origin = (RayOrigin != null && RayOrigin.gameObject.activeInHierarchy)
+                ? RayOrigin
+                : transform;
 
             _currentOrigin = origin;
 
@@ -217,6 +230,14 @@ namespace ThePlanetVRafter.UI
             Vector3 bestHitWorld = Vector3.zero;
             Vector2 bestHitLocal = Vector2.zero;
 
+            Canvas? fallbackHitCanvas = null;
+            float fallbackClosestDist = float.MaxValue;
+            Vector3 fallbackHitWorld = Vector3.zero;
+            Vector2 fallbackHitLocal = Vector2.zero;
+
+            EventSystem? currentEs = EventSystem.current;
+            PointerEventData? probePointerData = currentEs != null ? GetOrCreateProbePointerData(currentEs) : null;
+
             var handlers = VRUIManager.Handlers;
             if (handlers.Count > 0)
             {
@@ -229,12 +250,43 @@ namespace ThePlanetVRafter.UI
 
                     if (TryRaycastCanvas(ray, canvas, handler.RectTransform, out float enter, out Vector3 worldPt, out Vector2 localPt))
                     {
-                        if (enter < closestDist)
+                        Camera? eventCam = canvas.worldCamera != null ? canvas.worldCamera : (VRUIManager.GetActiveCamera() ?? Camera.main);
+                        bool hasElementUnderLaser = false;
+
+                        if (eventCam != null && handler.Raycaster != null && probePointerData != null)
                         {
-                            closestDist = enter;
-                            hitCanvas = canvas;
-                            bestHitWorld = worldPt;
-                            bestHitLocal = localPt;
+                            Vector3 screenPt3 = eventCam.WorldToScreenPoint(worldPt);
+                            if (screenPt3.z > 0f)
+                            {
+                                probePointerData.position = (Vector2)screenPt3;
+                                s_CanvasProbeResults.Clear();
+                                handler.Raycaster.Raycast(probePointerData, s_CanvasProbeResults);
+                                if (s_CanvasProbeResults.Count > 0)
+                                {
+                                    hasElementUnderLaser = true;
+                                }
+                            }
+                        }
+
+                        if (hasElementUnderLaser)
+                        {
+                            if (enter < closestDist)
+                            {
+                                closestDist = enter;
+                                hitCanvas = canvas;
+                                bestHitWorld = worldPt;
+                                bestHitLocal = localPt;
+                            }
+                        }
+                        else if (handler.HasActiveContent())
+                        {
+                            if (enter < fallbackClosestDist)
+                            {
+                                fallbackClosestDist = enter;
+                                fallbackHitCanvas = canvas;
+                                fallbackHitWorld = worldPt;
+                                fallbackHitLocal = localPt;
+                            }
                         }
                     }
                 }
@@ -251,15 +303,54 @@ namespace ThePlanetVRafter.UI
 
                     if (TryRaycastCanvas(ray, canvas, null, out float enter, out Vector3 worldPt, out Vector2 localPt))
                     {
-                        if (enter < closestDist)
+                        Camera? eventCam = canvas.worldCamera != null ? canvas.worldCamera : (VRUIManager.GetActiveCamera() ?? Camera.main);
+                        bool hasElementUnderLaser = false;
+
+                        if (eventCam != null && probePointerData != null && canvas.TryGetComponent<GraphicRaycaster>(out var raycaster))
                         {
-                            closestDist = enter;
-                            hitCanvas = canvas;
-                            bestHitWorld = worldPt;
-                            bestHitLocal = localPt;
+                            Vector3 screenPt3 = eventCam.WorldToScreenPoint(worldPt);
+                            if (screenPt3.z > 0f)
+                            {
+                                probePointerData.position = (Vector2)screenPt3;
+                                s_CanvasProbeResults.Clear();
+                                raycaster.Raycast(probePointerData, s_CanvasProbeResults);
+                                if (s_CanvasProbeResults.Count > 0)
+                                {
+                                    hasElementUnderLaser = true;
+                                }
+                            }
+                        }
+
+                        if (hasElementUnderLaser)
+                        {
+                            if (enter < closestDist)
+                            {
+                                closestDist = enter;
+                                hitCanvas = canvas;
+                                bestHitWorld = worldPt;
+                                bestHitLocal = localPt;
+                            }
+                        }
+                        else if (VRCanvasHandler.CanvasHasActiveContent(canvas))
+                        {
+                            if (enter < fallbackClosestDist)
+                            {
+                                fallbackClosestDist = enter;
+                                fallbackHitCanvas = canvas;
+                                fallbackHitWorld = worldPt;
+                                fallbackHitLocal = localPt;
+                            }
                         }
                     }
                 }
+            }
+
+            if (hitCanvas == null && fallbackHitCanvas != null)
+            {
+                hitCanvas = fallbackHitCanvas;
+                closestDist = fallbackClosestDist;
+                bestHitWorld = fallbackHitWorld;
+                bestHitLocal = fallbackHitLocal;
             }
 
             if (hitCanvas != null)
@@ -416,6 +507,7 @@ namespace ThePlanetVRafter.UI
                                              ?? ExecuteEvents.GetEventHandler<IPointerClickHandler>(currentHover)
                                              ?? currentHover;
 
+                        _currentClickObject = ExecuteEvents.GetEventHandler<IPointerClickHandler>(currentHover);
                         _currentDragObject = ExecuteEvents.GetEventHandler<IDragHandler>(currentHover);
 
                         pointerData.pointerPressRaycast = pointerData.pointerCurrentRaycast;
@@ -440,10 +532,10 @@ namespace ThePlanetVRafter.UI
                 }
                 else if (triggerPressed && _wasTriggerPressed)
                 {
-                    // Dragging for sliders and scrollbars with pixelDragThreshold
+                    // Dragging for sliders and scrollbars with VrDragThreshold
                     if (_currentDragObject != null)
                     {
-                        float threshold = EventSystem.current != null ? EventSystem.current.pixelDragThreshold : 5f;
+                        float threshold = VRConfig.VrDragThreshold != null ? VRConfig.VrDragThreshold.Value : VrDragThresholdPixels;
                         if (!_isDragging && (pointerData.position - pointerData.pressPosition).sqrMagnitude >= threshold * threshold)
                         {
                             ExecuteEvents.Execute(_currentDragObject, pointerData, ExecuteEvents.beginDragHandler);
@@ -476,19 +568,20 @@ namespace ThePlanetVRafter.UI
                     {
                         ExecuteEvents.Execute(_currentPressedObject, pointerData, ExecuteEvents.pointerUpHandler);
 
-                        // Trigger click only if NOT dragged and cursor is still hovering the pressed element or its child/parent
-                        if (!wasDragging && currentHover != null)
+                        // Trigger click only if NOT dragged and clickHandler matches the pressed click object
+                        if (!wasDragging && _currentClickObject != null)
                         {
-                            var clickHandler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(currentHover);
-                            if (clickHandler != null && (_currentPressedObject == clickHandler || clickHandler.transform.IsChildOf(_currentPressedObject.transform) || _currentPressedObject.transform.IsChildOf(clickHandler.transform)))
+                            var clickHandler = currentHover != null ? ExecuteEvents.GetEventHandler<IPointerClickHandler>(currentHover) : null;
+                            if (clickHandler == _currentClickObject || (clickHandler != null && (clickHandler.transform.IsChildOf(_currentClickObject.transform) || _currentClickObject.transform.IsChildOf(clickHandler.transform))))
                             {
-                                ExecuteEvents.Execute(clickHandler, pointerData, ExecuteEvents.pointerClickHandler);
+                                ExecuteEvents.Execute(_currentClickObject, pointerData, ExecuteEvents.pointerClickHandler);
                             }
                         }
 
                         _currentPressedObject = null;
                     }
 
+                    _currentClickObject = null;
                     _currentDragObject = null;
                 }
             }
@@ -519,6 +612,7 @@ namespace ThePlanetVRafter.UI
                     }
                 }
                 _currentPressedObject = null;
+                _currentClickObject = null;
                 _currentDragObject = null;
             }
 
@@ -575,6 +669,16 @@ namespace ThePlanetVRafter.UI
                 _cachedPointerData = new PointerEventData(es);
             }
             return _cachedPointerData;
+        }
+
+        private PointerEventData GetOrCreateProbePointerData(EventSystem es)
+        {
+            if (_cachedProbePointerData == null || _cachedProbeEventSystem != es)
+            {
+                _cachedProbeEventSystem = es;
+                _cachedProbePointerData = new PointerEventData(es);
+            }
+            return _cachedProbePointerData;
         }
     }
 }

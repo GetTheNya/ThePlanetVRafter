@@ -6,6 +6,7 @@ using BepInEx.Logging;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR;
+using ThePlanetVRafter.Config;
 using ThePlanetVRafter.UI;
 
 namespace ThePlanetVRafter.VR
@@ -380,8 +381,8 @@ namespace ThePlanetVRafter.VR
                 {
                     var pGo = new GameObject("PointerOrigin");
                     pGo.transform.SetParent(instance.transform, false);
-                    pGo.transform.localPosition = new Vector3(0f, 0.02f, 0.12f);
-                    pGo.transform.localRotation = Quaternion.Euler(17.5f, 0f, 0f);
+                    pGo.transform.localPosition = new Vector3(0f, -0.005f, 0.03f);
+                    pGo.transform.localRotation = Quaternion.Euler(15f, 0f, 0f);
                     pointer = pGo.transform;
                 }
 
@@ -574,6 +575,20 @@ namespace ThePlanetVRafter.VR
             if (_rightVisualInstance != null && _rightVisualInstance.activeSelf != shouldBeVisible)
             {
                 _rightVisualInstance.SetActive(shouldBeVisible);
+            }
+
+            Vector3 posOff = VRConfig.ControllerPositionOffset.Value;
+            Vector3 rotOff = VRConfig.ControllerRotationOffset.Value;
+
+            if (_rightVisualInstance != null)
+            {
+                _rightVisualInstance.transform.localPosition = posOff;
+                _rightVisualInstance.transform.localRotation = Quaternion.Euler(rotOff);
+            }
+            if (_leftVisualInstance != null)
+            {
+                _leftVisualInstance.transform.localPosition = new Vector3(-posOff.x, posOff.y, posOff.z);
+                _leftVisualInstance.transform.localRotation = Quaternion.Euler(rotOff.x, -rotOff.y, -rotOff.z);
             }
 
             if (leftTracked && !_hasLoggedLeftTracking)

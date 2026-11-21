@@ -309,6 +309,8 @@ namespace ThePlanetVRafter.VR
         private void EnsureHeadTracker(Camera cam)
         {
             cam.stereoTargetEye = StereoTargetEyeMask.Both;
+            cam.nearClipPlane = 0.02f;
+            cam.backgroundColor = Color.black;
 
             var additionalData = cam.GetComponent<UniversalAdditionalCameraData>();
             if (additionalData != null)

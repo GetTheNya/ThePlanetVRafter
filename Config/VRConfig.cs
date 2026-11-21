@@ -2,14 +2,12 @@ using BepInEx.Configuration;
 using UnityEngine;
 using UnityEngine.XR.OpenXR;
 
-namespace ThePlanetVRafter.Config
-{
+namespace ThePlanetVRafter.Config {
     /// <summary>
     /// Centralized configuration manager for The Planet VRafter mod.
     /// Exposes settings via BepInEx ConfigFile (auto-saved to BepInEx/config/com.getthenya.theplanetvrafter.cfg).
     /// </summary>
-    public static class VRConfig
-    {
+    public static class VRConfig {
         // --- General & Initialization ---
         public static ConfigEntry<bool> RequireVrFlag { get; private set; } = null!;
         public static ConfigEntry<float> StartupDelay { get; private set; } = null!;
@@ -29,9 +27,13 @@ namespace ThePlanetVRafter.Config
         public static ConfigEntry<bool> EnableVirtualCursor { get; private set; } = null!;
         public static ConfigEntry<float> CursorSize { get; private set; } = null!;
         public static ConfigEntry<Color> CursorColor { get; private set; } = null!;
+        public static ConfigEntry<float> VrDragThreshold { get; private set; } = null!;
 
-        public static void Initialize(ConfigFile config)
-        {
+        // --- Controllers ---
+        public static ConfigEntry<Vector3> ControllerPositionOffset { get; private set; } = null!;
+        public static ConfigEntry<Vector3> ControllerRotationOffset { get; private set; } = null!;
+
+        public static void Initialize(ConfigFile config) {
             // 1. General
             RequireVrFlag = config.Bind(
                 "General",
@@ -125,6 +127,29 @@ namespace ThePlanetVRafter.Config
                 "CursorColor",
                 new Color(0.2f, 0.85f, 1f, 0.95f),
                 new ConfigDescription("RGBA color of the in-headset virtual cursor reticle.")
+            );
+
+            VrDragThreshold = config.Bind(
+                "UI - Virtual Cursor",
+                "VrDragThreshold",
+                35.0f,
+                new ConfigDescription("Minimum UI pixel movement before a pointer press is treated as a drag instead of a click. Helps prevent hand tremor from turning clicks into drags in VR.",
+                    new AcceptableValueRange<float>(10.0f, 100.0f))
+            );
+
+            // 5. Controllers
+            ControllerPositionOffset = config.Bind(
+                "Controllers",
+                "PositionOffset",
+                new Vector3(0f, 0f, 0.05f),
+                new ConfigDescription("Local position offset for right controller model (X is mirrored for left).")
+            );
+
+            ControllerRotationOffset = config.Bind(
+                "Controllers",
+                "RotationOffset",
+                new Vector3(50.0f, 0f, 0f),
+                new ConfigDescription("Local Euler rotation offset for right controller model (Y and Z are mirrored for left).")
             );
         }
     }

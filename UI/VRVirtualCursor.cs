@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
@@ -15,7 +14,6 @@ namespace ThePlanetVRafter.UI
     {
         private static Sprite? _cursorSprite;
         private static Material? _cursorMaterial;
-        private static readonly List<VRVirtualCursor> _activeCursors = new List<VRVirtualCursor>();
 
         /// <summary>
         /// Canvas currently hit by the VR controller laser pointer.
@@ -28,7 +26,6 @@ namespace ThePlanetVRafter.UI
         public static Vector2? LaserLocalPositionOverride { get; set; }
 
         private RectTransform? _rectTransform;
-        private RectTransform? _parentCanvasRect;
         private Image? _cursorImage;
         private Canvas? _parentCanvas;
 
@@ -42,28 +39,9 @@ namespace ThePlanetVRafter.UI
             return cursor;
         }
 
-        private void OnEnable()
-        {
-            if (!_activeCursors.Contains(this))
-            {
-                _activeCursors.Add(this);
-            }
-        }
-
-        private void OnDisable()
-        {
-            _activeCursors.Remove(this);
-        }
-
-        private void OnDestroy()
-        {
-            _activeCursors.Remove(this);
-        }
-
         private void Initialize(Canvas canvas)
         {
             _parentCanvas = canvas;
-            _parentCanvasRect = canvas.GetComponent<RectTransform>();
             _rectTransform = GetComponent<RectTransform>();
             _cursorImage = GetComponent<Image>();
 
@@ -113,28 +91,12 @@ namespace ThePlanetVRafter.UI
                 return;
             }
 
-            if (LaserTargetCanvas != null && LaserTargetCanvas != _parentCanvas)
-            {
-                _cursorImage.enabled = false;
-                return;
-            }
-
             bool isLaserAiming = LaserTargetCanvas == _parentCanvas && LaserLocalPositionOverride.HasValue;
-
-            // Show cursor when laser is pointing directly at this canvas,
-            // or when cursor is unlocked (menus, inventory, dialogs) and canvas is visible
-            bool shouldShow = (isLaserAiming || Cursor.visible || Cursor.lockState != CursorLockMode.Locked || VRUIManager.IsIntroScene) &&
+            bool shouldShow = isLaserAiming &&
                               _parentCanvas.gameObject.activeInHierarchy &&
                               _parentCanvas.enabled;
 
             if (!shouldShow)
-            {
-                _cursorImage.enabled = false;
-                return;
-            }
-
-            // Ensure virtual cursor only renders on the active foreground menu canvas when not laser-driven
-            if (!isLaserAiming && !IsForegroundCursor())
             {
                 _cursorImage.enabled = false;
                 return;
@@ -156,78 +118,7 @@ namespace ThePlanetVRafter.UI
                 transform.SetAsLastSibling();
             }
 
-            if (isLaserAiming)
-            {
-                _rectTransform.localPosition = LaserLocalPositionOverride!.Value;
-            }
-            else
-            {
-                if (!TryGetCurrentMousePosition(out Vector2 screenPos))
-                {
-                    // No mouse device — hide cursor rather than pinning it at screen center
-                    _cursorImage.enabled = false;
-                    return;
-                }
-                Camera eventCamera = _parentCanvas.worldCamera != null ? _parentCanvas.worldCamera : Camera.main;
-
-                if (_parentCanvasRect != null && eventCamera != null)
-                {
-                    if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_parentCanvasRect, screenPos, eventCamera, out Vector2 localPoint))
-                    {
-                        _rectTransform.localPosition = localPoint;
-                    }
-                }
-            }
-        }
-
-        private bool IsForegroundCursor()
-        {
-            if (_activeCursors.Count <= 1)
-                return true;
-
-            Camera? cam = VRUIManager.GetActiveCamera();
-            Vector3 camPos = cam != null ? cam.transform.position : Vector3.zero;
-            float myDist = _parentCanvas != null && cam != null
-                ? Vector3.SqrMagnitude(_parentCanvas.transform.position - camPos)
-                : float.MaxValue;
-
-            // Only show on the canvas with the highest sortingOrder or active foreground (closest to camera)
-            for (int i = 0; i < _activeCursors.Count; i++)
-            {
-                var other = _activeCursors[i];
-                if (other == null || other == this || other._parentCanvas == null)
-                    continue;
-
-                if (!other._parentCanvas.gameObject.activeInHierarchy || !other._parentCanvas.enabled)
-                    continue;
-
-                if (other._parentCanvas.sortingOrder > _parentCanvas!.sortingOrder)
-                    return false;
-
-                // When sorting orders are tied, prioritize the canvas closer to the player's eyes
-                if (other._parentCanvas.sortingOrder == _parentCanvas!.sortingOrder && cam != null)
-                {
-                    float otherDist = Vector3.SqrMagnitude(other._parentCanvas.transform.position - camPos);
-                    if (otherDist < myDist - 0.001f)
-                    {
-                        return false;
-                    }
-                }
-            }
-
-            return true;
-        }
-
-        private static bool TryGetCurrentMousePosition(out Vector2 position)
-        {
-            if (UnityEngine.InputSystem.Mouse.current != null)
-            {
-                position = UnityEngine.InputSystem.Mouse.current.position.ReadValue();
-                return true;
-            }
-
-            position = default;
-            return false;
+            _rectTransform.localPosition = LaserLocalPositionOverride!.Value;
         }
 
         private static Sprite GenerateCursorSprite()
