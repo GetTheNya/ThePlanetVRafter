@@ -122,6 +122,13 @@
   - [ ] One-click quick-transfer shortcut (e.g. Grip + Trigger) replacing keyboard `Ctrl+Click` / `Shift+Click`.
   - [ ] Tooltip positioning (`UiToolTip`): Dynamically anchor tooltips next to laser pointer cursor without clipping outside screen bounds.
   - [ ] Direct laser pointer interaction with in-base 3D wall screens without forcing flat pop-ups.
+* **VR Laser Pointer & Controller Hand-Off (`VRLaserPointer`)**:
+  - [ ] **Seamless Active Controller Switching in Menus**:
+    - Allow switching the active UI laser pointer between Left and Right controllers on the fly.
+    - If the Right controller is active (laser emitting from it), pressing the trigger on the Left controller transfers the laser pointer to the Left hand on the first press.
+    - First trigger press on the inactive controller acts strictly as a hand-off activation (no UI clicks executed).
+    - Subsequent trigger presses on the newly active controller perform normal UI button clicks and interactions, preventing accidental activations during hand-off.
+    - Automatically hide the laser beam and virtual cursor on the previous controller upon hand-off.
 
 ---
 

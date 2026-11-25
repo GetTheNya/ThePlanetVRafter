@@ -35,6 +35,7 @@ namespace ThePlanetVRafter.VR
         private static FieldInfo? s_ColorGradingLutPassField;
         private static FieldInfo? s_XrOcclusionMeshPassField;
         private static FieldInfo? s_RendererFeaturesField;
+        private static FieldInfo? s_InternalProfileField;
         private static readonly string[] s_RendererBlitMatFields =
         {
             "m_BlitMaterial",
@@ -158,6 +159,7 @@ namespace ThePlanetVRafter.VR
             s_ColorGradingLutPassField = urType.GetField("m_ColorGradingLutPass", AllInstanceFlags);
             s_XrOcclusionMeshPassField = urType.GetField("m_XROcclusionMeshPass", AllInstanceFlags);
             s_RendererFeaturesField = typeof(ScriptableRenderer).GetField("m_RendererFeatures", AllInstanceFlags);
+            s_InternalProfileField = typeof(Volume).GetField("m_InternalProfile", AllInstanceFlags);
 
             if (s_PostProcessPassField != null)
             {
@@ -338,43 +340,85 @@ namespace ThePlanetVRafter.VR
             bool disableCA = VRConfig.DisableChromaticAberration.Value;
             bool disableVignette = VRConfig.DisableGameVignette.Value;
 
-            if (!disableDoF && !disableCA && !disableVignette)
-                return;
-
             var volumes = UnityEngine.Object.FindObjectsByType<Volume>(FindObjectsInactive.Include, FindObjectsSortMode.None);
             int affected = 0;
 
             for (int i = 0; i < volumes.Length; i++)
             {
                 var vol = volumes[i];
-                if (vol == null || vol.sharedProfile == null)
+                if (vol == null)
                     continue;
 
-                var profile = vol.sharedProfile;
+                var instProfile = s_InternalProfileField?.GetValue(vol) as VolumeProfile;
+                var sharedProfile = vol.sharedProfile;
 
-                if (disableDoF && profile.TryGet<DepthOfField>(out var dof) && dof.active)
+                bool isMenuVolume =
+                    vol.name.IndexOf("Menus Volume", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    (sharedProfile != null && sharedProfile.name.IndexOf("Menus Volume", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    (instProfile != null && instProfile.name.IndexOf("Menus Volume", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                if (sharedProfile != null)
                 {
-                    dof.active = false;
-                    affected++;
+                    affected += ApplyOverridesToProfile(sharedProfile, isMenuVolume, disableDoF, disableCA, disableVignette);
                 }
 
-                if (disableCA && profile.TryGet<ChromaticAberration>(out var ca) && ca.active)
+                if (instProfile != null && instProfile != sharedProfile)
                 {
-                    ca.active = false;
-                    affected++;
-                }
-
-                if (disableVignette && profile.TryGet<Vignette>(out var vig) && vig.active)
-                {
-                    vig.active = false;
-                    affected++;
+                    affected += ApplyOverridesToProfile(instProfile, isMenuVolume, disableDoF, disableCA, disableVignette);
                 }
             }
 
             if (affected > 0)
             {
-                _log?.LogInfo($"[VRPostProcessFixup] Applied VR comfort overrides to {affected} Volume component(s) across {volumes.Length} Volume(s).");
+                _log?.LogInfo($"[VRPostProcessFixup] Applied VR volume overrides to {affected} component(s) across {volumes.Length} Volume(s).");
             }
+        }
+
+        private static int ApplyOverridesToProfile(
+            VolumeProfile profile,
+            bool isMenuVolume,
+            bool disableDoF,
+            bool disableCA,
+            bool disableVignette)
+        {
+            int count = 0;
+
+            // Unconditionally neutralize the flat-screen menu darkening/grain volume,
+            // since WorldSpace UI and controllers render before UberPost in VR.
+            if (isMenuVolume)
+            {
+                var comps = profile.components;
+                for (int c = 0; c < comps.Count; c++)
+                {
+                    var comp = comps[c];
+                    if (comp != null && comp.active)
+                    {
+                        comp.active = false;
+                        count++;
+                    }
+                }
+                return count;
+            }
+
+            if (disableDoF && profile.TryGet<DepthOfField>(out var dof) && dof.active)
+            {
+                dof.active = false;
+                count++;
+            }
+
+            if (disableCA && profile.TryGet<ChromaticAberration>(out var ca) && ca.active)
+            {
+                ca.active = false;
+                count++;
+            }
+
+            if (disableVignette && profile.TryGet<Vignette>(out var vig) && vig.active)
+            {
+                vig.active = false;
+                count++;
+            }
+
+            return count;
         }
     }
 }

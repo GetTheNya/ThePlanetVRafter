@@ -33,6 +33,7 @@ namespace ThePlanetVRafter.UI
                 Object.DontDestroyOnLoad(_controllerGo);
                 _controller = _controllerGo.AddComponent<VRUIController>();
                 _controller.Initialize(log);
+                VRVirtualCursor.Initialize(_controllerGo.transform);
             }
 
             _log.LogInfo("VR UI Manager initialized!");
@@ -40,6 +41,7 @@ namespace ThePlanetVRafter.UI
 
         public static void Shutdown()
         {
+            VRVirtualCursor.Shutdown();
             if (_controllerGo != null)
             {
                 Object.Destroy(_controllerGo);

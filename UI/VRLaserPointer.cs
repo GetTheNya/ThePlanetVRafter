@@ -79,7 +79,8 @@ namespace ThePlanetVRafter.UI
                 _line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 _line.receiveShadows = false;
                 _line.sortingLayerID = 0;
-                _line.sortingOrder = 29000;
+                // Render above TMP_Dropdown lists (30000) and VRVirtualCursor (31000)
+                _line.sortingOrder = 32000;
 
                 if (_laserMaterial == null)
                 {
@@ -138,8 +139,7 @@ namespace ThePlanetVRafter.UI
         {
             Application.onBeforeRender -= OnBeforeRender;
             ReleaseHoverAndPress();
-            VRVirtualCursor.LaserTargetCanvas = null;
-            VRVirtualCursor.LaserLocalPositionOverride = null;
+            VRVirtualCursor.ClearTarget();
             if (_line != null)
             {
                 _line.enabled = false;
@@ -179,8 +179,7 @@ namespace ThePlanetVRafter.UI
                 if (_line != null && _line.enabled)
                     _line.enabled = false;
 
-                VRVirtualCursor.LaserTargetCanvas = null;
-                VRVirtualCursor.LaserLocalPositionOverride = null;
+                VRVirtualCursor.ClearTarget();
                 ReleaseHoverAndPress();
                 return;
             }
@@ -196,8 +195,7 @@ namespace ThePlanetVRafter.UI
                     _line.enabled = false;
 
                 _currentOrigin = null;
-                VRVirtualCursor.LaserTargetCanvas = null;
-                VRVirtualCursor.LaserLocalPositionOverride = null;
+                VRVirtualCursor.ClearTarget();
                 ReleaseHoverAndPress();
                 return;
             }
@@ -299,6 +297,7 @@ namespace ThePlanetVRafter.UI
                 {
                     var canvas = allCanvases[i];
                     if (canvas == null || canvas.renderMode != RenderMode.WorldSpace) continue;
+                    if (canvas.GetComponent<VRVirtualCursor>() != null) continue;
                     if (canvas.name.IndexOf("HUD", StringComparison.OrdinalIgnoreCase) >= 0 && !VRUIManager.IsIntroScene) continue;
 
                     if (TryRaycastCanvas(ray, canvas, null, out float enter, out Vector3 worldPt, out Vector2 localPt))
@@ -356,8 +355,7 @@ namespace ThePlanetVRafter.UI
             if (hitCanvas != null)
             {
                 hitDistance = closestDist;
-                VRVirtualCursor.LaserTargetCanvas = hitCanvas;
-                VRVirtualCursor.LaserLocalPositionOverride = bestHitLocal;
+                VRVirtualCursor.SetTarget(hitCanvas, bestHitWorld);
 
                 Camera? eventCam = hitCanvas.worldCamera != null ? hitCanvas.worldCamera : Camera.main;
                 if (eventCam != null)
@@ -375,8 +373,7 @@ namespace ThePlanetVRafter.UI
             }
             else
             {
-                VRVirtualCursor.LaserTargetCanvas = null;
-                VRVirtualCursor.LaserLocalPositionOverride = null;
+                VRVirtualCursor.ClearTarget();
                 ReleaseHoverAndPress();
             }
 

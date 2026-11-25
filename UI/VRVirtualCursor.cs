@@ -6,44 +6,76 @@ using ThePlanetVRafter.Config;
 namespace ThePlanetVRafter.UI
 {
     /// <summary>
-    /// Renders an in-headset glowing cursor reticle on WorldSpace UI canvases
-    /// so the player can see where their mouse or VR laser is aiming inside VR.
+    /// Renders a single in-headset glowing cursor reticle in 3D WorldSpace
+    /// at the VR controller laser hit point across any active UI canvas.
     /// </summary>
-    [DefaultExecutionOrder(50)]
     public class VRVirtualCursor : MonoBehaviour
     {
+        private static VRVirtualCursor? _instance;
         private static Sprite? _cursorSprite;
         private static Material? _cursorMaterial;
 
-        /// <summary>
-        /// Canvas currently hit by the VR controller laser pointer.
-        /// </summary>
-        public static Canvas? LaserTargetCanvas { get; set; }
-
-        /// <summary>
-        /// Local RectTransform coordinate on the target canvas hit by the laser.
-        /// </summary>
-        public static Vector2? LaserLocalPositionOverride { get; set; }
-
         private RectTransform? _rectTransform;
         private Image? _cursorImage;
-        private Canvas? _parentCanvas;
+        private Canvas? _cursorCanvas;
 
-        public static VRVirtualCursor Create(Canvas canvas)
+        private const int CursorSortingOrder = 31000;
+
+        public static void Initialize(Transform? parent = null)
         {
-            var cursorGo = new GameObject("VRVirtualCursor", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(VRVirtualCursor));
-            cursorGo.transform.SetParent(canvas.transform, false);
+            if (_instance != null)
+                return;
 
-            var cursor = cursorGo.GetComponent<VRVirtualCursor>();
-            cursor.Initialize(canvas);
-            return cursor;
+            var cursorGo = new GameObject("VRVirtualCursor", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Canvas), typeof(VRVirtualCursor));
+            if (parent != null)
+            {
+                cursorGo.transform.SetParent(parent, false);
+            }
+            else
+            {
+                DontDestroyOnLoad(cursorGo);
+            }
+
+            _instance = cursorGo.GetComponent<VRVirtualCursor>();
+            _instance.Setup();
         }
 
-        private void Initialize(Canvas canvas)
+        public static void Shutdown()
         {
-            _parentCanvas = canvas;
+            if (_instance != null)
+            {
+                Destroy(_instance.gameObject);
+                _instance = null;
+            }
+        }
+
+        public static void SetTarget(Canvas hitCanvas, Vector3 worldPosition)
+        {
+            if (_instance == null || hitCanvas == null)
+                return;
+
+            _instance.UpdateAtTarget(hitCanvas, worldPosition);
+        }
+
+        public static void ClearTarget()
+        {
+            if (_instance != null)
+            {
+                _instance.Hide();
+            }
+        }
+
+        private void Setup()
+        {
             _rectTransform = GetComponent<RectTransform>();
             _cursorImage = GetComponent<Image>();
+            _cursorCanvas = GetComponent<Canvas>();
+
+            _cursorCanvas.renderMode = RenderMode.WorldSpace;
+            _cursorCanvas.overrideSorting = true;
+            _cursorCanvas.sortingLayerID = 0;
+            _cursorCanvas.sortingOrder = CursorSortingOrder;
+            _cursorCanvas.enabled = false;
 
             if (_cursorSprite == null)
             {
@@ -55,8 +87,10 @@ namespace ThePlanetVRafter.UI
                 Shader uiShader = Shader.Find("UI/Default") ?? Shader.Find("Hidden/Internal-GUITexture");
                 if (uiShader != null)
                 {
-                    _cursorMaterial = new Material(uiShader);
-                    _cursorMaterial.hideFlags = HideFlags.DontSave;
+                    _cursorMaterial = new Material(uiShader)
+                    {
+                        hideFlags = HideFlags.DontSave
+                    };
                     _cursorMaterial.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
                     _cursorMaterial.renderQueue = 4100; // Always render on top of Overlay UI (queue 4000)
                 }
@@ -66,43 +100,48 @@ namespace ThePlanetVRafter.UI
             _cursorImage.material = _cursorMaterial;
             _cursorImage.color = VRConfig.CursorColor.Value;
             _cursorImage.raycastTarget = false; // Never block UI clicks
+            _cursorImage.enabled = false;
 
             float size = VRConfig.CursorSize.Value;
             _rectTransform.sizeDelta = new Vector2(size, size);
             _rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             _rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             _rectTransform.pivot = new Vector2(0.5f, 0.5f);
-
-            // Put cursor in front of other UI elements without redundant re-sorting
-            if (transform.parent != null && transform.GetSiblingIndex() < transform.parent.childCount - 1)
-            {
-                transform.SetAsLastSibling();
-            }
         }
 
-        private void LateUpdate()
+        private void UpdateAtTarget(Canvas hitCanvas, Vector3 worldPosition)
         {
-            if (_parentCanvas == null || _rectTransform == null || _cursorImage == null)
+            if (_cursorCanvas == null || _rectTransform == null || _cursorImage == null)
                 return;
 
-            if (!VRConfig.EnableVirtualCursor.Value)
+            if (!VRConfig.EnableVirtualCursor.Value || !hitCanvas.gameObject.activeInHierarchy || !hitCanvas.enabled)
             {
-                _cursorImage.enabled = false;
+                Hide();
                 return;
             }
 
-            bool isLaserAiming = LaserTargetCanvas == _parentCanvas && LaserLocalPositionOverride.HasValue;
-            bool shouldShow = isLaserAiming &&
-                              _parentCanvas.gameObject.activeInHierarchy &&
-                              _parentCanvas.enabled;
-
-            if (!shouldShow)
+            int targetLayer = hitCanvas.gameObject.layer;
+            if (gameObject.layer != targetLayer)
             {
-                _cursorImage.enabled = false;
-                return;
+                gameObject.layer = targetLayer;
             }
 
-            _cursorImage.enabled = true;
+            Camera? eventCam = hitCanvas.worldCamera != null ? hitCanvas.worldCamera : VRUIManager.GetActiveCamera();
+            if (_cursorCanvas.worldCamera != eventCam)
+            {
+                _cursorCanvas.worldCamera = eventCam;
+            }
+
+            // Render above TMP_Dropdown lists (30000) and blockers (29999)
+            if (_cursorCanvas.sortingOrder != CursorSortingOrder)
+            {
+                _cursorCanvas.sortingOrder = CursorSortingOrder;
+            }
+
+            if (!_cursorCanvas.enabled)
+                _cursorCanvas.enabled = true;
+            if (!_cursorImage.enabled)
+                _cursorImage.enabled = true;
 
             // Update live color and size from config
             _cursorImage.color = VRConfig.CursorColor.Value;
@@ -112,23 +151,36 @@ namespace ThePlanetVRafter.UI
                 _rectTransform.sizeDelta = new Vector2(size, size);
             }
 
-            // Ensure cursor stays on top without redundant hierarchy re-sorting
-            if (transform.parent != null && transform.GetSiblingIndex() < transform.parent.childCount - 1)
-            {
-                transform.SetAsLastSibling();
-            }
+            transform.SetPositionAndRotation(worldPosition, hitCanvas.transform.rotation);
+            transform.localScale = hitCanvas.transform.lossyScale;
+        }
 
-            _rectTransform.localPosition = LaserLocalPositionOverride!.Value;
+        private void Hide()
+        {
+            if (_cursorImage != null && _cursorImage.enabled)
+                _cursorImage.enabled = false;
+            if (_cursorCanvas != null && _cursorCanvas.enabled)
+                _cursorCanvas.enabled = false;
+        }
+
+        private void OnDestroy()
+        {
+            if (_instance == this)
+            {
+                _instance = null;
+            }
         }
 
         private static Sprite GenerateCursorSprite()
         {
             // 64x64 antialiased reticle with central dot and sleek outer ring
             int size = 64;
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            tex.hideFlags = HideFlags.DontSave;
-            tex.filterMode = FilterMode.Bilinear;
-            tex.wrapMode = TextureWrapMode.Clamp;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.DontSave,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
 
             float center = (size - 1) * 0.5f;
             float outerRadius = size * 0.44f;

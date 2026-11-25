@@ -23,11 +23,13 @@ namespace ThePlanetVRafter.UI
         private Quaternion _anchorRotation;
         private bool _hudWasHidden;
         private bool _hiddenByMod;
+        private int _lastHierarchyCount = -1;
 
         private static Material? s_OverlayDefaultMat;
         private static readonly HashSet<Material> s_OwnedOverlayMaterials = new HashSet<Material>();
         private static readonly Dictionary<Material, Material> s_FontMaterialClones = new Dictionary<Material, Material>();
         private static readonly Dictionary<Material, Material> s_GraphicMaterialClones = new Dictionary<Material, Material>();
+        private static readonly List<Canvas> s_CanvasList = new List<Canvas>(16);
         private static readonly List<TMP_Text> s_TmpList = new List<TMP_Text>(64);
         private static readonly List<Graphic> s_GraphicList = new List<Graphic>(128);
         private static readonly int UnityGuizTestModeID = Shader.PropertyToID("unity_GUIZTestMode");
@@ -71,7 +73,7 @@ namespace ThePlanetVRafter.UI
             for (int i = 0; i < s_GraphicList.Count; i++)
             {
                 var g = s_GraphicList[i];
-                if (g != null && g.gameObject.name != "VRVirtualCursor" && g.enabled && g.gameObject.activeInHierarchy)
+                if (g != null && g.enabled && g.gameObject.activeInHierarchy)
                 {
                     hasContent = true;
                     break;
@@ -143,14 +145,9 @@ namespace ThePlanetVRafter.UI
                 _rectTransform.sizeDelta = targetSize;
             }
 
-            // Create in-VR mouse cursor only on interactive menus/windows (not on HUD or ScreenOverlay)
-            if (!IsHud && !IsScreenOverlay)
-            {
-                VRVirtualCursor.Create(_canvas);
-            }
-
             // Apply ZTest Always to avoid terrain/prop clipping without mutating global materials
             ApplyOverlayShader(_canvas);
+            _lastHierarchyCount = _canvas.transform.hierarchyCount;
 
             // Initial alignment
             Recenter();
@@ -182,6 +179,7 @@ namespace ThePlanetVRafter.UI
 
             if (IsScreenOverlay)
             {
+                SyncOverlayShadersIfHierarchyChanged();
                 Vector3 forward = activeCam.transform.forward;
                 transform.position = activeCam.transform.position + forward * VRConfig.MenuDistance.Value;
                 transform.rotation = Quaternion.LookRotation(forward, activeCam.transform.up);
@@ -214,6 +212,7 @@ namespace ThePlanetVRafter.UI
 
                 if (_canvas.enabled)
                 {
+                    SyncOverlayShadersIfHierarchyChanged();
                     Vector3 forward = activeCam.transform.forward;
                     Vector3 targetPos = activeCam.transform.position + forward * VRConfig.HudDistance.Value;
                     Quaternion targetRot = Quaternion.LookRotation(forward, activeCam.transform.up);
@@ -247,6 +246,11 @@ namespace ThePlanetVRafter.UI
 
                         // Ensure dynamic elements (e.g. inventory icons, tooltips) get overlay shaders
                         ApplyOverlayShader(_canvas);
+                        _lastHierarchyCount = _canvas.transform.hierarchyCount;
+                    }
+                    else
+                    {
+                        SyncOverlayShadersIfHierarchyChanged();
                     }
 
                     transform.position = _anchorPosition;
@@ -257,6 +261,19 @@ namespace ThePlanetVRafter.UI
                 {
                     _isAnchored = false;
                 }
+            }
+        }
+
+        private void SyncOverlayShadersIfHierarchyChanged()
+        {
+            if (_canvas == null || !_canvas.gameObject.activeInHierarchy || !_canvas.enabled)
+                return;
+
+            int hierarchyCount = _canvas.transform.hierarchyCount;
+            if (hierarchyCount != _lastHierarchyCount)
+            {
+                _lastHierarchyCount = hierarchyCount;
+                ApplyOverlayShader(_canvas);
             }
         }
 
@@ -382,11 +399,51 @@ namespace ThePlanetVRafter.UI
             if (canvas == null)
                 return;
 
-            int uiLayer = LayerMask.NameToLayer("UI");
-            if (uiLayer >= 0 && canvas.gameObject.layer != uiLayer)
+            ApplyOverlayShaderToHierarchy(canvas.gameObject, canvas);
+        }
+
+        public static void ApplyOverlayShaderToHierarchy(GameObject root, Canvas? knownRootCanvas = null)
+        {
+            if (root == null)
+                return;
+
+            Canvas? rootCanvas = knownRootCanvas;
+            if (rootCanvas == null)
             {
-                canvas.gameObject.layer = uiLayer;
+                var parentCanvas = root.GetComponentInParent<Canvas>(true);
+                rootCanvas = parentCanvas != null ? parentCanvas.rootCanvas : null;
             }
+            else
+            {
+                rootCanvas = rootCanvas.rootCanvas;
+            }
+
+            if (rootCanvas == null || !rootCanvas.TryGetComponent<VRCanvasHandler>(out _))
+                return;
+
+            int uiLayer = LayerMask.NameToLayer("UI");
+            if (uiLayer >= 0 && root.layer != uiLayer)
+            {
+                root.layer = uiLayer;
+            }
+
+            // Preserve relative sorting of nested overrideSorting canvases (tooltips, popups, dropdowns) above the boosted root canvas
+            s_CanvasList.Clear();
+            root.GetComponentsInChildren(true, s_CanvasList);
+            for (int i = 0; i < s_CanvasList.Count; i++)
+            {
+                var nested = s_CanvasList[i];
+                if (nested == null) continue;
+
+                if (uiLayer >= 0 && nested.gameObject.layer != uiLayer)
+                    nested.gameObject.layer = uiLayer;
+
+                if (nested != rootCanvas && nested.overrideSorting && nested.sortingOrder < 1000)
+                {
+                    nested.sortingOrder += 1000;
+                }
+            }
+            s_CanvasList.Clear();
 
             bool preventClipping = VRConfig.PreventTerrainClipping.Value;
 
@@ -410,7 +467,7 @@ namespace ThePlanetVRafter.UI
 
             // 2. Patch TextMeshPro font shared materials via isolated clones without re-cloning
             s_TmpList.Clear();
-            canvas.GetComponentsInChildren(true, s_TmpList);
+            root.GetComponentsInChildren(true, s_TmpList);
             for (int i = 0; i < s_TmpList.Count; i++)
             {
                 var tmp = s_TmpList[i];
@@ -443,11 +500,11 @@ namespace ThePlanetVRafter.UI
 
             // 3. Patch Graphic materials without mutating shared global materials or re-cloning
             s_GraphicList.Clear();
-            canvas.GetComponentsInChildren(true, s_GraphicList);
+            root.GetComponentsInChildren(true, s_GraphicList);
             for (int i = 0; i < s_GraphicList.Count; i++)
             {
                 var graphic = s_GraphicList[i];
-                if (graphic == null || graphic.gameObject.name == "VRVirtualCursor") continue;
+                if (graphic == null) continue;
 
                 if (uiLayer >= 0 && graphic.gameObject.layer != uiLayer)
                     graphic.gameObject.layer = uiLayer;
