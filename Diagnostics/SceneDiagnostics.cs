@@ -1,7 +1,9 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.Video;
 using BepInEx.Logging;
 using SpaceCraft;
+using ThePlanetVRafter.UI;
 
 namespace ThePlanetVRafter.Diagnostics
 {
@@ -132,6 +134,66 @@ namespace ThePlanetVRafter.Diagnostics
                 if (s.filesListContainer != null)
                 {
                     log.LogInfo($"    -> filesListContainer: '{s.filesListContainer.name}' | Active: {s.filesListContainer.activeInHierarchy} | Pos: {s.filesListContainer.transform.position}");
+                }
+            }
+
+            // 5. Canvases
+            var canvases = Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            log.LogInfo($"[SceneDiagnostics] Canvases count: {canvases.Length}");
+            foreach (var c in canvases)
+            {
+                if (c == null) continue;
+
+                string layerName = LayerMask.LayerToName(c.gameObject.layer);
+                string layerStr = string.IsNullOrEmpty(layerName) ? c.gameObject.layer.ToString() : $"{layerName} ({c.gameObject.layer})";
+
+                var handler = c.GetComponent<VRCanvasHandler>();
+                bool isHud = handler != null ? handler.IsHud : VRCanvasHandler.CheckIsHud(c);
+
+                int activeChildren = 0;
+                Transform ct = c.transform;
+                for (int i = 0; i < ct.childCount; i++)
+                {
+                    if (ct.GetChild(i).gameObject.activeSelf)
+                        activeChildren++;
+                }
+
+                log.LogInfo($"  Canvas: '{c.name}' | Layer: {layerStr} | Enabled: {c.enabled} | RenderMode: {c.renderMode} | SortingOrder: {c.sortingOrder} | IsHud: {isHud} | ActiveChildren: {activeChildren} | Pos: {c.transform.position}");
+            }
+
+            // 6. VideoPlayers
+            var videoPlayers = Object.FindObjectsByType<VideoPlayer>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            log.LogInfo($"[SceneDiagnostics] VideoPlayers count: {videoPlayers.Length}");
+            foreach (var vp in videoPlayers)
+            {
+                if (vp == null) continue;
+
+                string layerName = LayerMask.LayerToName(vp.gameObject.layer);
+                string layerStr = string.IsNullOrEmpty(layerName) ? vp.gameObject.layer.ToString() : $"{layerName} ({vp.gameObject.layer})";
+                string clipName = vp.clip != null ? vp.clip.name : (string.IsNullOrEmpty(vp.url) ? "none" : vp.url);
+                string target = vp.renderMode switch
+                {
+                    VideoRenderMode.CameraFarPlane or VideoRenderMode.CameraNearPlane => $"targetCamera={(vp.targetCamera != null ? vp.targetCamera.name : "null")}",
+                    VideoRenderMode.RenderTexture => $"targetTexture={(vp.targetTexture != null ? vp.targetTexture.name : "null")}",
+                    VideoRenderMode.MaterialOverride => $"targetRenderer={(vp.targetMaterialRenderer != null ? vp.targetMaterialRenderer.name : "null")}",
+                    _ => ""
+                };
+                string targetStr = string.IsNullOrEmpty(target) ? "" : $" | {target}";
+
+                log.LogInfo($"  VideoPlayer: '{vp.name}' | Layer: {layerStr} | Enabled: {vp.enabled} | IsPlaying: {vp.isPlaying} | RenderMode: {vp.renderMode}{targetStr} | Clip: '{clipName}' | Pos: {vp.transform.position}");
+            }
+
+            // 7. Generic_R Controller Diagnostics
+            var ctrl = GameObject.Find("Generic_R");
+            if (ctrl != null)
+            {
+                foreach (var r in ctrl.GetComponentsInChildren<Renderer>(true))
+                {
+                    foreach (var m in r.sharedMaterials)
+                    {
+                        if (m == null) continue;
+                        log.LogInfo($"[CtrlDiag] '{r.name}' | Layer={r.gameObject.layer} | SortOrder={r.sortingOrder} | Mat='{m.name}' | Shader='{m.shader.name}' | Queue={m.renderQueue} | RenderType='{m.GetTag("RenderType", false)}' | Surf={(m.HasProperty("_Surface") ? m.GetFloat("_Surface") : -1)} | Src={(m.HasProperty("_SrcBlend") ? m.GetInt("_SrcBlend") : -1)} | Dst={(m.HasProperty("_DstBlend") ? m.GetInt("_DstBlend") : -1)} | ZWrite={(m.HasProperty("_ZWrite") ? m.GetInt("_ZWrite") : -1)} | BaseColor={(m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor").ToString() : "none")}");
+                    }
                 }
             }
 

@@ -5,6 +5,7 @@ using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using BepInEx.Logging;
 using SpaceCraft;
+using ThePlanetVRafter.Config;
 using ThePlanetVRafter.UI;
 
 namespace ThePlanetVRafter.VR
@@ -29,6 +30,13 @@ namespace ThePlanetVRafter.VR
         private PlayerLookable? _currentLookable;
         private Camera? _currentMenuCam;
         private float _lastLookableSearchTime = float.NegativeInfinity;
+
+        private int _uiLayerMask;
+        private bool _inCinemaMode;
+        private Camera? _cinemaCamera;
+        private CameraClearFlags _savedClearFlags;
+        private Color _savedBgColor;
+        private int _savedCullingMask;
 
         private static readonly FieldInfo? s_PitchField = typeof(PlayerLookable).GetField("_pitch", BindingFlags.NonPublic | BindingFlags.Instance);
         private static readonly FieldInfo? s_CamField = typeof(PlayerLookable).GetField("_camera", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -73,18 +81,103 @@ namespace ThePlanetVRafter.VR
         private void Awake()
         {
             _isQuitting = false;
+            int uiLayer = LayerMask.NameToLayer("UI");
+            _uiLayerMask = uiLayer >= 0 ? (1 << uiLayer) : 0;
             SceneManager.sceneLoaded += OnSceneLoaded;
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
         }
 
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+        }
+
+        private void OnBeginCameraRendering(UnityEngine.Rendering.ScriptableRenderContext context, Camera cam)
+        {
+            if (_isQuitting || VRManager.IsShuttingDown || !VRManager.IsInitialized)
+                return;
+         
+            // 1. Disable the secondary black UI camera (depth=10), which renders the helmet over Camera.main
+            if (cam != Camera.main &&
+                cam.targetTexture == null &&
+                cam.depth > 0f &&
+                cam.clearFlags == CameraClearFlags.SolidColor &&
+                _uiLayerMask != 0 &&
+                cam.cullingMask == _uiLayerMask)
+            {
+                cam.stereoTargetEye = StereoTargetEyeMask.None;
+                if (cam.TryGetComponent<UniversalAdditionalCameraData>(out var secondaryUrp))
+                {
+                    secondaryUrp.allowXRRendering = false;
+                    secondaryUrp.renderPostProcessing = false;
+                }
+                cam.enabled = false;
+                return;
+            }
+
+            // 2. VR Cinema mode during video playback: solid black background + UI layer only + sufficient farClipPlane
+            if (cam == Camera.main && _uiLayerMask != 0)
+            {
+                if (VRCanvasHandler.IsVideoPlaying)
+                {
+                    if (!_inCinemaMode || _cinemaCamera != cam)
+                    {
+                        _savedClearFlags = cam.clearFlags;
+                        _savedBgColor = cam.backgroundColor;
+                        _savedCullingMask = cam.cullingMask;
+                        _cinemaCamera = cam;
+                        _inCinemaMode = true;
+                    }
+
+                    cam.clearFlags = CameraClearFlags.SolidColor;
+                    cam.backgroundColor = Color.black;
+                    cam.cullingMask = _uiLayerMask;
+
+                    float minFar = VRConfig.MenuDistance.Value + 2f;
+                    if (cam.farClipPlane < minFar)
+                    {
+                        cam.farClipPlane = minFar;
+                    }
+                }
+                else if (_inCinemaMode && _cinemaCamera == cam)
+                {
+                    cam.clearFlags = _savedClearFlags;
+                    cam.backgroundColor = _savedBgColor;
+                    cam.cullingMask = _savedCullingMask | _uiLayerMask;
+                    _inCinemaMode = false;
+                    _cinemaCamera = null;
+                }
+            }
+
+            if (cam.TryGetComponent<UniversalAdditionalCameraData>(out var urpData))
+            {
+                bool allowPost = !_inCinemaMode &&
+                                 VRConfig.EnablePostProcessing.Value &&
+                                 VRPostProcessFixup.IsPostProcessReady;
+
+                if (allowPost)
+                {
+                    VRPostProcessFixup.EnsureRendererPatched(urpData.scriptableRenderer);
+                    if (!urpData.renderPostProcessing)
+                    {
+                        urpData.renderPostProcessing = true;
+                    }
+                }
+                else if (urpData.renderPostProcessing)
+                {
+                    urpData.renderPostProcessing = false;
+                }
+            }
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             if (mode != LoadSceneMode.Single)
                 return;
+
+            _inCinemaMode = false;
+            _cinemaCamera = null;
 
             _currentLookable = null;
             _currentMenuCam = null;
@@ -312,6 +405,12 @@ namespace ThePlanetVRafter.VR
             cam.nearClipPlane = 0.02f;
             cam.backgroundColor = Color.black;
 
+            int uiLayer = LayerMask.NameToLayer("UI");
+            if (uiLayer >= 0)
+            {
+                cam.cullingMask |= (1 << uiLayer);
+            }
+            
             var additionalData = cam.GetComponent<UniversalAdditionalCameraData>();
             if (additionalData != null)
             {
@@ -319,7 +418,12 @@ namespace ThePlanetVRafter.VR
                 // Flat URP builds strip XR passes from post-processing shaders (UberPost/FinalPost pass 1),
                 // which causes RenderingCommandBuffer invalid pass index crashes. Disabling post-processing
                 // on the VR camera eliminates this crash and provides maximum clarity and performance.
-                additionalData.renderPostProcessing = false;
+                bool allowPost = VRConfig.EnablePostProcessing.Value && VRPostProcessFixup.IsPostProcessReady;
+                if (allowPost)
+                {
+                    VRPostProcessFixup.EnsureRendererPatched(additionalData.scriptableRenderer);
+                }
+                additionalData.renderPostProcessing = allowPost;
             }
 
             if (!cam.TryGetComponent<VRHeadTracker>(out var tracker))

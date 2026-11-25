@@ -8,36 +8,64 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${PROJECT_DIR}"
 
-echo "=== Building The Planet VRafter (${CONFIGURATION}) ==="
-dotnet build -c "${CONFIGURATION}" -p:NoAutoDeploy=true
+build_and_package() {
+    local config="$1"
+    local zip_suffix=""
+    local lower_cfg="$(echo "${config}" | tr '[:upper:]' '[:lower:]')"
+    if [ "${lower_cfg}" = "debug" ]; then
+        zip_suffix="-Debug"
+        config="Debug"
+    elif [ "${lower_cfg}" = "release" ]; then
+        zip_suffix=""
+        config="Release"
+    else
+        zip_suffix="-${config}"
+    fi
 
-DIST_DIR="${PROJECT_DIR}/dist"
-STAGING_DIR="${DIST_DIR}/staging"
-ZIP_PATH="${DIST_DIR}/ThePlanetVRafter-v${VERSION}.zip"
+    local dist_dir="${PROJECT_DIR}/dist"
+    local staging_dir="${dist_dir}/staging_${config}"
+    local zip_path="${dist_dir}/ThePlanetVRafter-v${VERSION}${zip_suffix}.zip"
 
-rm -rf "${STAGING_DIR}" "${ZIP_PATH}"
-mkdir -p "${DIST_DIR}" "${STAGING_DIR}"
+    echo "=== Building The Planet VRafter (${config}) ==="
+    dotnet build -c "${config}" -p:NoAutoDeploy=true
 
-echo "=== Staging distribution package ==="
-# 1. Base PackageData directly into staging root
-cp -r "${PROJECT_DIR}/PackageData/"* "${STAGING_DIR}/"
+    rm -rf "${staging_dir}" "${zip_path}"
+    mkdir -p "${dist_dir}" "${staging_dir}"
 
-# 2. BepInEx plugin folder
-PLUGIN_STAGING="${STAGING_DIR}/BepInEx/plugins/ThePlanetVRafter"
-mkdir -p "${PLUGIN_STAGING}"
+    echo "=== Staging distribution package (${config}) ==="
+    # 1. Base PackageData directly into staging root
+    cp -r "${PROJECT_DIR}/PackageData/"* "${staging_dir}/"
 
-cp "${PROJECT_DIR}/bin/${CONFIGURATION}/netstandard2.1/ThePlanetVRafter.dll" "${PLUGIN_STAGING}/"
-cp "${PROJECT_DIR}/Libs/"*.dll "${PLUGIN_STAGING}/"
-cp -r "${PROJECT_DIR}/Assets/"* "${PLUGIN_STAGING}/"
+    # 2. BepInEx plugin folder
+    local plugin_staging="${staging_dir}/BepInEx/plugins/ThePlanetVRafter"
+    mkdir -p "${plugin_staging}"
 
-# 3. Native Plugins
-NATIVE_STAGING="${STAGING_DIR}/Planet Crafter_Data/Plugins"
-mkdir -p "${NATIVE_STAGING}"
-cp "${PROJECT_DIR}/Native/x64/UnityOpenXR.dll" "${NATIVE_STAGING}/"
-cp "${PROJECT_DIR}/Native/x64/openxr_loader.dll" "${NATIVE_STAGING}/"
+    cp "${PROJECT_DIR}/bin/${config}/netstandard2.1/ThePlanetVRafter.dll" "${plugin_staging}/"
+    if [ -f "${PROJECT_DIR}/bin/${config}/netstandard2.1/ThePlanetVRafter.pdb" ]; then
+        cp "${PROJECT_DIR}/bin/${config}/netstandard2.1/ThePlanetVRafter.pdb" "${plugin_staging}/"
+    fi
+    cp "${PROJECT_DIR}/Libs/"*.dll "${plugin_staging}/"
+    cp -r "${PROJECT_DIR}/Assets/"* "${plugin_staging}/"
 
-echo "=== Creating ZIP archive: ${ZIP_PATH} ==="
-(cd "${STAGING_DIR}" && zip -r "${ZIP_PATH}" .)
+    # 3. Native Plugins
+    local native_staging="${staging_dir}/Planet Crafter_Data/Plugins"
+    mkdir -p "${native_staging}"
+    cp "${PROJECT_DIR}/Native/x64/UnityOpenXR.dll" "${native_staging}/"
+    cp "${PROJECT_DIR}/Native/x64/openxr_loader.dll" "${native_staging}/"
 
-rm -rf "${STAGING_DIR}"
-echo "=== Successfully created ${ZIP_PATH} ==="
+    echo "=== Creating ZIP archive: ${zip_path} ==="
+    (cd "${staging_dir}" && zip -r "${zip_path}" .)
+
+    rm -rf "${staging_dir}"
+    echo "=== Successfully created ${zip_path} ==="
+}
+
+lower_input="$(echo "${CONFIGURATION}" | tr '[:upper:]' '[:lower:]')"
+if [ "${lower_input}" = "both" ] || [ "${lower_input}" = "all" ]; then
+    build_and_package "Release"
+    build_and_package "Debug"
+elif [ "${lower_input}" = "debug" ] || [ "${lower_input}" = "-debug" ]; then
+    build_and_package "Debug"
+else
+    build_and_package "${CONFIGURATION}"
+fi

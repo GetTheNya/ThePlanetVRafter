@@ -17,6 +17,11 @@ namespace ThePlanetVRafter.VR
         private static readonly int BaseMapID = Shader.PropertyToID("_BaseMap");
         private static readonly int BaseColorID = Shader.PropertyToID("_BaseColor");
         private static readonly int SmoothnessID = Shader.PropertyToID("_Smoothness");
+        private static readonly int SurfaceID = Shader.PropertyToID("_Surface");
+        private static readonly int BlendID = Shader.PropertyToID("_Blend");
+        private static readonly int SrcBlendID = Shader.PropertyToID("_SrcBlend");
+        private static readonly int DstBlendID = Shader.PropertyToID("_DstBlend");
+        private static readonly int ZWriteID = Shader.PropertyToID("_ZWrite");
 
         /// <summary>
         /// Finds the game's native in-memory URP Lit shader, using Resources.FindObjectsOfTypeAll as a robust fallback.
@@ -32,8 +37,9 @@ namespace ThePlanetVRafter.VR
 
             _lastSearchTime = Time.unscaledTime;
 
-            // 1. Try standard Shader.Find
-            _nativeUrpLitShader = Shader.Find("Universal Render Pipeline/Lit")
+            // 1. Try standard Shader.Find ("Universal Render Pipeline/Particles/Simple Lit" as first priority fallback)
+            _nativeUrpLitShader = Shader.Find("Universal Render Pipeline/Particles/Simple Lit")
+                               ?? Shader.Find("Universal Render Pipeline/Lit")
                                ?? Shader.Find("Universal Render Pipeline/Simple Lit")
                                ?? Shader.Find("Universal Render Pipeline/Unlit");
 
@@ -41,24 +47,35 @@ namespace ThePlanetVRafter.VR
             if (_nativeUrpLitShader == null)
             {
                 var allShaders = Resources.FindObjectsOfTypeAll<Shader>();
+                Shader? fallbackLit = null;
+                Shader? fallbackSimpleLit = null;
+                Shader? fallbackUnlit = null;
+
                 for (int i = 0; i < allShaders.Length; i++)
                 {
                     var s = allShaders[i];
                     if (s == null) continue;
-                    if (string.Equals(s.name, "Universal Render Pipeline/Lit", StringComparison.OrdinalIgnoreCase))
+
+                    if (string.Equals(s.name, "Universal Render Pipeline/Particles/Simple Lit", StringComparison.OrdinalIgnoreCase))
                     {
                         _nativeUrpLitShader = s;
                         break;
                     }
-                    if (_nativeUrpLitShader == null && string.Equals(s.name, "Universal Render Pipeline/Simple Lit", StringComparison.OrdinalIgnoreCase))
+                    if (fallbackLit == null && string.Equals(s.name, "Universal Render Pipeline/Lit", StringComparison.OrdinalIgnoreCase))
                     {
-                        _nativeUrpLitShader = s;
+                        fallbackLit = s;
                     }
-                    if (_nativeUrpLitShader == null && string.Equals(s.name, "Universal Render Pipeline/Unlit", StringComparison.OrdinalIgnoreCase))
+                    else if (fallbackSimpleLit == null && string.Equals(s.name, "Universal Render Pipeline/Simple Lit", StringComparison.OrdinalIgnoreCase))
                     {
-                        _nativeUrpLitShader = s;
+                        fallbackSimpleLit = s;
+                    }
+                    else if (fallbackUnlit == null && string.Equals(s.name, "Universal Render Pipeline/Unlit", StringComparison.OrdinalIgnoreCase))
+                    {
+                        fallbackUnlit = s;
                     }
                 }
+
+                _nativeUrpLitShader ??= fallbackLit ?? fallbackSimpleLit ?? fallbackUnlit;
             }
 
             return _nativeUrpLitShader;
@@ -72,7 +89,11 @@ namespace ThePlanetVRafter.VR
         public static void FixupMaterials(GameObject root)
         {
             var nativeShader = GetNativeUrpShader();
-            if (nativeShader == null) return;
+            if (nativeShader == null)
+            {
+                Plugin.Logger.LogWarning("[VRShaderFixup] Native URP Lit shader not found (nativeShader == null); skipping material fixup.");
+                return;
+            }
 
             var renderers = root.GetComponentsInChildren<Renderer>(true);
             for (int r = 0; r < renderers.Length; r++)
@@ -83,6 +104,8 @@ namespace ThePlanetVRafter.VR
                 // Above WorldSpace UI (sortingOrder 1000+) and the laser beam (29000)
                 renderer.sortingLayerID = 0;
                 renderer.sortingOrder = 30000;
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
 
                 var sharedMats = renderer.sharedMaterials;
                 bool changed = false;
@@ -95,8 +118,11 @@ namespace ThePlanetVRafter.VR
                     Texture? mainTex = mat.HasProperty(MainTexID) ? mat.GetTexture(MainTexID) : null;
                     Color? legacyColor = mat.HasProperty(ColorID) ? mat.GetColor(ColorID) : null;
 
-                    // Always reassign to the game's native in-memory shader to prevent URP batching artifacts
-                    if (mat.shader != nativeShader)
+                    bool isCustomShader = mat.shader != null &&
+                                          mat.shader.isSupported &&
+                                          mat.shader.name == "ThePlanetVRafter/ControllerLit";
+
+                    if (!isCustomShader && mat.shader != nativeShader)
                     {
                         mat.shader = nativeShader;
                         changed = true;
@@ -119,6 +145,24 @@ namespace ThePlanetVRafter.VR
                     if (mat.renderQueue != 4250)
                     {
                         mat.renderQueue = 4250;
+                        if (mat.HasProperty(SurfaceID)) mat.SetFloat(SurfaceID, 0f);
+                        if (mat.HasProperty(BlendID)) mat.SetFloat(BlendID, 0f);
+                        if (mat.HasProperty(SrcBlendID)) mat.SetInt(SrcBlendID, (int)UnityEngine.Rendering.BlendMode.One);
+                        if (mat.HasProperty(DstBlendID)) mat.SetInt(DstBlendID, (int)UnityEngine.Rendering.BlendMode.Zero);
+                        if (mat.HasProperty(ZWriteID)) mat.SetInt(ZWriteID, 1);
+                        // Enable the keyword so URP/Lit does NOT sample background SSAO and Screen-Space Shadows,
+                        // while Src=One, Dst=Zero, ZWrite=1 keep the mesh 100% opaque
+                        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                        mat.EnableKeyword("_RECEIVE_SHADOWS_OFF");
+                        if (mat.HasProperty("_ReceiveShadows")) mat.SetFloat("_ReceiveShadows", 0f);
+                        mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                        mat.DisableKeyword("_ALPHABLEND_ON");
+
+                        if (mat.HasProperty(BaseColorID))
+                        {
+                            Color c = mat.GetColor(BaseColorID);
+                            if (c.a < 0.99f) { c.a = 1f; mat.SetColor(BaseColorID, c); }
+                        }
                         changed = true;
                     }
 

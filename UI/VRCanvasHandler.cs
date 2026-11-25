@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
+using UnityEngine.Video;
 using TMPro;
 using ThePlanetVRafter.Config;
 
@@ -35,6 +36,7 @@ namespace ThePlanetVRafter.UI
         public RectTransform? RectTransform => _rectTransform;
         public GraphicRaycaster? Raycaster => _raycaster;
         public bool IsHud { get; private set; }
+        public bool IsScreenOverlay { get; private set; }
 
         public bool HasActiveContent() => CanvasHasActiveContent(_canvas);
 
@@ -64,8 +66,15 @@ namespace ThePlanetVRafter.UI
             _canvas = canvas;
             _rectTransform = canvas.GetComponent<RectTransform>();
 
-            // Identify whether this canvas is the in-game HUD
-            IsHud = CheckIsHud(canvas);
+            int uiLayer = LayerMask.NameToLayer("UI");
+            if (uiLayer >= 0)
+            {
+                SetLayerRecursively(canvas.gameObject, uiLayer);
+            }
+
+            // Identify whether this canvas is a screen overlay (loading, fade, video) or the in-game HUD
+            IsScreenOverlay = CheckIsScreenOverlay(canvas);
+            IsHud = !IsScreenOverlay && CheckIsHud(canvas);
 
             // Convert to WorldSpace
             if (_canvas.renderMode != RenderMode.WorldSpace)
@@ -81,9 +90,14 @@ namespace ThePlanetVRafter.UI
                 _canvas.sortingOrder += 1000;
             }
 
-            // Disable CanvasScaler to avoid fighting worldspace dimensions & localScale
+            Vector2 targetSize = new Vector2(1920f, 1080f);
             if (_canvas.TryGetComponent<CanvasScaler>(out var scaler))
             {
+                if (scaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize &&
+                    scaler.referenceResolution.x >= 100f && scaler.referenceResolution.y >= 100f)
+                {
+                    targetSize = scaler.referenceResolution;
+                }
                 scaler.enabled = false;
             }
 
@@ -95,17 +109,14 @@ namespace ThePlanetVRafter.UI
             }
             _raycaster.blockingObjects = GraphicRaycaster.BlockingObjects.None;
 
-            // Set size if zero
             if (_rectTransform != null)
             {
-                if (_rectTransform.sizeDelta.x < 100 || _rectTransform.sizeDelta.y < 100)
-                {
-                    _rectTransform.sizeDelta = new Vector2(1920f, 1080f);
-                }
+                _rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                _rectTransform.sizeDelta = targetSize;
             }
 
-            // Create in-VR mouse cursor only on interactive menus/windows (not on HUD)
-            if (!IsHud)
+            // Create in-VR mouse cursor only on interactive menus/windows (not on HUD or ScreenOverlay)
+            if (!IsHud && !IsScreenOverlay)
             {
                 VRVirtualCursor.Create(_canvas);
             }
@@ -115,6 +126,16 @@ namespace ThePlanetVRafter.UI
 
             // Initial alignment
             Recenter();
+        }
+
+        private void OnEnable()
+        {
+            _isAnchored = false;
+        }
+
+        private void OnDisable()
+        {
+            _isAnchored = false;
         }
 
         private void LateUpdate()
@@ -129,6 +150,15 @@ namespace ThePlanetVRafter.UI
             if (_canvas.worldCamera != activeCam)
             {
                 _canvas.worldCamera = activeCam;
+            }
+
+            if (IsScreenOverlay)
+            {
+                Vector3 forward = activeCam.transform.forward;
+                transform.position = activeCam.transform.position + forward * VRConfig.MenuDistance.Value;
+                transform.rotation = Quaternion.LookRotation(forward, activeCam.transform.up);
+                transform.localScale = Vector3.one * VRConfig.MenuScale.Value;
+                return;
             }
 
             bool isWindowOpen = IsAnyWindowOrMenuOpen();
@@ -208,12 +238,24 @@ namespace ThePlanetVRafter.UI
             if (activeCam == null)
                 return;
 
-            if (!IsHud && _canvas != null && CheckIsHud(_canvas))
+            if (!IsScreenOverlay && _canvas != null && CheckIsScreenOverlay(_canvas))
+            {
+                IsScreenOverlay = true;
+                IsHud = false;
+            }
+            else if (!IsHud && !IsScreenOverlay && _canvas != null && CheckIsHud(_canvas))
             {
                 IsHud = true;
             }
 
-            if (IsHud)
+            if (IsScreenOverlay)
+            {
+                Vector3 forward = activeCam.transform.forward;
+                transform.position = activeCam.transform.position + forward * VRConfig.MenuDistance.Value;
+                transform.rotation = Quaternion.LookRotation(forward, activeCam.transform.up);
+                transform.localScale = Vector3.one * VRConfig.MenuScale.Value;
+            }
+            else if (IsHud)
             {
                 Vector3 forward = activeCam.transform.forward;
                 transform.position = activeCam.transform.position + forward * VRConfig.HudDistance.Value;
@@ -266,23 +308,62 @@ namespace ThePlanetVRafter.UI
 
         public static bool CheckIsHud(Canvas canvas)
         {
-            if (canvas == null) return false;
-            if (VRUIManager.IsIntroScene) return false;
+            if (canvas == null || VRUIManager.IsIntroScene) return false;
+            if (CheckIsScreenOverlay(canvas)) return false;
+            if (canvas.GetComponentInChildren<SpaceCraft.UiWindow>(true) != null) return false;
 
-            return (
-                canvas.GetComponentInChildren<SpaceCraft.BaseHudHandler>(true) != null ||
-                canvas.GetComponentInChildren<SpaceCraft.CanvasCompass>(true) != null ||
-                canvas.gameObject.name.IndexOf("hud", System.StringComparison.OrdinalIgnoreCase) >= 0
-            ) && canvas.GetComponentInChildren<SpaceCraft.UiWindow>(true) == null;
+            string name = canvas.gameObject.name;
+            if (name.IndexOf("hud", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.Equals("CanvasCompass", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("CanvasTutorial", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("CanvasWorldStatus", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("CanvasPins", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("CanvasPlayerView", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("CanvasInformationsDisplayer", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("CanvasBuilderWorldDisplayer", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("CanvasEarlyAccess", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("CanvasPlanetInfosDisplayer", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("CanvasGroupInfosDisplayer", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("DriveInputHints", System.StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("CanvasSaving", System.StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return canvas.GetComponentInChildren<SpaceCraft.BaseHudHandler>(true) != null ||
+                   canvas.GetComponentInChildren<SpaceCraft.CanvasCompass>(true) != null;
+        }
+
+        public static bool CheckIsScreenOverlay(Canvas canvas)
+        {
+            if (canvas == null) return false;
+
+            string name = canvas.gameObject.name;
+            if (name.IndexOf("CanvasLoading", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("BlackScreen", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                name.IndexOf("Intro4k", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+
+            return canvas.GetComponentInChildren<VideoPlayer>(true) != null;
         }
 
         public static void ApplyOverlayShader(Canvas canvas)
         {
-            if (!VRConfig.PreventTerrainClipping.Value || canvas == null)
+            if (canvas == null)
                 return;
 
+            int uiLayer = LayerMask.NameToLayer("UI");
+            if (uiLayer >= 0 && canvas.gameObject.layer != uiLayer)
+            {
+                canvas.gameObject.layer = uiLayer;
+            }
+
+            bool preventClipping = VRConfig.PreventTerrainClipping.Value;
+
             // 1. One cached clone of the standard UI material with ZTest Always
-            if (s_OverlayDefaultMat == null)
+            if (preventClipping && s_OverlayDefaultMat == null)
             {
                 var baseMat = Canvas.GetDefaultCanvasMaterial();
                 if (baseMat != null)
@@ -306,6 +387,13 @@ namespace ThePlanetVRafter.UI
             {
                 var tmp = s_TmpList[i];
                 if (tmp == null) continue;
+
+                if (uiLayer >= 0 && tmp.gameObject.layer != uiLayer)
+                    tmp.gameObject.layer = uiLayer;
+
+                if (!preventClipping)
+                    continue;
+
                 var fontMat = tmp.fontSharedMaterial;
                 if (fontMat == null || s_OwnedOverlayMaterials.Contains(fontMat))
                     continue;
@@ -332,6 +420,12 @@ namespace ThePlanetVRafter.UI
             {
                 var graphic = s_GraphicList[i];
                 if (graphic == null || graphic.gameObject.name == "VRVirtualCursor") continue;
+
+                if (uiLayer >= 0 && graphic.gameObject.layer != uiLayer)
+                    graphic.gameObject.layer = uiLayer;
+
+                if (!preventClipping || graphic is TMP_Text)
+                    continue;
 
                 Material currentMat = graphic.material;
                 if (currentMat == null || currentMat == defaultMat)
@@ -360,6 +454,21 @@ namespace ThePlanetVRafter.UI
                 graphic.material = clone;
             }
             s_GraphicList.Clear();
+        }
+
+        private static void SetLayerRecursively(GameObject obj, int newLayer)
+        {
+            if (obj == null) return;
+            obj.layer = newLayer;
+            Transform t = obj.transform;
+            for (int i = 0; i < t.childCount; i++)
+            {
+                var child = t.GetChild(i);
+                if (child != null)
+                {
+                    SetLayerRecursively(child.gameObject, newLayer);
+                }
+            }
         }
 
         public static void CleanupDestroyedMaterials()
