@@ -76,6 +76,10 @@
       <HintPath>$(GameManagedDir)\Unity.RenderPipelines.Universal.Runtime.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="Unity.RenderPipelines.Core.Runtime">
+      <HintPath>$(GameManagedDir)\Unity.RenderPipelines.Core.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Unity.XR.Management">
       <HintPath>$(ProjectDir)Libs\Unity.XR.Management.dll</HintPath>
       <Private>true</Private>
@@ -92,6 +96,9 @@
 
   <ItemGroup>
     <None Update="Assets\theplanetvrafter_controllers">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Assets\theplanetvrafter_shaders">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>

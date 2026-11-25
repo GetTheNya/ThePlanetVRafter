@@ -114,7 +114,7 @@ namespace ThePlanetVRafter.UI
 
         private IEnumerator ScanCanvasesRoutine()
         {
-            var wait = new WaitForSeconds(8.0f);
+            var wait = new WaitForSecondsRealtime(8.0f);
             while (true)
             {
                 ScanCanvases();

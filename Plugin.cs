@@ -90,6 +90,7 @@ namespace ThePlanetVRafter
                 yield break;
             }
 
+            VRPostProcessFixup.Initialize(Logger);
             VRUIManager.Initialize(Logger);
             VRCameraController.Initialize(Logger);
             VRControllerManager.Initialize(Logger);
@@ -108,6 +109,7 @@ namespace ThePlanetVRafter
             VRControllerManager.Shutdown();
             VRUIManager.Shutdown();
             VRCameraController.Shutdown();
+            VRPostProcessFixup.Shutdown();
             VRManager.Shutdown(Logger);
         }
 

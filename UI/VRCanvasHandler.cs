@@ -31,12 +31,32 @@ namespace ThePlanetVRafter.UI
         private static readonly List<TMP_Text> s_TmpList = new List<TMP_Text>(64);
         private static readonly List<Graphic> s_GraphicList = new List<Graphic>(128);
         private static readonly int UnityGuizTestModeID = Shader.PropertyToID("unity_GUIZTestMode");
+        private static readonly List<VideoPlayer> s_VideoPlayers = new List<VideoPlayer>(2);
 
         public Canvas? Canvas => _canvas;
         public RectTransform? RectTransform => _rectTransform;
         public GraphicRaycaster? Raycaster => _raycaster;
         public bool IsHud { get; private set; }
         public bool IsScreenOverlay { get; private set; }
+
+        public static bool IsVideoPlaying
+        {
+            get
+            {
+                for (int i = s_VideoPlayers.Count - 1; i >= 0; i--)
+                {
+                    var vp = s_VideoPlayers[i];
+                    if (vp == null)
+                    {
+                        s_VideoPlayers.RemoveAt(i);
+                        continue;
+                    }
+                    if (vp.isPlaying && vp.gameObject.activeInHierarchy)
+                        return true;
+                }
+                return false;
+            }
+        }
 
         public bool HasActiveContent() => CanvasHasActiveContent(_canvas);
 
@@ -74,6 +94,14 @@ namespace ThePlanetVRafter.UI
 
             // Identify whether this canvas is a screen overlay (loading, fade, video) or the in-game HUD
             IsScreenOverlay = CheckIsScreenOverlay(canvas);
+            if (IsScreenOverlay)
+            {
+                var vp = canvas.GetComponentInChildren<VideoPlayer>(true);
+                if (vp != null && !s_VideoPlayers.Contains(vp))
+                {
+                    s_VideoPlayers.Add(vp);
+                }
+            }
             IsHud = !IsScreenOverlay && CheckIsHud(canvas);
 
             // Convert to WorldSpace
@@ -473,6 +501,7 @@ namespace ThePlanetVRafter.UI
 
         public static void CleanupDestroyedMaterials()
         {
+            s_VideoPlayers.RemoveAll(v => v == null);
             s_OwnedOverlayMaterials.RemoveWhere(m => m == null);
             CleanupCloneDictionary(s_FontMaterialClones);
             CleanupCloneDictionary(s_GraphicMaterialClones);

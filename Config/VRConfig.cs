@@ -32,6 +32,13 @@ namespace ThePlanetVRafter.Config {
         // --- Controllers ---
         public static ConfigEntry<Vector3> ControllerPositionOffset { get; private set; } = null!;
         public static ConfigEntry<Vector3> ControllerRotationOffset { get; private set; } = null!;
+        
+        // --- Graphics & Post-Processing ---
+        public static ConfigEntry<bool> EnablePostProcessing { get; private set; } = null!;
+        public static ConfigEntry<bool> EnableBeautify { get; private set; } = null!;
+        public static ConfigEntry<bool> DisableDepthOfField { get; private set; } = null!;
+        public static ConfigEntry<bool> DisableChromaticAberration { get; private set; } = null!;
+        public static ConfigEntry<bool> DisableGameVignette { get; private set; } = null!;
 
         public static void Initialize(ConfigFile config) {
             // 1. General
@@ -150,6 +157,42 @@ namespace ThePlanetVRafter.Config {
                 "RotationOffset",
                 new Vector3(50.0f, 0f, 0f),
                 new ConfigDescription("Local Euler rotation offset for right controller model (Y and Z are mirrored for left).")
+            );
+            
+            // 6. Graphics & Post-Processing
+            EnablePostProcessing = config.Bind(
+                "Graphics - Post-Processing",
+                "EnablePostProcessing",
+                true,
+                new ConfigDescription("Enables URP post-processing (ACES Tonemapping, Color Grading, Bloom) in VR using XR-compiled shaders from theplanetvrafter_shaders.")
+            );
+
+            EnableBeautify = config.Bind(
+                "Graphics - Post-Processing",
+                "EnableBeautify",
+                true,
+                new ConfigDescription("Keeps the game's BeautifyRendererFeature (sharpening, edge AA, lens dirt) enabled in VR. Disable if you notice stereo artifacts or want extra GPU headroom.")
+            );
+
+            DisableDepthOfField = config.Bind(
+                "Graphics - Post-Processing",
+                "DisableDepthOfField",
+                true,
+                new ConfigDescription("Disables Depth of Field blur in VR for visual comfort and GPU performance.")
+            );
+
+            DisableChromaticAberration = config.Bind(
+                "Graphics - Post-Processing",
+                "DisableChromaticAberration",
+                true,
+                new ConfigDescription("Disables Chromatic Aberration in VR to avoid compounding headset lens dispersion.")
+            );
+
+            DisableGameVignette = config.Bind(
+                "Graphics - Post-Processing",
+                "DisableGameVignette",
+                false,
+                new ConfigDescription("Disables the game's static screen-edge vignette (0.25 intensity in Global Volume).")
             );
         }
     }
