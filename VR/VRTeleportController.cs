@@ -56,6 +56,7 @@ namespace ThePlanetVRafter.VR
         private static readonly Color InvalidArcEnd = new Color(1f, 0.2f, 0.2f, 0.35f);
 
         private int _raycastMask;
+        private int _cachedPlayerLayer = -1;
 
         public static void Initialize(ManualLogSource log)
         {
@@ -279,9 +280,59 @@ namespace ThePlanetVRafter.VR
             UpdateParabolicArc(origin, player, cc);
         }
 
+        private void EnsureRaycastMaskForPlayer(int playerLayer)
+        {
+            if (_cachedPlayerLayer == playerLayer)
+                return;
+
+            _cachedPlayerLayer = playerLayer;
+            int uiLayer = LayerMask.NameToLayer("UI");
+            int mapLayer = LayerMask.NameToLayer("OnlyOnMap");
+
+            int mask = 0;
+            for (int layer = 0; layer < 32; layer++)
+            {
+                if (layer == uiLayer || layer == mapLayer)
+                    continue;
+
+                if (!Physics.GetIgnoreLayerCollision(playerLayer, layer))
+                {
+                    mask |= (1 << layer);
+                }
+            }
+
+            _raycastMask = mask;
+        }
+
         private void UpdateParabolicArc(Transform origin, PlayerMainController player, CharacterController cc)
         {
+            EnsureRaycastMaskForPlayer(player.gameObject.layer);
+
             Vector3 startPos = origin.position;
+
+            // Block teleport if the player reached their controller through a wall or glass pane
+            Camera? cam = VRGameContext.GetActiveCamera();
+            if (cam != null)
+            {
+                Vector3 headPos = cam.transform.position;
+                Vector3 headToHand = startPos - headPos;
+                float headToHandDist = headToHand.magnitude;
+                if (headToHandDist > 0.05f &&
+                    TrySegmentRaycast(headPos, headToHand / headToHandDist, headToHandDist, player.transform, out RaycastHit blockHit))
+                {
+                    _hasValidTarget = false;
+                    if (_arcLine != null && _arcLine.enabled) _arcLine.enabled = false;
+                    if (_validReticle != null && _validReticle.activeSelf) _validReticle.SetActive(false);
+                    if (_blockingReticle != null)
+                    {
+                        _blockingReticle.transform.position = blockHit.point + blockHit.normal * ReticleSurfaceOffset;
+                        _blockingReticle.transform.rotation = ComputeBlockingReticleRotation(blockHit.normal);
+                        if (!_blockingReticle.activeSelf) _blockingReticle.SetActive(true);
+                    }
+                    return;
+                }
+            }
+
             Vector3 velocity = origin.forward * ArcLaunchSpeed;
             Vector3 gravityVec = new Vector3(0f, ArcGravity, 0f);
 
