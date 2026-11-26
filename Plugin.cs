@@ -94,6 +94,8 @@ namespace ThePlanetVRafter
             VRUIManager.Initialize(Logger);
             VRCameraController.Initialize(Logger);
             VRControllerManager.Initialize(Logger);
+            VRTeleportController.Initialize(Logger);
+            VRInputManager.Initialize(Logger);
         }
 
         private void OnDestroy()
@@ -106,6 +108,8 @@ namespace ThePlanetVRafter
             VRManager.NotifyQuitting();
             Patches.PlanetChangerPatch.Shutdown();
             _harmony?.UnpatchSelf();
+            VRInputManager.Shutdown();
+            VRTeleportController.Shutdown();
             VRControllerManager.Shutdown();
             VRUIManager.Shutdown();
             VRCameraController.Shutdown();

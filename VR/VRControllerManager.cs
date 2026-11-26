@@ -21,8 +21,14 @@ namespace ThePlanetVRafter.VR
     {
         private static ManualLogSource? _log;
         private static GameObject? _managerGo;
+        private static VRControllerManager? _instance;
         private static AssetBundle? _controllerBundle;
         private static Material? s_FallbackSharedMaterial;
+
+        public static Transform? LeftControllerTransform => _instance?._leftControllerTransform;
+        public static Transform? RightControllerTransform => _instance?._rightControllerTransform;
+        public static InputDevice LeftDevice => _instance != null ? _instance._leftDevice : default;
+        public static InputDevice RightDevice => _instance != null ? _instance._rightDevice : default;
 
         // Tracking targets (driven by OpenXR poses)
         private Transform? _leftControllerTransform;
@@ -39,6 +45,7 @@ namespace ThePlanetVRafter.VR
         // Pointer origins for UI raycasting
         public Transform? LeftPointerOrigin { get; private set; }
         public Transform? RightPointerOrigin { get; private set; }
+        public static Transform? LeftPointerOriginTransform => _instance?.LeftPointerOrigin;
 
         public static bool IsLeftHandTracked { get; private set; }
         public static bool IsRightHandTracked { get; private set; }
@@ -65,6 +72,7 @@ namespace ThePlanetVRafter.VR
                 _managerGo = new GameObject("VRControllerManager");
                 DontDestroyOnLoad(_managerGo);
                 var manager = _managerGo.AddComponent<VRControllerManager>();
+                _instance = manager;
                 manager.InitInternal();
             }
 
@@ -73,6 +81,7 @@ namespace ThePlanetVRafter.VR
 
         public static void Shutdown()
         {
+            _instance = null;
             if (_managerGo != null)
             {
                 Destroy(_managerGo);
@@ -199,6 +208,7 @@ namespace ThePlanetVRafter.VR
             InputDevices.deviceConnected -= OnDeviceConnected;
             InputDevices.deviceDisconnected -= OnDeviceDisconnected;
             VRCameraController.OnRigChanged -= OnRigChanged;
+            if (_instance == this) _instance = null;
         }
 
         private void OnEnable()
@@ -565,16 +575,18 @@ namespace ThePlanetVRafter.VR
                 _rightControllerTransform.localRotation = rGotRot ? rightRot : RestRotation;
             }
 
-            // Visible in intro menus or whenever any inventory/crafting window is open in gameplay
-            bool shouldBeVisible = VRCanvasHandler.IsAnyWindowOrMenuOpen();
+            // Visible in intro menus, open inventory/crafting windows, or left hand while aiming teleport
+            bool menuOpen = VRCanvasHandler.IsAnyWindowOrMenuOpen();
+            bool showLeft = menuOpen || VRTeleportController.IsAiming;
+            bool showRight = menuOpen;
 
-            if (_leftVisualInstance != null && _leftVisualInstance.activeSelf != shouldBeVisible)
+            if (_leftVisualInstance != null && _leftVisualInstance.activeSelf != showLeft)
             {
-                _leftVisualInstance.SetActive(shouldBeVisible);
+                _leftVisualInstance.SetActive(showLeft);
             }
-            if (_rightVisualInstance != null && _rightVisualInstance.activeSelf != shouldBeVisible)
+            if (_rightVisualInstance != null && _rightVisualInstance.activeSelf != showRight)
             {
-                _rightVisualInstance.SetActive(shouldBeVisible);
+                _rightVisualInstance.SetActive(showRight);
             }
 
             Vector3 posOff = VRConfig.ControllerPositionOffset.Value;
@@ -630,6 +642,29 @@ namespace ThePlanetVRafter.VR
                     if (rGotRot) _rightControllerTransform.localRotation = rRot;
                 }
             }
+        }
+
+        public static GameObject? LoadBundlePrefab(string prefabName)
+        {
+            if (_controllerBundle == null)
+                return null;
+
+            GameObject? prefab = _controllerBundle.LoadAsset<GameObject>(prefabName);
+            if (prefab != null)
+                return prefab;
+
+            string[] assetNames = _controllerBundle.GetAllAssetNames();
+            for (int i = 0; i < assetNames.Length; i++)
+            {
+                if (assetNames[i].IndexOf(prefabName, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    prefab = _controllerBundle.LoadAsset<GameObject>(assetNames[i]);
+                    if (prefab != null)
+                        return prefab;
+                }
+            }
+
+            return null;
         }
 
         public static bool TryReadNodePose(XRNode node, InputDevice device, out Vector3 pos, out Quaternion rot, out bool gotPos, out bool gotRot)

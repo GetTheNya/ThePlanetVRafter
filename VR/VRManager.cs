@@ -24,6 +24,13 @@ namespace ThePlanetVRafter.VR
         public static XRDisplaySubsystem? DisplaySubsystem { get; private set; }
         public static XRInputSubsystem? InputSubsystem { get; private set; }
 
+        public static event Action? OnTrackingOriginUpdated;
+
+        private static void HandleTrackingOriginUpdated(XRInputSubsystem subsystem)
+        {
+            OnTrackingOriginUpdated?.Invoke();
+        }
+
         public static void NotifyQuitting()
         {
             IsQuitting = true;
@@ -130,6 +137,8 @@ namespace ThePlanetVRafter.VR
                 if (inputs.Count > 0)
                 {
                     InputSubsystem = inputs[0];
+                    InputSubsystem.trackingOriginUpdated -= HandleTrackingOriginUpdated;
+                    InputSubsystem.trackingOriginUpdated += HandleTrackingOriginUpdated;
                     if (!InputSubsystem.running)
                     {
                         InputSubsystem.Start();
@@ -233,6 +242,10 @@ namespace ThePlanetVRafter.VR
             }
             finally
             {
+                if (InputSubsystem != null)
+                {
+                    InputSubsystem.trackingOriginUpdated -= HandleTrackingOriginUpdated;
+                }
                 IsInitialized = false;
                 DisplaySubsystem = null;
                 InputSubsystem = null;

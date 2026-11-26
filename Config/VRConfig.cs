@@ -3,6 +3,22 @@ using UnityEngine;
 using UnityEngine.XR.OpenXR;
 
 namespace ThePlanetVRafter.Config {
+    public enum LocomotionOrientation {
+        Head,
+        LeftHand
+    }
+
+    public enum TurnMode {
+        Snap,
+        Smooth
+    }
+
+    public enum LocomotionMode {
+        Smooth,
+        Teleport,
+        Hybrid
+    }
+
     /// <summary>
     /// Centralized configuration manager for The Planet VRafter mod.
     /// Exposes settings via BepInEx ConfigFile (auto-saved to BepInEx/config/com.getthenya.theplanetvrafter.cfg).
@@ -39,6 +55,17 @@ namespace ThePlanetVRafter.Config {
         public static ConfigEntry<bool> DisableDepthOfField { get; private set; } = null!;
         public static ConfigEntry<bool> DisableChromaticAberration { get; private set; } = null!;
         public static ConfigEntry<bool> DisableGameVignette { get; private set; } = null!;
+
+        // --- Locomotion & Turning ---
+        public static ConfigEntry<LocomotionMode> LocomotionType { get; private set; } = null!;
+        public static ConfigEntry<LocomotionOrientation> MovementOrientation { get; private set; } = null!;
+        public static ConfigEntry<TurnMode> TurningMode { get; private set; } = null!;
+        public static ConfigEntry<float> SnapTurnAngle { get; private set; } = null!;
+        public static ConfigEntry<float> SmoothTurnSpeed { get; private set; } = null!;
+        public static ConfigEntry<float> ThumbstickDeadzone { get; private set; } = null!;
+
+        // --- Gameplay & Controls ---
+        public static ConfigEntry<bool> HoldToMine { get; private set; } = null!;
 
         public static void Initialize(ConfigFile config) {
             // 1. General
@@ -193,6 +220,60 @@ namespace ThePlanetVRafter.Config {
                 "DisableGameVignette",
                 false,
                 new ConfigDescription("Disables the game's static screen-edge vignette (0.25 intensity in Global Volume).")
+            );
+
+            // 7. Locomotion & Turning
+            LocomotionType = config.Bind(
+                "Locomotion",
+                "LocomotionType",
+                LocomotionMode.Hybrid,
+                new ConfigDescription("Locomotion mode: Smooth (left stick walk), Teleport (left stick forward to aim & release), or Hybrid (left stick walk + hold Left Grip to teleport).")
+            );
+
+            MovementOrientation = config.Bind(
+                "Locomotion",
+                "MovementOrientation",
+                LocomotionOrientation.Head,
+                new ConfigDescription("Forward direction reference for Left Thumbstick movement: Head (HMD gaze) or LeftHand (left controller direction).")
+            );
+
+            TurningMode = config.Bind(
+                "Locomotion",
+                "TurningMode",
+                TurnMode.Snap,
+                new ConfigDescription("Right Thumbstick horizontal turning style: Snap or Smooth.")
+            );
+
+            SnapTurnAngle = config.Bind(
+                "Locomotion",
+                "SnapTurnAngle",
+                45f,
+                new ConfigDescription("Degrees rotated per Snap Turn flick.",
+                    new AcceptableValueRange<float>(15f, 90f))
+            );
+
+            SmoothTurnSpeed = config.Bind(
+                "Locomotion",
+                "SmoothTurnSpeed",
+                120f,
+                new ConfigDescription("Degrees per second for Smooth Turn at full stick deflection.",
+                    new AcceptableValueRange<float>(30f, 240f))
+            );
+
+            ThumbstickDeadzone = config.Bind(
+                "Locomotion",
+                "ThumbstickDeadzone",
+                0.15f,
+                new ConfigDescription("Inner radial/axial deadzone for controller thumbsticks (applies to movement, smooth turning, and UI scrolling).",
+                    new AcceptableValueRange<float>(0.0f, 0.5f))
+            );
+
+            // 8. Gameplay & Controls
+            HoldToMine = config.Bind(
+                "Gameplay",
+                "HoldToMine",
+                true,
+                new ConfigDescription("Mining trigger behavior. True = VR style (hold Right Trigger to mine, release to stop). False = Vanilla style (single press to start mining until complete or looking away).")
             );
         }
     }

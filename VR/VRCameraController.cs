@@ -21,8 +21,19 @@ namespace ThePlanetVRafter.VR
     {
         private static ManualLogSource? _log;
         private static GameObject? _controllerGo;
+        private static VRCameraController? _instance;
         private static bool _isQuitting;
         private bool _subsystemsRunning;
+
+        private Vector3 _playerBaseEyeLocalPos = new Vector3(0f, 1.6f, 0f);
+        private Camera? _playerCamera;
+
+        private Vector3 _menuBaseWorldPos;
+        private float _menuBaseWorldYaw;
+
+        private int _pendingRecenterFrames;
+        private bool _pendingRecenterAlignYaw = true;
+        private bool _pendingRecenterUi;
 
         public static Transform? ActiveRig { get; private set; }
         public static event Action<Transform>? OnRigChanged;
@@ -78,19 +89,37 @@ namespace ThePlanetVRafter.VR
             }
         }
 
+        public static void ScheduleRecenter(bool alignYaw = true, bool recenterUi = true, int delayFrames = 2)
+        {
+            if (_instance == null) return;
+            _instance._pendingRecenterFrames = Mathf.Max(_instance._pendingRecenterFrames, delayFrames);
+            _instance._pendingRecenterAlignYaw |= alignYaw;
+            _instance._pendingRecenterUi |= recenterUi;
+        }
+
+        private void OnNativeTrackingOriginUpdated()
+        {
+            _log?.LogInfo("[VRCameraController] Native XR recenter event received (Meta button / runtime). Scheduling rig & UI alignment...");
+            ScheduleRecenter(alignYaw: true, recenterUi: true, delayFrames: 2);
+        }
+
         private void Awake()
         {
+            _instance = this;
             _isQuitting = false;
             int uiLayer = LayerMask.NameToLayer("UI");
             _uiLayerMask = uiLayer >= 0 ? (1 << uiLayer) : 0;
             SceneManager.sceneLoaded += OnSceneLoaded;
             UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering += OnBeginCameraRendering;
+            VRManager.OnTrackingOriginUpdated += OnNativeTrackingOriginUpdated;
         }
 
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
             UnityEngine.Rendering.RenderPipelineManager.beginCameraRendering -= OnBeginCameraRendering;
+            VRManager.OnTrackingOriginUpdated -= OnNativeTrackingOriginUpdated;
+            if (_instance == this) _instance = null;
         }
 
         private void OnBeginCameraRendering(UnityEngine.Rendering.ScriptableRenderContext context, Camera cam)
@@ -181,6 +210,8 @@ namespace ThePlanetVRafter.VR
 
             _currentLookable = null;
             _currentMenuCam = null;
+            _playerCamera = null;
+            _pendingRecenterFrames = 0;
             _lastLookableSearchTime = float.NegativeInfinity;
             SetActiveRig(null);
         }
@@ -292,6 +323,7 @@ namespace ThePlanetVRafter.VR
             if (camTransform.parent != null && camTransform.parent.name == "VRCameraRig")
             {
                 lookable.m_Camera = camTransform.parent;
+                _playerCamera = cam;
                 _currentLookable = lookable;
                 SetActiveRig(camTransform.parent);
                 EnsureHeadTracker(cam);
@@ -302,6 +334,8 @@ namespace ThePlanetVRafter.VR
 
             Transform? originalParent = camTransform.parent;
             Vector3 originalLocalPos = camTransform.localPosition;
+            _playerBaseEyeLocalPos = originalLocalPos;
+            _playerCamera = cam;
 
             // Create VRCameraRig GameObject as new parent for the Camera
             // Level horizon: Player body already controls Yaw, so rig localRotation is Quaternion.identity
@@ -334,13 +368,15 @@ namespace ThePlanetVRafter.VR
             if (shake != null)
             {
                 shake.SetShakeSensitivity(0f);
-                _log?.LogInfo("[VRCameraController] Calibrated PlayerCameraShake for VR comfort.");
+                shake.enabled = false;
+                _log?.LogInfo("[VRCameraController] Disabled PlayerCameraShake for VR comfort.");
             }
 
             _currentLookable = lookable;
             SetActiveRig(rigGo.transform);
 
             _log?.LogInfo("[VRCameraController] VRCameraRig successfully created! Player controller now drives rig, child Camera drives 6DOF HMD pose.");
+            ScheduleRecenter(alignYaw: true, recenterUi: false, delayFrames: 2);
         }
 
         private void CheckAndSetupMenuCamera()
@@ -380,6 +416,8 @@ namespace ThePlanetVRafter.VR
 
             Vector3 worldPos = camTransform.position;
             Quaternion worldRot = camTransform.rotation;
+            _menuBaseWorldPos = worldPos;
+            _menuBaseWorldYaw = worldRot.eulerAngles.y;
 
             // Level horizon: keep only Yaw so roll/pitch do not tilt the menu horizon
             GameObject menuRig = new GameObject("VRMenuRig");
@@ -431,6 +469,76 @@ namespace ThePlanetVRafter.VR
                 tracker = cam.gameObject.AddComponent<VRHeadTracker>();
                 tracker.Initialize(_log);
                 _log?.LogInfo($"[VRCameraController] Attached VRHeadTracker to '{cam.name}'");
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (_pendingRecenterFrames <= 0)
+                return;
+
+            _pendingRecenterFrames--;
+            if (_pendingRecenterFrames > 0)
+                return;
+
+            bool alignYaw = _pendingRecenterAlignYaw;
+            bool recenterUi = _pendingRecenterUi;
+            _pendingRecenterAlignYaw = false;
+            _pendingRecenterUi = false;
+
+            ApplyRecenterNow(alignYaw, recenterUi);
+        }
+
+        private void ApplyRecenterNow(bool alignYaw, bool recenterUi)
+        {
+            Transform? rig = ActiveRig;
+            if (rig == null)
+                return;
+
+            // Gameplay rig
+            if (_currentLookable != null && _playerCamera != null && rig.name == "VRCameraRig")
+            {
+                if (_playerCamera.TryGetComponent<VRHeadTracker>(out var tracker))
+                {
+                    tracker.UpdatePose();
+                }
+
+                Vector3 hmdLocalPos = _playerCamera.transform.localPosition;
+                float hmdYaw = _playerCamera.transform.localEulerAngles.y;
+
+                Quaternion rigRot = alignYaw
+                    ? Quaternion.Euler(0f, -hmdYaw, 0f)
+                    : rig.localRotation;
+
+                rig.localRotation = rigRot;
+                rig.localPosition = _playerBaseEyeLocalPos - (rigRot * hmdLocalPos);
+
+                _log?.LogInfo($"[VRCameraController] Recentered VRCameraRig (alignYaw={alignYaw}, hmdLocalPos={hmdLocalPos}, hmdYaw={hmdYaw:F1}).");
+            }
+            // Menu rig
+            else if (_currentMenuCam != null && rig.name == "VRMenuRig")
+            {
+                if (_currentMenuCam.TryGetComponent<VRHeadTracker>(out var tracker))
+                {
+                    tracker.UpdatePose();
+                }
+
+                Vector3 hmdLocalPos = _currentMenuCam.transform.localPosition;
+                float hmdYaw = _currentMenuCam.transform.localEulerAngles.y;
+
+                Quaternion rigRot = alignYaw
+                    ? Quaternion.Euler(0f, _menuBaseWorldYaw - hmdYaw, 0f)
+                    : rig.rotation;
+
+                rig.rotation = rigRot;
+                rig.position = _menuBaseWorldPos - (rigRot * hmdLocalPos);
+
+                _log?.LogInfo($"[VRCameraController] Recentered VRMenuRig (alignYaw={alignYaw}, hmdYaw={hmdYaw:F1}).");
+            }
+
+            if (recenterUi)
+            {
+                VRUIManager.RecenterAll();
             }
         }
     }

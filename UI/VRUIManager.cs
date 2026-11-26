@@ -147,7 +147,7 @@ namespace ThePlanetVRafter.UI
             {
                 if (kb.f8Key.wasPressedThisFrame)
                 {
-                    RecenterAll();
+                    VRCameraController.ScheduleRecenter(alignYaw: true, recenterUi: true, delayFrames: 1);
                 }
 
 #if DEBUG

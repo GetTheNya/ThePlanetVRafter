@@ -41,6 +41,9 @@ namespace ThePlanetVRafter.UI
         private UnityEngine.InputSystem.XR.XRController? _cachedXrController;
         private UnityEngine.InputSystem.Controls.ButtonControl? _cachedTriggerControl;
         private UnityEngine.InputSystem.Controls.ButtonControl? _cachedPrimaryControl;
+        private UnityEngine.InputSystem.Controls.StickControl? _cachedThumbstickControl;
+        private const float DefaultStickDeadzone = 0.15f;
+        private const float UiStickScrollSpeed = 12f;
 
         /// <summary>
         /// Optional specific tip or pointer origin transform to shoot the laser from.
@@ -416,6 +419,7 @@ namespace ThePlanetVRafter.UI
                     {
                         _cachedTriggerControl = null;
                         _cachedPrimaryControl = null;
+                        _cachedThumbstickControl = null;
                         _cachedXrController = (_node == XRNode.RightHand)
                             ? UnityEngine.InputSystem.XR.XRController.rightHand
                             : UnityEngine.InputSystem.XR.XRController.leftHand;
@@ -425,6 +429,7 @@ namespace ThePlanetVRafter.UI
                             _cachedTriggerControl = _cachedXrController.TryGetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("trigger")
                                                  ?? _cachedXrController.TryGetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("triggerButton");
                             _cachedPrimaryControl = _cachedXrController.TryGetChildControl<UnityEngine.InputSystem.Controls.ButtonControl>("primaryButton");
+                            _cachedThumbstickControl = _cachedXrController.TryGetChildControl<UnityEngine.InputSystem.Controls.StickControl>("thumbstick");
                         }
                     }
 
@@ -492,6 +497,34 @@ namespace ThePlanetVRafter.UI
                         ExecuteEvents.Execute(hoverHandler, pointerData, ExecuteEvents.pointerEnterHandler);
                     }
                     _lastHoveredObject = hoverHandler;
+                }
+
+                // Smooth scroll hovered ScrollRects with thumbstick Y in UI
+                float scrollY = 0f;
+                if (_device.isValid && _device.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 axis))
+                {
+                    scrollY = axis.y;
+                }
+                else if (_cachedThumbstickControl != null)
+                {
+                    scrollY = _cachedThumbstickControl.ReadValue().y;
+                }
+
+                float scrollDeadzone = VRConfig.ThumbstickDeadzone != null
+                    ? Mathf.Clamp(VRConfig.ThumbstickDeadzone.Value, 0f, 0.9f)
+                    : DefaultStickDeadzone;
+
+                if (Mathf.Abs(scrollY) > scrollDeadzone)
+                {
+                    float scaled = Mathf.Sign(scrollY) * ((Mathf.Abs(scrollY) - scrollDeadzone) / (1f - scrollDeadzone));
+                    pointerData.scrollDelta = new Vector2(0f, scaled * UiStickScrollSpeed * Time.unscaledDeltaTime);
+
+                    GameObject? scrollTarget = currentHover ?? (hitCanvas != null ? hitCanvas.gameObject : null);
+                    if (scrollTarget != null)
+                    {
+                        ExecuteEvents.ExecuteHierarchy(scrollTarget, pointerData, ExecuteEvents.scrollHandler);
+                    }
+                    pointerData.scrollDelta = Vector2.zero;
                 }
 
                 // Handle Trigger Down / Drag / Up

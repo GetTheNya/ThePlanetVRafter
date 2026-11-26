@@ -24,6 +24,9 @@ namespace ThePlanetVRafter.UI
         private bool _hudWasHidden;
         private bool _hiddenByMod;
         private int _lastHierarchyCount = -1;
+        private float _nextSanitizeTime;
+        private int _initialSanitizeFrames;
+        private const float UiSanitizeInterval = 0.1f;
 
         private static Material? s_OverlayDefaultMat;
         private static readonly HashSet<Material> s_OwnedOverlayMaterials = new HashSet<Material>();
@@ -32,6 +35,8 @@ namespace ThePlanetVRafter.UI
         private static readonly List<Canvas> s_CanvasList = new List<Canvas>(16);
         private static readonly List<TMP_Text> s_TmpList = new List<TMP_Text>(64);
         private static readonly List<Graphic> s_GraphicList = new List<Graphic>(128);
+        private static readonly List<RectTransform> s_RectList = new List<RectTransform>(256);
+        private static readonly HashSet<RectTransform> s_DirtyLayouts = new HashSet<RectTransform>();
         private static readonly int UnityGuizTestModeID = Shader.PropertyToID("unity_GUIZTestMode");
         private static readonly List<VideoPlayer> s_VideoPlayers = new List<VideoPlayer>(2);
 
@@ -238,28 +243,42 @@ namespace ThePlanetVRafter.UI
             {
                 if (isWindowOpen)
                 {
-                    // In menu/inventory: anchor in 3D world space at the moment it opened
                     if (!_isAnchored)
                     {
                         AnchorToCamera(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
                         _isAnchored = true;
+                        _initialSanitizeFrames = 3;
+                        _nextSanitizeTime = Time.unscaledTime + UiSanitizeInterval;
 
-                        // Ensure dynamic elements (e.g. inventory icons, tooltips) get overlay shaders
+                        SanitizeUiHierarchy(_canvas);
                         ApplyOverlayShader(_canvas);
-                        _lastHierarchyCount = _canvas.transform.hierarchyCount;
-                    }
-                    else
-                    {
-                        SyncOverlayShadersIfHierarchyChanged();
                     }
 
                     transform.position = _anchorPosition;
                     transform.rotation = _anchorRotation;
                     transform.localScale = Vector3.one * VRConfig.MenuScale.Value;
+
+                    if (_initialSanitizeFrames > 0)
+                    {
+                        _initialSanitizeFrames--;
+                        if (SanitizeUiHierarchy(_canvas))
+                        {
+                            ApplyOverlayShader(_canvas);
+                        }
+                    }
+                    else if (Time.unscaledTime >= _nextSanitizeTime)
+                    {
+                        _nextSanitizeTime = Time.unscaledTime + UiSanitizeInterval;
+                        if (SanitizeUiHierarchy(_canvas))
+                        {
+                            ApplyOverlayShader(_canvas);
+                        }
+                    }
                 }
                 else
                 {
                     _isAnchored = false;
+                    _initialSanitizeFrames = 0;
                 }
             }
         }
@@ -275,6 +294,101 @@ namespace ThePlanetVRafter.UI
                 _lastHierarchyCount = hierarchyCount;
                 ApplyOverlayShader(_canvas);
             }
+        }
+
+        /// <summary>
+        /// Repairs UI elements corrupted by SetParent(container, worldPositionStays: true)
+        /// under a rotated, 0.001-scaled WorldSpace canvas (fixes Y-tilted slots, Z-drifted icons,
+        /// exploded scale, and dynamic elements stuck on Layer 10).
+        /// Returns true if any element needed fixing.
+        /// </summary>
+        public static bool SanitizeUiHierarchy(Canvas canvas)
+        {
+            if (canvas == null || !canvas.gameObject.activeInHierarchy)
+                return false;
+
+            int uiLayer = LayerMask.NameToLayer("UI");
+            RectTransform? rootRect = canvas.GetComponent<RectTransform>();
+            bool anyFixed = false;
+
+            s_RectList.Clear();
+            s_DirtyLayouts.Clear();
+            canvas.GetComponentsInChildren(false, s_RectList);
+
+            for (int i = 0; i < s_RectList.Count; i++)
+            {
+                var rt = s_RectList[i];
+                if (rt == null || rt == rootRect || rt.gameObject.name == "VRVirtualCursor")
+                    continue;
+
+                bool fixedThis = false;
+
+                if (uiLayer >= 0 && rt.gameObject.layer != uiLayer)
+                {
+                    rt.gameObject.layer = uiLayer;
+                    fixedThis = true;
+                }
+
+                // 1. Flatten Z drift and extreme X/Y explosions from worldPositionStays: true
+                Vector3 lp = rt.localPosition;
+                bool badZ = Mathf.Abs(lp.z) > 0.01f;
+                bool badX = Mathf.Abs(lp.x) > 15000f;
+                bool badY = Mathf.Abs(lp.y) > 15000f;
+                if (badZ || badX || badY)
+                {
+                    rt.localPosition = new Vector3(badX ? 0f : lp.x, badY ? 0f : lp.y, 0f);
+                    fixedThis = true;
+                }
+
+                // 2. Strip X/Y tilt (from inverse canvas Yaw) while preserving valid 2D Z-roll
+                Quaternion lr = rt.localRotation;
+                if (Mathf.Abs(lr.x) > 0.001f || Mathf.Abs(lr.y) > 0.001f)
+                {
+                    float zwLenSq = lr.z * lr.z + lr.w * lr.w;
+                    if (zwLenSq > 0.0001f)
+                    {
+                        float invLen = 1f / Mathf.Sqrt(zwLenSq);
+                        rt.localRotation = new Quaternion(0f, 0f, lr.z * invLen, lr.w * invLen);
+                    }
+                    else
+                    {
+                        rt.localRotation = Quaternion.identity;
+                    }
+                    fixedThis = true;
+                }
+
+                // 3. Clamp exploded localScale (e.g., 1 / 0.001 = 1000)
+                Vector3 ls = rt.localScale;
+                if (Mathf.Abs(ls.x) > 10f || Mathf.Abs(ls.y) > 10f || Mathf.Abs(ls.z) > 10f)
+                {
+                    rt.localScale = Vector3.one;
+                    fixedThis = true;
+                }
+
+                if (fixedThis)
+                {
+                    anyFixed = true;
+                    if (rt.parent is RectTransform parentRect)
+                    {
+                        s_DirtyLayouts.Add(parentRect);
+                    }
+                }
+            }
+
+            if (s_DirtyLayouts.Count > 0)
+            {
+                foreach (var parentRect in s_DirtyLayouts)
+                {
+                    if (parentRect != null)
+                    {
+                        LayoutRebuilder.MarkLayoutForRebuild(parentRect);
+                    }
+                }
+                s_DirtyLayouts.Clear();
+            }
+
+            s_RectList.Clear();
+            return anyFixed;
         }
 
         public void Recenter()
@@ -342,6 +456,10 @@ namespace ThePlanetVRafter.UI
         {
             // In main menu (Intro), always treated as menu
             if (VRUIManager.IsIntroScene)
+                return true;
+
+            var windowsHandler = SpaceCraft.Managers.GetManager<SpaceCraft.WindowsHandler>();
+            if (windowsHandler != null && windowsHandler.GetHasUiOpen())
                 return true;
 
             // Cursor unlocked means a window (Inventory, Crafting, Pause, etc.) is open
