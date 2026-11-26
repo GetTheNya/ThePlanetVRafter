@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.IO;
 using System.Reflection;
 using BepInEx.Logging;
 using UnityEngine;
@@ -9,6 +8,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using ThePlanetVRafter.Config;
+using ThePlanetVRafter.Core;
 
 namespace ThePlanetVRafter.VR
 {
@@ -20,11 +20,9 @@ namespace ThePlanetVRafter.VR
     /// </summary>
     public static class VRPostProcessFixup
     {
-        private const string BundleFileName = "theplanetvrafter_shaders";
         private const string UberPostShaderName = "Hidden/Universal Render Pipeline/UberPost";
 
         private static ManualLogSource? _log;
-        private static AssetBundle? _shaderBundle;
         private static readonly Dictionary<string, Shader> s_Shaders = new Dictionary<string, Shader>(StringComparer.Ordinal);
         private static readonly HashSet<ScriptableRenderer> s_PatchedRenderers = new HashSet<ScriptableRenderer>();
 
@@ -75,12 +73,6 @@ namespace ThePlanetVRafter.VR
             s_PatchedRenderers.Clear();
             s_Shaders.Clear();
             IsPostProcessReady = false;
-
-            if (_shaderBundle != null)
-            {
-                _shaderBundle.Unload(false);
-                _shaderBundle = null;
-            }
         }
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -91,64 +83,38 @@ namespace ThePlanetVRafter.VR
 
         private static void LoadShaderBundle()
         {
-            string pluginDir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location) ?? string.Empty;
-            string bundlePath = Path.Combine(pluginDir, BundleFileName);
-
-            if (!File.Exists(bundlePath))
+            var loadedShaders = VRAssetBundles.LoadAllShaders(VRAssetBundles.ShadersBundle, unloadObjectsOnShutdown: false);
+            if (loadedShaders.Length == 0)
             {
-                string subPath = Path.Combine(pluginDir, "Assets", BundleFileName);
-                if (File.Exists(subPath))
-                {
-                    bundlePath = subPath;
-                }
-            }
-
-            if (!File.Exists(bundlePath))
-            {
-                _log?.LogWarning($"[VRPostProcessFixup] Shader AssetBundle '{BundleFileName}' not found at '{bundlePath}'. Post-processing will remain disabled.");
+                _log?.LogWarning($"[VRPostProcessFixup] No shaders loaded from '{VRAssetBundles.ShadersBundle}'. Post-processing will remain disabled.");
                 return;
             }
 
-            try
+            for (int i = 0; i < loadedShaders.Length; i++)
             {
-                _shaderBundle = AssetBundle.LoadFromFile(bundlePath);
-                if (_shaderBundle == null)
-                {
-                    _log?.LogError($"[VRPostProcessFixup] AssetBundle.LoadFromFile returned null for '{bundlePath}'.");
-                    return;
-                }
+                var s = loadedShaders[i];
+                if (s == null) continue;
+                s_Shaders[s.name] = s;
+            }
 
-                var loadedShaders = _shaderBundle.LoadAllAssets<Shader>();
-                for (int i = 0; i < loadedShaders.Length; i++)
-                {
-                    var s = loadedShaders[i];
-                    if (s == null) continue;
-                    s_Shaders[s.name] = s;
-                }
+            _log?.LogInfo($"[VRPostProcessFixup] Loaded {s_Shaders.Count} XR shaders from '{VRAssetBundles.ShadersBundle}'.");
 
-                _log?.LogInfo($"[VRPostProcessFixup] Loaded {s_Shaders.Count} XR shaders from '{bundlePath}'.");
-
-                if (s_Shaders.TryGetValue(UberPostShaderName, out var uber) && uber != null && uber.isSupported)
+            if (s_Shaders.TryGetValue(UberPostShaderName, out var uber) && uber != null && uber.isSupported)
+            {
+                int sub0Passes = uber.subshaderCount > 0 ? uber.GetPassCountInSubshader(0) : 0;
+                if (sub0Passes >= 2)
                 {
-                    int sub0Passes = uber.subshaderCount > 0 ? uber.GetPassCountInSubshader(0) : 0;
-                    if (sub0Passes >= 2)
-                    {
-                        IsPostProcessReady = true;
-                        _log?.LogInfo($"[VRPostProcessFixup] Verified '{UberPostShaderName}' has {sub0Passes} passes (UberPostXR present). VR Post-Processing ready!");
-                    }
-                    else
-                    {
-                        _log?.LogError($"[VRPostProcessFixup] '{UberPostShaderName}' in bundle only has {sub0Passes} pass(es)! Rebuild bundle with OpenXR enabled in Unity.");
-                    }
+                    IsPostProcessReady = true;
+                    _log?.LogInfo($"[VRPostProcessFixup] Verified '{UberPostShaderName}' has {sub0Passes} passes (UberPostXR present). VR Post-Processing ready!");
                 }
                 else
                 {
-                    _log?.LogError($"[VRPostProcessFixup] '{UberPostShaderName}' missing or unsupported in bundle.");
+                    _log?.LogError($"[VRPostProcessFixup] '{UberPostShaderName}' in bundle only has {sub0Passes} pass(es)! Rebuild bundle with OpenXR enabled in Unity.");
                 }
             }
-            catch (Exception ex)
+            else
             {
-                _log?.LogError($"[VRPostProcessFixup] Failed to load shader bundle: {ex.Message}\n{ex.StackTrace}");
+                _log?.LogError($"[VRPostProcessFixup] '{UberPostShaderName}' missing or unsupported in bundle.");
             }
         }
 

@@ -17,6 +17,7 @@ namespace ThePlanetVRafter.VR
         private static XRManagerSettings? _managerSettings;
         private static OpenXRLoader? _openXrLoader;
         private static OpenXRFeature[]? _features;
+        private static bool _subsystemsRunning;
 
         public static bool IsInitialized { get; private set; }
         public static bool IsShuttingDown { get; private set; }
@@ -160,6 +161,7 @@ namespace ThePlanetVRafter.VR
 
                 IsShuttingDown = false;
                 IsQuitting = false;
+                _subsystemsRunning = false;
                 IsInitialized = true;
                 log.LogInfo("VRManager initialized successfully!");
                 return true;
@@ -169,6 +171,37 @@ namespace ThePlanetVRafter.VR
                 log.LogError($"Exception during VR initialization: {ex.Message}\n{ex.StackTrace}");
                 Shutdown(log);
                 return false;
+            }
+        }
+
+        public static void EnsureSubsystemsRunning(ManualLogSource? log = null)
+        {
+            if (_subsystemsRunning || IsQuitting || IsShuttingDown || !IsInitialized)
+                return;
+
+            try
+            {
+                var display = DisplaySubsystem;
+                if (display != null && !display.running)
+                {
+                    display.Start();
+                }
+
+                var input = InputSubsystem;
+                if (input != null && !input.running)
+                {
+                    input.Start();
+                }
+
+                if ((display == null || display.running) && (input == null || input.running))
+                {
+                    _subsystemsRunning = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                // Subsystems may be shutting down or in transition natively; swallow to prevent exit crash
+                log?.LogDebug($"[VRManager] Subsystem check skipped: {ex.Message}");
             }
         }
 
@@ -247,6 +280,7 @@ namespace ThePlanetVRafter.VR
                     InputSubsystem.trackingOriginUpdated -= HandleTrackingOriginUpdated;
                 }
                 IsInitialized = false;
+                _subsystemsRunning = false;
                 DisplaySubsystem = null;
                 InputSubsystem = null;
             }

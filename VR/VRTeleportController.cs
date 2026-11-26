@@ -1,22 +1,23 @@
-using System;
+using System.Reflection;
 using BepInEx.Logging;
+using HarmonyLib;
 using SpaceCraft;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using ThePlanetVRafter.Config;
+using ThePlanetVRafter.Core;
 
 namespace ThePlanetVRafter.VR
 {
     /// <summary>
     /// Parabolic VR teleportation controller with distance/height limits, slope checks,
-    /// capsule clearance validation, and AssetBundle reticles (Teleport_Valid / Teleport_Blocking).
+    /// capsule clearance validation, fall-velocity reset, and AssetBundle reticles (Teleport_Valid / Teleport_Blocking).
     /// </summary>
     [DefaultExecutionOrder(5)]
     public class VRTeleportController : MonoBehaviour
     {
         private const float MaxTeleportDistance = 10f;
         private const float MaxTeleportHeightDelta = 2.5f;
-        
+
         private static ManualLogSource? _log;
         private static GameObject? _go;
         private static VRTeleportController? _instance;
@@ -47,6 +48,7 @@ namespace ThePlanetVRafter.VR
         private static readonly Vector3[] s_ArcPoints = new Vector3[ArcMaxSteps + 1];
         private static readonly RaycastHit[] s_RaycastHits = new RaycastHit[16];
         private static readonly Collider[] s_OverlapColliders = new Collider[16];
+        private static readonly FieldInfo? s_MovableFallField = AccessTools.Field(typeof(PlayerMovable), "_fall");
 
         private static readonly Color ValidArcStart = new Color(0.2f, 0.9f, 1f, 0.95f);
         private static readonly Color ValidArcEnd = new Color(0.2f, 0.9f, 1f, 0.45f);
@@ -58,6 +60,11 @@ namespace ThePlanetVRafter.VR
         public static void Initialize(ManualLogSource log)
         {
             _log = log;
+            if (s_MovableFallField == null)
+            {
+                _log.LogWarning("[VRTeleportController] Field 'PlayerMovable._fall' not found; fall-velocity reset on teleport will rely on PlayerFallDamage only.");
+            }
+
             if (_go == null)
             {
                 _go = new GameObject("VRTeleportController");
@@ -75,6 +82,12 @@ namespace ThePlanetVRafter.VR
                 Destroy(_go);
                 _go = null;
                 _instance = null;
+            }
+
+            if (s_ArcMaterial != null)
+            {
+                Destroy(s_ArcMaterial);
+                s_ArcMaterial = null;
             }
         }
 
@@ -159,25 +172,11 @@ namespace ThePlanetVRafter.VR
 
             if (s_ArcMaterial == null)
             {
-                Shader? shader = Shader.Find("Sprites/Default")
-                              ?? Shader.Find("UI/Default")
-                              ?? Shader.Find("Universal Render Pipeline/Unlit")
-                              ?? Shader.Find("Hidden/Internal-Colored");
-
-                if (shader == null)
-                {
-                    var all = Resources.FindObjectsOfTypeAll<Shader>();
-                    for (int i = 0; i < all.Length; i++)
-                    {
-                        var s = all[i];
-                        if (s != null && (s.name.IndexOf("Sprites/Default", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                                          s.name.IndexOf("Unlit", StringComparison.OrdinalIgnoreCase) >= 0))
-                        {
-                            shader = s;
-                            break;
-                        }
-                    }
-                }
+                Shader? shader = VRShaderFixup.FindShader(
+                    "Sprites/Default",
+                    "UI/Default",
+                    "Universal Render Pipeline/Unlit",
+                    "Hidden/Internal-Colored");
 
                 if (shader != null)
                 {
@@ -213,7 +212,7 @@ namespace ThePlanetVRafter.VR
 
         private GameObject SpawnReticle(string prefabName, Color fallbackColor, int layer)
         {
-            GameObject? prefab = VRControllerManager.LoadBundlePrefab(prefabName);
+            GameObject? prefab = VRAssetBundles.LoadPrefab(VRAssetBundles.ControllersBundle, prefabName, unloadObjectsOnShutdown: true);
             GameObject instance;
 
             if (prefab != null)
@@ -231,58 +230,12 @@ namespace ThePlanetVRafter.VR
             }
 
             DontDestroyOnLoad(instance);
-
-            // Strip any colliders so reticles never block raycasts or capsule checks
-            var cols = instance.GetComponentsInChildren<Collider>(true);
-            for (int i = 0; i < cols.Length; i++)
-            {
-                Destroy(cols[i]);
-            }
-
-            SetLayerRecursively(instance, layer);
-            FixupReticleMaterials(instance, fallbackColor);
+            VRGameContext.StripColliders(instance);
+            VRGameContext.SetLayerRecursively(instance, layer);
+            VRShaderFixup.RebindInvalidMaterials(instance, fallbackColor);
 
             instance.SetActive(false);
             return instance;
-        }
-
-        private static void FixupReticleMaterials(GameObject root, Color fallbackColor)
-        {
-            Shader? fallbackShader = VRShaderFixup.GetNativeUrpShader()
-                                  ?? Shader.Find("Sprites/Default")
-                                  ?? Shader.Find("Universal Render Pipeline/Lit");
-
-            var renderers = root.GetComponentsInChildren<Renderer>(true);
-            for (int i = 0; i < renderers.Length; i++)
-            {
-                var r = renderers[i];
-                if (r == null) continue;
-
-                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                r.receiveShadows = false;
-
-                var mats = r.sharedMaterials;
-                for (int m = 0; m < mats.Length; m++)
-                {
-                    var mat = mats[m];
-                    if (mat == null) continue;
-
-                    bool badShader = mat.shader == null ||
-                                     !mat.shader.isSupported ||
-                                     mat.shader.name == "Hidden/InternalErrorShader";
-
-                    if (badShader && fallbackShader != null)
-                    {
-                        Color preservedColor = fallbackColor;
-                        if (mat.HasProperty("_BaseColor")) preservedColor = mat.GetColor("_BaseColor");
-                        else if (mat.HasProperty("_Color")) preservedColor = mat.GetColor("_Color");
-
-                        mat.shader = fallbackShader;
-                        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", preservedColor);
-                        if (mat.HasProperty("_Color")) mat.SetColor("_Color", preservedColor);
-                    }
-                }
-            }
         }
 
         private void HideVisuals()
@@ -303,7 +256,7 @@ namespace ThePlanetVRafter.VR
                 return;
             }
 
-            var player = GetActivePlayer();
+            var player = VRGameContext.GetActivePlayer();
             if (player == null || !player.TryGetComponent<CharacterController>(out var cc) || !cc.enabled)
             {
                 _hasValidTarget = false;
@@ -342,7 +295,7 @@ namespace ThePlanetVRafter.VR
             for (int step = 1; step <= ArcMaxSteps; step++)
             {
                 float t = step * ArcStepTime;
-                Vector3 nextPos = startPos + velocity * t + 0.5f * gravityVec * (t * t);
+                Vector3 nextPos = startPos + velocity * t + gravityVec * (0.5f * t * t);
 
                 Vector3 seg = nextPos - prevPos;
                 float segLen = seg.magnitude;
@@ -371,7 +324,6 @@ namespace ThePlanetVRafter.VR
                 _validLandingPoint = hitInfo.point;
             }
 
-            // Update LineRenderer
             if (_arcLine != null)
             {
                 _arcLine.enabled = true;
@@ -381,7 +333,6 @@ namespace ThePlanetVRafter.VR
                 _arcLine.endColor = isValid ? ValidArcEnd : InvalidArcEnd;
             }
 
-            // Update reticles
             if (hasHit)
             {
                 Vector3 reticlePos = hitInfo.point + hitInfo.normal * ReticleSurfaceOffset;
@@ -493,7 +444,7 @@ namespace ThePlanetVRafter.VR
 
         private void TeleportPlayerTo(Vector3 groundPoint)
         {
-            var player = GetActivePlayer();
+            var player = VRGameContext.GetActivePlayer();
             if (player == null || !player.TryGetComponent<CharacterController>(out var cc) || !cc.enabled)
                 return;
 
@@ -504,7 +455,7 @@ namespace ThePlanetVRafter.VR
             // otherwise land the CharacterController capsule directly at groundPoint to guarantee zero clipping.
             Vector3 finalRootPos = new Vector3(groundPoint.x, targetRootY, groundPoint.z);
 
-            Camera? cam = Camera.main;
+            Camera? cam = VRGameContext.GetActiveCamera();
             if (cam != null)
             {
                 Vector3 hmdOffset = cam.transform.position - player.transform.position;
@@ -523,11 +474,21 @@ namespace ThePlanetVRafter.VR
             player.transform.position = finalRootPos;
             cc.enabled = true;
             Physics.SyncTransforms();
+
+            if (player.TryGetComponent<PlayerMovable>(out var movable))
+            {
+                s_MovableFallField?.SetValue(movable, 0f);
+            }
+
+            if (player.TryGetComponent<PlayerFallDamage>(out var fallDamage))
+            {
+                fallDamage.ResetLastGroundPlace();
+            }
         }
 
         private static Quaternion ComputeValidReticleRotation(Vector3 hitNormal)
         {
-            Camera? cam = Camera.main;
+            Camera? cam = VRGameContext.GetActiveCamera();
             Vector3 desiredForward = cam != null ? cam.transform.forward : Vector3.forward;
             desiredForward = Vector3.ProjectOnPlane(desiredForward, hitNormal);
             if (desiredForward.sqrMagnitude < 0.001f)
@@ -552,22 +513,6 @@ namespace ThePlanetVRafter.VR
                 refFwd = Vector3.ProjectOnPlane(Vector3.right, hitNormal);
 
             return Quaternion.LookRotation(refFwd.normalized, hitNormal);
-        }
-
-        private static PlayerMainController? GetActivePlayer()
-        {
-            var pm = Managers.GetManager<PlayersManager>();
-            return pm != null ? pm.GetActivePlayerController() : null;
-        }
-
-        private static void SetLayerRecursively(GameObject obj, int layer)
-        {
-            obj.layer = layer;
-            Transform t = obj.transform;
-            for (int i = 0; i < t.childCount; i++)
-            {
-                SetLayerRecursively(t.GetChild(i).gameObject, layer);
-            }
         }
     }
 }

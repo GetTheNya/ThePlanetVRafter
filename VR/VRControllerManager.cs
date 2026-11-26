@@ -1,66 +1,76 @@
 using System;
-using System.IO;
-using System.Collections;
-using System.Collections.Generic;
 using BepInEx.Logging;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.XR;
 using ThePlanetVRafter.Config;
+using ThePlanetVRafter.Core;
 using ThePlanetVRafter.UI;
 
 namespace ThePlanetVRafter.VR
 {
     /// <summary>
-    /// Manages loading and rendering VR controllers (Generic_L and Generic_R)
-    /// with sub-frame Application.onBeforeRender low-latency pose tracking.
-    /// In gameplay, controllers are visible only when interacting with menus/windows.
+    /// Manages VR controller tracking transforms, visuals (Generic_L and Generic_R),
+    /// and sub-frame Application.onBeforeRender low-latency pose tracking.
+    /// In gameplay, controllers are visible only when interacting with menus/windows or teleport aiming.
     /// </summary>
     [DefaultExecutionOrder(-50)]
     public class VRControllerManager : MonoBehaviour
     {
+        private sealed class ControllerHand
+        {
+            public readonly XRNode Node;
+            public readonly string PrefabName;
+            public readonly string TargetName;
+            public readonly Vector3 RestPosition;
+            public readonly float MirrorSign;
+
+            public InputDevice Device;
+            public Transform? Target;
+            public GameObject? Visual;
+            public Transform? PointerOrigin;
+            public bool IsTracked;
+            public bool HasLoggedTracking;
+
+            public ControllerHand(XRNode node, string prefabName, string targetName, Vector3 restPosition, float mirrorSign)
+            {
+                Node = node;
+                PrefabName = prefabName;
+                TargetName = targetName;
+                RestPosition = restPosition;
+                MirrorSign = mirrorSign;
+            }
+        }
+
         private static ManualLogSource? _log;
         private static GameObject? _managerGo;
         private static VRControllerManager? _instance;
-        private static AssetBundle? _controllerBundle;
         private static Material? s_FallbackSharedMaterial;
 
-        public static Transform? LeftControllerTransform => _instance?._leftControllerTransform;
-        public static Transform? RightControllerTransform => _instance?._rightControllerTransform;
-        public static InputDevice LeftDevice => _instance != null ? _instance._leftDevice : default;
-        public static InputDevice RightDevice => _instance != null ? _instance._rightDevice : default;
+        public static Transform? LeftControllerTransform => _instance?._leftHand.Target;
+        public static Transform? RightControllerTransform => _instance?._rightHand.Target;
+        public static InputDevice LeftDevice => _instance != null ? _instance._leftHand.Device : default;
+        public static InputDevice RightDevice => _instance != null ? _instance._rightHand.Device : default;
 
-        // Tracking targets (driven by OpenXR poses)
-        private Transform? _leftControllerTransform;
-        private Transform? _rightControllerTransform;
-
-        // Cached InputDevices
-        private InputDevice _leftDevice;
-        private InputDevice _rightDevice;
-
-        // Visual instances (loaded from AssetBundle)
-        private GameObject? _leftVisualInstance;
-        private GameObject? _rightVisualInstance;
-
-        // Pointer origins for UI raycasting
-        public Transform? LeftPointerOrigin { get; private set; }
-        public Transform? RightPointerOrigin { get; private set; }
-        public static Transform? LeftPointerOriginTransform => _instance?.LeftPointerOrigin;
+        public Transform? LeftPointerOrigin => _leftHand.PointerOrigin;
+        public Transform? RightPointerOrigin => _rightHand.PointerOrigin;
+        public static Transform? LeftPointerOriginTransform => _instance?._leftHand.PointerOrigin;
 
         public static bool IsLeftHandTracked { get; private set; }
         public static bool IsRightHandTracked { get; private set; }
-
-        private bool _hasLoggedSpawn;
-        private bool _hasLoggedLeftTracking;
-        private bool _hasLoggedRightTracking;
-        private bool _hasLoggedDevices;
 
         public static readonly Vector3 LeftRestPosition = new Vector3(-0.2f, -0.15f, 0.45f);
         public static readonly Vector3 RightRestPosition = new Vector3(0.2f, -0.15f, 0.45f);
         public static readonly Quaternion RestRotation = Quaternion.Euler(15f, 0f, 0f);
 
-        private static readonly List<InputDevice> s_DeviceBuffer = new List<InputDevice>(4);
-        private static readonly List<XRNodeState> s_NodeStateBuffer = new List<XRNodeState>(8);
+        private readonly ControllerHand _leftHand = new ControllerHand(
+            XRNode.LeftHand, "Generic_L", "VR_LeftController_Target", LeftRestPosition, -1f);
+
+        private readonly ControllerHand _rightHand = new ControllerHand(
+            XRNode.RightHand, "Generic_R", "VR_RightController_Target", RightRestPosition, 1f);
+
+        private ControllerHand[] _hands = Array.Empty<ControllerHand>();
+        private bool _hasLoggedSpawn;
 
         public static void Initialize(ManualLogSource log)
         {
@@ -81,17 +91,14 @@ namespace ThePlanetVRafter.VR
 
         public static void Shutdown()
         {
+            IsLeftHandTracked = false;
+            IsRightHandTracked = false;
             _instance = null;
+
             if (_managerGo != null)
             {
                 Destroy(_managerGo);
                 _managerGo = null;
-            }
-
-            if (_controllerBundle != null)
-            {
-                _controllerBundle.Unload(true);
-                _controllerBundle = null;
             }
 
             if (s_FallbackSharedMaterial != null)
@@ -99,106 +106,41 @@ namespace ThePlanetVRafter.VR
                 Destroy(s_FallbackSharedMaterial);
                 s_FallbackSharedMaterial = null;
             }
+
+            VRControllerInput.ResetCaches();
         }
 
         private void InitInternal()
         {
-            LoadAssetBundle();
+            _hands = new[] { _leftHand, _rightHand };
+            VRAssetBundles.LoadBundle(VRAssetBundles.ControllersBundle, unloadObjectsOnShutdown: true);
 
             SceneManager.sceneLoaded += OnSceneLoaded;
             InputDevices.deviceConnected += OnDeviceConnected;
             InputDevices.deviceDisconnected += OnDeviceDisconnected;
             VRCameraController.OnRigChanged += OnRigChanged;
 
-            AcquireDevices();
+            AcquireAllDevices();
             SetupTrackingHierarchy();
             SpawnControllers();
-            StartCoroutine(DelayedDeviceDiagnostics());
+
+#if DEBUG
+            StartCoroutine(Diagnostics.VRDeviceDiagnostics.LogAfterDelay(_log));
+#endif
         }
 
         private void OnRigChanged(Transform newRig)
         {
-            if (_leftControllerTransform != null && newRig != null)
+            if (newRig == null)
+                return;
+
+            for (int i = 0; i < _hands.Length; i++)
             {
-                _leftControllerTransform.SetParent(newRig, false);
-            }
-            if (_rightControllerTransform != null && newRig != null)
-            {
-                _rightControllerTransform.SetParent(newRig, false);
-            }
-
-            UpdateRigLight(newRig);
-        }
-
-        private void UpdateRigLight(Transform? rig)
-        {
-            if (rig == null) return;
-
-            var rigLight = rig.Find("VR_RigLight")?.gameObject;
-            if (rigLight == null && VRUIManager.IsIntroScene)
-            {
-                var lightGo = new GameObject("VR_RigLight");
-                lightGo.transform.SetParent(rig, false);
-                lightGo.transform.localPosition = new Vector3(0f, 0.25f, -0.1f);
-                var light = lightGo.AddComponent<Light>();
-                light.type = LightType.Point;
-                light.range = 5.0f;
-                light.intensity = 1.5f;
-                light.color = new Color(0.95f, 0.95f, 1.0f);
-                light.shadows = LightShadows.None;
-                light.cullingMask = ~0;
-                rigLight = lightGo;
-                _log?.LogInfo("[VRControllerManager] Added VR_RigLight point light to illuminate controllers in dark menus.");
-            }
-
-            if (rigLight != null)
-            {
-                rigLight.SetActive(VRUIManager.IsIntroScene);
-            }
-        }
-
-        private IEnumerator DelayedDeviceDiagnostics()
-        {
-            yield return new WaitForSeconds(2.0f);
-            LogAllDevices();
-        }
-
-        private void LogAllDevices()
-        {
-            if (_hasLoggedDevices) return;
-            _hasLoggedDevices = true;
-
-            var devices = new List<InputDevice>();
-            InputDevices.GetDevices(devices);
-            _log?.LogDebug($"[VRControllerManager] Discovered {devices.Count} InputDevices via UnityEngine.XR.InputDevices:");
-            for (int i = 0; i < devices.Count; i++)
-            {
-                var d = devices[i];
-                _log?.LogDebug($"  [{i}] '{d.name}' | Role: {d.characteristics} | Valid: {d.isValid} | Manufacturer: '{d.manufacturer}' | Serial: '{d.serialNumber}'");
-            }
-
-            var nodeStates = new List<XRNodeState>();
-            InputTracking.GetNodeStates(nodeStates);
-            _log?.LogDebug($"[VRControllerManager] Discovered {nodeStates.Count} XRNodeStates via InputTracking:");
-            for (int i = 0; i < nodeStates.Count; i++)
-            {
-                var ns = nodeStates[i];
-                _log?.LogDebug($"  [{i}] Node: {ns.nodeType} | Tracked: {ns.tracked}");
-            }
-
-            try
-            {
-                var isDevices = UnityEngine.InputSystem.InputSystem.devices;
-                _log?.LogDebug($"[VRControllerManager] Discovered {isDevices.Count} InputSystem devices:");
-                for (int i = 0; i < isDevices.Count; i++)
+                var target = _hands[i].Target;
+                if (target != null)
                 {
-                    var d = isDevices[i];
-                    _log?.LogDebug($"  [{i}] Device: '{d.name}' | Layout: '{d.layout}' | Id: {d.deviceId} | Enabled: {d.enabled}");
+                    target.SetParent(newRig, false);
                 }
-            }
-            catch (Exception ex)
-            {
-                _log?.LogDebug($"[VRControllerManager] Could not enumerate InputSystem devices: {ex.Message}");
             }
         }
 
@@ -221,211 +163,101 @@ namespace ThePlanetVRafter.VR
             Application.onBeforeRender -= OnBeforeRenderPoses;
         }
 
-        private void LoadAssetBundle()
-        {
-            if (_controllerBundle != null)
-                return;
-
-            string pluginDir = Path.GetDirectoryName(typeof(Plugin).Assembly.Location) ?? string.Empty;
-            string bundlePath = Path.Combine(pluginDir, "theplanetvrafter_controllers");
-
-            if (!File.Exists(bundlePath))
-            {
-                string subPath = Path.Combine(pluginDir, "Assets", "theplanetvrafter_controllers");
-                if (File.Exists(subPath))
-                {
-                    bundlePath = subPath;
-                }
-            }
-
-            if (File.Exists(bundlePath))
-            {
-                try
-                {
-                    _controllerBundle = AssetBundle.LoadFromFile(bundlePath);
-                    if (_controllerBundle != null)
-                    {
-                        _log?.LogInfo($"[VRControllerManager] Loaded controller AssetBundle successfully from: {bundlePath}");
-                        string[] assetNames = _controllerBundle.GetAllAssetNames();
-                        _log?.LogInfo($"[VRControllerManager] AssetBundle contains {assetNames.Length} assets: [{string.Join(", ", assetNames)}]");
-                    }
-                    else
-                    {
-                        _log?.LogError($"[VRControllerManager] AssetBundle.LoadFromFile returned null for: {bundlePath}");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _log?.LogError($"[VRControllerManager] Failed loading AssetBundle: {ex.Message}\n{ex.StackTrace}");
-                }
-            }
-            else
-            {
-                _log?.LogWarning($"[VRControllerManager] AssetBundle not found at '{bundlePath}'. Procedural fallback will be used.");
-            }
-        }
-
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             _log?.LogInfo($"[VRControllerManager] Scene loaded: '{scene.name}'");
-
             SetupTrackingHierarchy();
-            UpdateRigLight(VRCameraController.ActiveRig);
         }
 
         private void SetupTrackingHierarchy()
         {
             Transform? rigTransform = VRCameraController.ActiveRig;
 
-            // Create Left Hand tracking target with natural resting position
-            if (_leftControllerTransform == null)
+            for (int i = 0; i < _hands.Length; i++)
             {
-                var leftGo = new GameObject("VR_LeftController_Target");
-                _leftControllerTransform = leftGo.transform;
-                _leftControllerTransform.localPosition = LeftRestPosition;
-                _leftControllerTransform.localRotation = RestRotation;
-            }
-            if (rigTransform != null && _leftControllerTransform.parent != rigTransform)
-            {
-                _leftControllerTransform.SetParent(rigTransform, false);
+                var hand = _hands[i];
+                if (hand.Target == null)
+                {
+                    var go = new GameObject(hand.TargetName);
+                    hand.Target = go.transform;
+                    hand.Target.localPosition = hand.RestPosition;
+                    hand.Target.localRotation = RestRotation;
+                }
+
+                if (rigTransform != null && hand.Target.parent != rigTransform)
+                {
+                    hand.Target.SetParent(rigTransform, false);
+                }
             }
 
-            // Create Right Hand tracking target with natural resting position
-            if (_rightControllerTransform == null)
+            if (_rightHand.Target != null)
             {
-                var rightGo = new GameObject("VR_RightController_Target");
-                _rightControllerTransform = rightGo.transform;
-                _rightControllerTransform.localPosition = RightRestPosition;
-                _rightControllerTransform.localRotation = RestRotation;
-            }
-            if (rigTransform != null && _rightControllerTransform.parent != rigTransform)
-            {
-                _rightControllerTransform.SetParent(rigTransform, false);
-            }
+                if (!_rightHand.Target.TryGetComponent<VRLaserPointer>(out var laser))
+                {
+                    laser = _rightHand.Target.gameObject.AddComponent<VRLaserPointer>();
+                    laser.Initialize(XRNode.RightHand, _log);
+                }
 
-            // Attach VRLaserPointer to Right Controller tracking target (initialize only on first add)
-            if (!_rightControllerTransform.TryGetComponent<VRLaserPointer>(out var laser))
-            {
-                laser = _rightControllerTransform.gameObject.AddComponent<VRLaserPointer>();
-                laser.Initialize(XRNode.RightHand, _log);
+                SyncRightLaserOrigin();
             }
+        }
 
-            if (RightPointerOrigin != null)
+        private void SyncRightLaserOrigin()
+        {
+            if (_rightHand.Target != null && _rightHand.PointerOrigin != null &&
+                _rightHand.Target.TryGetComponent<VRLaserPointer>(out var laser))
             {
-                laser.RayOrigin = RightPointerOrigin;
+                laser.RayOrigin = _rightHand.PointerOrigin;
             }
-
-            UpdateRigLight(rigTransform);
         }
 
         private void SpawnControllers()
         {
-            if (_leftVisualInstance == null && _leftControllerTransform != null)
+            for (int i = 0; i < _hands.Length; i++)
             {
-                _leftVisualInstance = InstantiateControllerModel("Generic_L", _leftControllerTransform, true);
+                var hand = _hands[i];
+                if (hand.Visual == null && hand.Target != null)
+                {
+                    hand.Visual = InstantiateControllerModel(hand);
+                }
             }
 
-            if (_rightVisualInstance == null && _rightControllerTransform != null)
-            {
-                _rightVisualInstance = InstantiateControllerModel("Generic_R", _rightControllerTransform, false);
-            }
-
-            if (!_hasLoggedSpawn && _leftVisualInstance != null && _rightVisualInstance != null)
+            if (!_hasLoggedSpawn && _leftHand.Visual != null && _rightHand.Visual != null)
             {
                 _hasLoggedSpawn = true;
                 _log?.LogInfo("[VRControllerManager] Successfully spawned Generic_L and Generic_R controller models.");
             }
         }
 
-        private GameObject InstantiateControllerModel(string prefabName, Transform parent, bool isLeft)
+        private GameObject InstantiateControllerModel(ControllerHand hand)
         {
-            GameObject? prefab = null;
-
-            if (_controllerBundle != null)
-            {
-                // Try direct name match first
-                prefab = _controllerBundle.LoadAsset<GameObject>(prefabName);
-
-                // If null, search through all asset names in bundle
-                if (prefab == null)
-                {
-                    string[] assetNames = _controllerBundle.GetAllAssetNames();
-                    for (int i = 0; i < assetNames.Length; i++)
-                    {
-                        string asset = assetNames[i];
-                        if (asset.IndexOf(prefabName, StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            prefab = _controllerBundle.LoadAsset<GameObject>(asset);
-                            if (prefab != null) break;
-                        }
-                    }
-                }
-            }
-
+            GameObject? prefab = VRAssetBundles.LoadPrefab(VRAssetBundles.ControllersBundle, hand.PrefabName, unloadObjectsOnShutdown: true);
             GameObject instance;
+
             if (prefab != null)
             {
-                instance = Instantiate(prefab, parent, false);
-                instance.name = prefabName;
+                instance = Instantiate(prefab, hand.Target, false);
+                instance.name = hand.PrefabName;
                 instance.transform.localPosition = Vector3.zero;
                 instance.transform.localRotation = Quaternion.identity;
 
-                // Bind native URP shader and guarantee visibility
-                VRShaderFixup.FixupMaterials(instance);
-
-                // Cache or create PointerOrigin
-                Transform? pointer = instance.transform.Find("PointerOrigin");
-                if (pointer == null)
-                {
-                    foreach (var t in instance.GetComponentsInChildren<Transform>(true))
-                    {
-                        if (t.name.Equals("PointerOrigin", StringComparison.OrdinalIgnoreCase))
-                        {
-                            pointer = t;
-                            break;
-                        }
-                    }
-                }
-
-                if (pointer == null)
-                {
-                    var pGo = new GameObject("PointerOrigin");
-                    pGo.transform.SetParent(instance.transform, false);
-                    pGo.transform.localPosition = new Vector3(0f, -0.005f, 0.03f);
-                    pGo.transform.localRotation = Quaternion.Euler(15f, 0f, 0f);
-                    pointer = pGo.transform;
-                }
-
-                if (isLeft)
-                {
-                    LeftPointerOrigin = pointer;
-                }
-                else
-                {
-                    RightPointerOrigin = pointer;
-                    if (_rightControllerTransform != null)
-                    {
-                        var laser = _rightControllerTransform.GetComponent<VRLaserPointer>();
-                        if (laser != null) laser.RayOrigin = RightPointerOrigin;
-                    }
-                }
-
-                _log?.LogInfo($"[VRControllerManager] Instantiated '{prefabName}' from AssetBundle. PointerOrigin: {(pointer != null ? "Found/Created" : "None")}");
+                VRShaderFixup.FixupControllerMaterials(instance);
+                AttachPointerOrigin(hand, instance, new Vector3(0f, -0.005f, 0.03f), new Vector3(15f, 0f, 0f));
+                _log?.LogInfo($"[VRControllerManager] Instantiated '{hand.PrefabName}' from AssetBundle. PointerOrigin: {(hand.PointerOrigin != null ? "Found/Created" : "None")}");
             }
             else
             {
-                // Fallback procedural handle
-                instance = CreateProceduralFallback(prefabName, parent, isLeft);
-                _log?.LogInfo($"[VRControllerManager] Created procedural fallback for '{prefabName}'.");
+                instance = CreateProceduralFallback(hand);
+                _log?.LogInfo($"[VRControllerManager] Created procedural fallback for '{hand.PrefabName}'.");
             }
 
             return instance;
         }
 
-        private GameObject CreateProceduralFallback(string name, Transform parent, bool isLeft)
+        private GameObject CreateProceduralFallback(ControllerHand hand)
         {
-            var root = new GameObject(name);
-            root.transform.SetParent(parent, false);
+            var root = new GameObject(hand.PrefabName);
+            root.transform.SetParent(hand.Target, false);
 
             var handle = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             handle.transform.SetParent(root.transform, false);
@@ -438,53 +270,63 @@ namespace ThePlanetVRafter.VR
             ring.transform.localScale = new Vector3(0.09f, 0.04f, 0.09f);
             ring.transform.localPosition = new Vector3(0f, 0.02f, 0.08f);
 
-            // Remove colliders so they don't interfere with physics or raycasts
-            foreach (var col in root.GetComponentsInChildren<Collider>(true))
-            {
-                Destroy(col);
-            }
+            VRGameContext.StripColliders(root);
 
-            // Share one cached material without leaking new Material allocations
             if (s_FallbackSharedMaterial == null)
             {
-                var shader = VRShaderFixup.GetNativeUrpShader() ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                var shader = VRShaderFixup.GetNativeUrpShader()
+                          ?? VRShaderFixup.FindShader("Universal Render Pipeline/Lit", "Standard");
                 if (shader != null)
                 {
                     s_FallbackSharedMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
                 }
             }
 
-            foreach (var r in root.GetComponentsInChildren<Renderer>(true))
+            if (s_FallbackSharedMaterial != null)
             {
-                if (s_FallbackSharedMaterial != null)
-                {
-                    r.sharedMaterial = s_FallbackSharedMaterial;
-                }
+                handle.GetComponent<Renderer>().sharedMaterial = s_FallbackSharedMaterial;
+                ring.GetComponent<Renderer>().sharedMaterial = s_FallbackSharedMaterial;
             }
 
-            VRShaderFixup.FixupMaterials(root);
-
-            // Create PointerOrigin on fallback
-            var pointerGo = new GameObject("PointerOrigin");
-            pointerGo.transform.SetParent(root.transform, false);
-            pointerGo.transform.localPosition = new Vector3(0f, 0.02f, 0.12f);
-            pointerGo.transform.localRotation = Quaternion.Euler(17.5f, 0f, 0f);
-
-            if (isLeft)
-            {
-                LeftPointerOrigin = pointerGo.transform;
-            }
-            else
-            {
-                RightPointerOrigin = pointerGo.transform;
-                if (_rightControllerTransform != null)
-                {
-                    var laser = _rightControllerTransform.GetComponent<VRLaserPointer>();
-                    if (laser != null) laser.RayOrigin = RightPointerOrigin;
-                }
-            }
+            VRShaderFixup.FixupControllerMaterials(root);
+            AttachPointerOrigin(hand, root, new Vector3(0f, 0.02f, 0.12f), new Vector3(17.5f, 0f, 0f));
 
             return root;
+        }
+
+        private void AttachPointerOrigin(ControllerHand hand, GameObject instance, Vector3 defaultLocalPos, Vector3 defaultLocalEuler)
+        {
+            Transform? pointer = FindChildByNameRecursive(instance.transform, "PointerOrigin");
+            if (pointer == null)
+            {
+                var pGo = new GameObject("PointerOrigin");
+                pGo.transform.SetParent(instance.transform, false);
+                pGo.transform.localPosition = defaultLocalPos;
+                pGo.transform.localRotation = Quaternion.Euler(defaultLocalEuler);
+                pointer = pGo.transform;
+            }
+
+            hand.PointerOrigin = pointer;
+            if (hand.Node == XRNode.RightHand)
+            {
+                SyncRightLaserOrigin();
+            }
+        }
+
+        private static Transform? FindChildByNameRecursive(Transform parent, string childName)
+        {
+            int count = parent.childCount;
+            for (int i = 0; i < count; i++)
+            {
+                var child = parent.GetChild(i);
+                if (child.name.Equals(childName, StringComparison.OrdinalIgnoreCase))
+                    return child;
+
+                var nested = FindChildByNameRecursive(child, childName);
+                if (nested != null)
+                    return nested;
+            }
+            return null;
         }
 
         private void OnDeviceConnected(InputDevice device)
@@ -492,7 +334,7 @@ namespace ThePlanetVRafter.VR
             if ((device.characteristics & InputDeviceCharacteristics.Controller) != 0)
             {
                 _log?.LogInfo($"[VRControllerManager] Controller device connected: '{device.name}' (characteristics: {device.characteristics})");
-                AcquireDevices();
+                AcquireAllDevices();
             }
         }
 
@@ -501,33 +343,21 @@ namespace ThePlanetVRafter.VR
             if ((device.characteristics & InputDeviceCharacteristics.Controller) != 0)
             {
                 _log?.LogInfo($"[VRControllerManager] Controller device disconnected: '{device.name}'");
-                if (device == _leftDevice) _leftDevice = default;
-                if (device == _rightDevice) _rightDevice = default;
+                for (int i = 0; i < _hands.Length; i++)
+                {
+                    if (device == _hands[i].Device)
+                    {
+                        _hands[i].Device = default;
+                    }
+                }
             }
         }
 
-        private void AcquireDevices()
+        private void AcquireAllDevices()
         {
-            if (!_leftDevice.isValid)
+            for (int i = 0; i < _hands.Length; i++)
             {
-                _leftDevice = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-                if (!_leftDevice.isValid)
-                {
-                    s_DeviceBuffer.Clear();
-                    InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.Left | InputDeviceCharacteristics.Controller, s_DeviceBuffer);
-                    if (s_DeviceBuffer.Count > 0) _leftDevice = s_DeviceBuffer[0];
-                }
-            }
-
-            if (!_rightDevice.isValid)
-            {
-                _rightDevice = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-                if (!_rightDevice.isValid)
-                {
-                    s_DeviceBuffer.Clear();
-                    InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.Right | InputDeviceCharacteristics.Controller, s_DeviceBuffer);
-                    if (s_DeviceBuffer.Count > 0) _rightDevice = s_DeviceBuffer[0];
-                }
+                VRControllerInput.AcquireDevice(_hands[i].Node, ref _hands[i].Device);
             }
         }
 
@@ -538,13 +368,13 @@ namespace ThePlanetVRafter.VR
 
             Transform? rig = VRCameraController.ActiveRig;
 
-            if (_leftControllerTransform == null || _rightControllerTransform == null ||
-                (rig != null && _leftControllerTransform.parent != rig))
+            if (_leftHand.Target == null || _rightHand.Target == null ||
+                (rig != null && _leftHand.Target.parent != rig))
             {
                 SetupTrackingHierarchy();
             }
 
-            if (_leftVisualInstance == null || _rightVisualInstance == null)
+            if (_leftHand.Visual == null || _rightHand.Visual == null)
             {
                 SpawnControllers();
             }
@@ -555,65 +385,49 @@ namespace ThePlanetVRafter.VR
             if (VRManager.IsShuttingDown || VRManager.IsQuitting)
                 return;
 
-            AcquireDevices();
+            AcquireAllDevices();
 
-            // Evaluate tracking poses
-            bool leftTracked = TryReadNodePose(XRNode.LeftHand, _leftDevice, out Vector3 leftPos, out Quaternion leftRot, out bool lGotPos, out bool lGotRot);
-            bool rightTracked = TryReadNodePose(XRNode.RightHand, _rightDevice, out Vector3 rightPos, out Quaternion rightRot, out bool rGotPos, out bool rGotRot);
-
-            IsLeftHandTracked = leftTracked;
-            IsRightHandTracked = rightTracked;
-
-            if (_leftControllerTransform != null)
-            {
-                _leftControllerTransform.localPosition = lGotPos ? leftPos : LeftRestPosition;
-                _leftControllerTransform.localRotation = lGotRot ? leftRot : RestRotation;
-            }
-            if (_rightControllerTransform != null)
-            {
-                _rightControllerTransform.localPosition = rGotPos ? rightPos : RightRestPosition;
-                _rightControllerTransform.localRotation = rGotRot ? rightRot : RestRotation;
-            }
-
-            // Visible in intro menus, open inventory/crafting windows, or left hand while aiming teleport
-            bool menuOpen = VRCanvasHandler.IsAnyWindowOrMenuOpen();
-            bool showLeft = menuOpen || VRTeleportController.IsAiming;
-            bool showRight = menuOpen;
-
-            if (_leftVisualInstance != null && _leftVisualInstance.activeSelf != showLeft)
-            {
-                _leftVisualInstance.SetActive(showLeft);
-            }
-            if (_rightVisualInstance != null && _rightVisualInstance.activeSelf != showRight)
-            {
-                _rightVisualInstance.SetActive(showRight);
-            }
-
+            bool menuOpen = VRGameContext.IsAnyWindowOrMenuOpen();
             Vector3 posOff = VRConfig.ControllerPositionOffset.Value;
             Vector3 rotOff = VRConfig.ControllerRotationOffset.Value;
 
-            if (_rightVisualInstance != null)
+            for (int i = 0; i < _hands.Length; i++)
             {
-                _rightVisualInstance.transform.localPosition = posOff;
-                _rightVisualInstance.transform.localRotation = Quaternion.Euler(rotOff);
-            }
-            if (_leftVisualInstance != null)
-            {
-                _leftVisualInstance.transform.localPosition = new Vector3(-posOff.x, posOff.y, posOff.z);
-                _leftVisualInstance.transform.localRotation = Quaternion.Euler(rotOff.x, -rotOff.y, -rotOff.z);
+                var hand = _hands[i];
+                bool tracked = VRControllerInput.TryReadNodePose(
+                    hand.Node, hand.Device, out Vector3 pos, out Quaternion rot, out bool gotPos, out bool gotRot);
+                hand.IsTracked = tracked;
+
+                if (hand.Target != null)
+                {
+                    hand.Target.localPosition = gotPos ? pos : hand.RestPosition;
+                    hand.Target.localRotation = gotRot ? rot : RestRotation;
+                }
+
+                bool showVisual = hand.Node == XRNode.LeftHand
+                    ? (menuOpen || VRTeleportController.IsAiming)
+                    : menuOpen;
+
+                if (hand.Visual != null)
+                {
+                    if (hand.Visual.activeSelf != showVisual)
+                    {
+                        hand.Visual.SetActive(showVisual);
+                    }
+
+                    hand.Visual.transform.localPosition = new Vector3(hand.MirrorSign * posOff.x, posOff.y, posOff.z);
+                    hand.Visual.transform.localRotation = Quaternion.Euler(rotOff.x, hand.MirrorSign * rotOff.y, hand.MirrorSign * rotOff.z);
+                }
+
+                if (tracked && !hand.HasLoggedTracking)
+                {
+                    hand.HasLoggedTracking = true;
+                    _log?.LogInfo($"[VRControllerManager] Active tracking established for {hand.Node} (pos: {pos}, rot: {rot.eulerAngles})");
+                }
             }
 
-            if (leftTracked && !_hasLoggedLeftTracking)
-            {
-                _hasLoggedLeftTracking = true;
-                _log?.LogInfo($"[VRControllerManager] Active tracking established for Left Hand (pos: {leftPos}, rot: {leftRot.eulerAngles})");
-            }
-
-            if (rightTracked && !_hasLoggedRightTracking)
-            {
-                _hasLoggedRightTracking = true;
-                _log?.LogInfo($"[VRControllerManager] Active tracking established for Right Hand (pos: {rightPos}, rot: {rightRot.eulerAngles})");
-            }
+            IsLeftHandTracked = _leftHand.IsTracked;
+            IsRightHandTracked = _rightHand.IsTracked;
         }
 
         /// <summary>
@@ -625,127 +439,18 @@ namespace ThePlanetVRafter.VR
             if (VRManager.IsShuttingDown || VRManager.IsQuitting)
                 return;
 
-            if (_leftControllerTransform != null)
+            for (int i = 0; i < _hands.Length; i++)
             {
-                if (TryReadNodePose(XRNode.LeftHand, _leftDevice, out Vector3 lPos, out Quaternion lRot, out bool lGotPos, out bool lGotRot))
+                var hand = _hands[i];
+                if (hand.Target == null)
+                    continue;
+
+                if (VRControllerInput.TryReadNodePose(hand.Node, hand.Device, out Vector3 pos, out Quaternion rot, out bool gotPos, out bool gotRot))
                 {
-                    if (lGotPos) _leftControllerTransform.localPosition = lPos;
-                    if (lGotRot) _leftControllerTransform.localRotation = lRot;
+                    if (gotPos) hand.Target.localPosition = pos;
+                    if (gotRot) hand.Target.localRotation = rot;
                 }
             }
-
-            if (_rightControllerTransform != null)
-            {
-                if (TryReadNodePose(XRNode.RightHand, _rightDevice, out Vector3 rPos, out Quaternion rRot, out bool rGotPos, out bool rGotRot))
-                {
-                    if (rGotPos) _rightControllerTransform.localPosition = rPos;
-                    if (rGotRot) _rightControllerTransform.localRotation = rRot;
-                }
-            }
-        }
-
-        public static GameObject? LoadBundlePrefab(string prefabName)
-        {
-            if (_controllerBundle == null)
-                return null;
-
-            GameObject? prefab = _controllerBundle.LoadAsset<GameObject>(prefabName);
-            if (prefab != null)
-                return prefab;
-
-            string[] assetNames = _controllerBundle.GetAllAssetNames();
-            for (int i = 0; i < assetNames.Length; i++)
-            {
-                if (assetNames[i].IndexOf(prefabName, StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    prefab = _controllerBundle.LoadAsset<GameObject>(assetNames[i]);
-                    if (prefab != null)
-                        return prefab;
-                }
-            }
-
-            return null;
-        }
-
-        public static bool TryReadNodePose(XRNode node, InputDevice device, out Vector3 pos, out Quaternion rot, out bool gotPos, out bool gotRot)
-        {
-            pos = Vector3.zero;
-            rot = Quaternion.identity;
-            gotPos = false;
-            gotRot = false;
-
-            // Tier 1: Cached InputDevice
-            if (device.isValid)
-            {
-                bool isTracked = true;
-                if (device.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked))
-                {
-                    isTracked = tracked;
-                }
-
-                if (isTracked)
-                {
-                    if (device.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 dp))
-                    {
-                        pos = dp;
-                        gotPos = true;
-                    }
-                    if (device.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion dr))
-                    {
-                        rot = dr;
-                        gotRot = true;
-                    }
-                }
-            }
-
-            // Tier 2: XRController
-            if (!gotPos || !gotRot)
-            {
-                var isCtrl = (node == XRNode.LeftHand)
-                    ? UnityEngine.InputSystem.XR.XRController.leftHand
-                    : UnityEngine.InputSystem.XR.XRController.rightHand;
-
-                if (isCtrl != null)
-                {
-                    if (!gotPos && isCtrl.devicePosition != null)
-                    {
-                        var pVal = isCtrl.devicePosition.ReadValue();
-                        if (pVal != Vector3.zero) { pos = pVal; gotPos = true; }
-                    }
-                    if (!gotRot && isCtrl.deviceRotation != null)
-                    {
-                        var rVal = isCtrl.deviceRotation.ReadValue();
-                        if (rVal != Quaternion.identity) { rot = rVal; gotRot = true; }
-                    }
-                }
-            }
-
-            // Tier 3: Lazy native InputTracking.GetNodeStates
-            if (!gotPos || !gotRot)
-            {
-                s_NodeStateBuffer.Clear();
-                InputTracking.GetNodeStates(s_NodeStateBuffer);
-                for (int i = 0; i < s_NodeStateBuffer.Count; i++)
-                {
-                    var state = s_NodeStateBuffer[i];
-                    if (state.nodeType == node)
-                    {
-                        if (!gotPos && state.TryGetPosition(out Vector3 p))
-                        {
-                            pos = p;
-                            gotPos = true;
-                        }
-                        if (!gotRot && state.TryGetRotation(out Quaternion r))
-                        {
-                            rot = r;
-                            gotRot = true;
-                        }
-                        if (gotPos && gotRot) break;
-                    }
-                }
-            }
-
-            return gotPos || gotRot;
         }
     }
 }

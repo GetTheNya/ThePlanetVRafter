@@ -3,7 +3,7 @@
 | Stage | Focus Area | Status |
 | :--- | :--- | :--- |
 | **1. Visual Foundation & Stability** | Shaders, multi-pass stereo, world effects, weather, render targets | ~75% Complete |
-| **2. Full VR Input & Locomotion (MVP)** | Auto-recenter, smooth locomotion, teleportation, turning, action bindings | ~85% Complete |
+| **2. Full VR Input & Locomotion (MVP)** | Auto-recenter, smooth locomotion, teleportation, turning, action bindings | ~90% Complete |
 | **3. 6DOF Gameplay & Multitool** | Detached multitool, hand raycasting, 6DOF building, hand flashlight | Not Started |
 | **4. VR UI & In-Game Settings** | Diegetic wrist HUD, native VR options tab, inventory ergonomics | Base UI Done |
 | **5. Game-Specific Mechanics** | Rover vehicle, jetpack flight, swimming, ladders, multiplayer sync | Not Started |
@@ -36,14 +36,14 @@
   - [x] Configurable movement orientation: **HMD-Oriented** (direction follows head gaze) vs **Hand-Oriented** (direction follows Left Controller forward vector).
   - [x] Sprint activation: L3 thumbstick click toggle or outer deadzone threshold.
 * **VR Teleport Locomotion (Parabolic Arc & AssetBundle Prefabs)**:
-  - [x] **Locomotion Mode Selection**: Configurable in options (*Smooth Only*, *Teleport Only*, *Combined / Hybrid* via forward flick).
+  - [x] **Locomotion Mode Selection**: Configurable in options (*Smooth Only*, *Teleport Only*, *Combined / Hybrid* via Left Grip).
   - [x] **Visuals from AssetBundle**: Load 3D teleport arc, ground target reticle, and boundary rings from `theplanetvrafter_controllers` AssetBundle.
   - [x] **Physics & Trajectory Calculation**:
     - Parabolic raycasting taking gravity and obstacles into account.
     - Ground validation: Check terrain collision, base interior floors (`Floor` layer/tags), and slope angle limits.
-  - [ ] **Execution & Camera Relocation**:
+  - [x] **Execution & Camera Relocation**:
     - [x] Relocate `CharacterController` and `VRCameraRig` simultaneously while preserving player's relative room-scale offset.
-    - [ ] Reset downward fall velocity upon teleport arrival to prevent false fall damage.
+    - [x] Reset downward fall velocity upon teleport arrival to prevent false fall damage (`PlayerMovable._fall` + `PlayerFallDamage.ResetLastGroundPlace()`).
 * **Turning Controls (Right Thumbstick)**:
   - [x] **Snap Turn**: Configurable intervals (30°, 45°, 90°) with strict deadzone and anti-bounce filtering.
   - [x] **Smooth Turn**: Continuous rotation with configurable angular velocity slider and comfort deadzone.
@@ -54,12 +54,13 @@
   - [x] **A Button**: Jump / Jetpack thruster hold.
   - [x] **B Button**: Toggle Inventory during gameplay; Close window / Back (`Escape`) when menu is open.
   - [x] **X Button**: Open Construction / Crafting menu (`Q`).
-  - [x] **Y Button**: Toggle Flashlight (`F`) / Cycle multitool mode chip.
+  - [x] **Y Button**: Toggle Flashlight (`F`).
   - [x] **Left Menu Button**: Open Pause Menu (`Escape`).
-  - [x] **Right Stick Up/Down (in UI)**: Smooth scrolling for inventory slots, crafting recipes, and save lists.
+  - [x] **Right Stick Up/Down**: Rotate building hologram / cycle multitool mode chip in gameplay; smooth scrolling for lists in UI.
 * **Contextual Input State Machine**:
-  - [x] Discrete operational states: `Gameplay`, `UI_Menu`, `Building_Hologram`, `Driving_Vehicle`, `Teleport_Aiming`.
-  - [x] Prevent input bleed (e.g. laser trigger clicks in menus must not fire mining lasers; teleport aiming must suppress jumps).
+  - [x] Implemented operational states: `Gameplay`, `UI_Menu`, `Teleport_Aiming`.
+  - [ ] Future operational states: `Building_Hologram` (Stage 3), `Driving_Vehicle` (Stage 5).
+  - [x] Prevent input bleed (laser trigger clicks in menus do not fire tools; `Teleport_Aiming` suppresses jumps, hybrid walking, and same-frame Right Grip cancel).
 * **Virtual Text Input (`UiWindowTextInput`)**:
   - [ ] Integrate floating WorldSpace VR virtual keyboard (or OpenXR system keyboard overlay) for renaming storage lockers, beacon markers, habitat signs, and save files.
 

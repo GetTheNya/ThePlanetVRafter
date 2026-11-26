@@ -2,6 +2,8 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
 using ThePlanetVRafter.Config;
+using ThePlanetVRafter.Core;
+using ThePlanetVRafter.VR;
 
 namespace ThePlanetVRafter.UI
 {
@@ -14,6 +16,7 @@ namespace ThePlanetVRafter.UI
         private static VRVirtualCursor? _instance;
         private static Sprite? _cursorSprite;
         private static Material? _cursorMaterial;
+        private static readonly int UnityGuizTestModeID = Shader.PropertyToID("unity_GUIZTestMode");
 
         private RectTransform? _rectTransform;
         private Image? _cursorImage;
@@ -46,6 +49,23 @@ namespace ThePlanetVRafter.UI
             {
                 Destroy(_instance.gameObject);
                 _instance = null;
+            }
+
+            if (_cursorMaterial != null)
+            {
+                Destroy(_cursorMaterial);
+                _cursorMaterial = null;
+            }
+
+            if (_cursorSprite != null)
+            {
+                var tex = _cursorSprite.texture;
+                Destroy(_cursorSprite);
+                _cursorSprite = null;
+                if (tex != null)
+                {
+                    Destroy(tex);
+                }
             }
         }
 
@@ -84,14 +104,14 @@ namespace ThePlanetVRafter.UI
 
             if (_cursorMaterial == null)
             {
-                Shader uiShader = Shader.Find("UI/Default") ?? Shader.Find("Hidden/Internal-GUITexture");
+                Shader? uiShader = VRShaderFixup.FindShader("UI/Default", "Hidden/Internal-GUITexture");
                 if (uiShader != null)
                 {
                     _cursorMaterial = new Material(uiShader)
                     {
                         hideFlags = HideFlags.DontSave
                     };
-                    _cursorMaterial.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                    _cursorMaterial.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
                     _cursorMaterial.renderQueue = 4100; // Always render on top of Overlay UI (queue 4000)
                 }
             }
@@ -126,7 +146,7 @@ namespace ThePlanetVRafter.UI
                 gameObject.layer = targetLayer;
             }
 
-            Camera? eventCam = hitCanvas.worldCamera != null ? hitCanvas.worldCamera : VRUIManager.GetActiveCamera();
+            Camera? eventCam = hitCanvas.worldCamera != null ? hitCanvas.worldCamera : VRGameContext.GetActiveCamera();
             if (_cursorCanvas.worldCamera != eventCam)
             {
                 _cursorCanvas.worldCamera = eventCam;
@@ -146,7 +166,8 @@ namespace ThePlanetVRafter.UI
             // Update live color and size from config
             _cursorImage.color = VRConfig.CursorColor.Value;
             float size = VRConfig.CursorSize.Value;
-            if (_rectTransform.sizeDelta.x != size || _rectTransform.sizeDelta.y != size)
+            if (!Mathf.Approximately(_rectTransform.sizeDelta.x, size) || 
+                !Mathf.Approximately(_rectTransform.sizeDelta.y, size))
             {
                 _rectTransform.sizeDelta = new Vector2(size, size);
             }

@@ -1,17 +1,22 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace ThePlanetVRafter.VR
 {
     /// <summary>
-    /// Utility to ensure controller models loaded from AssetBundles
-    /// bind reliably to the host game's native in-memory URP shaders.
+    /// Shared shader discovery and material fixup helpers.
+    /// Provides generic shader lookup / invalid-material rebinding for reticles, lasers, and cursors,
+    /// plus controller-specific visibility overrides.
     /// </summary>
     public static class VRShaderFixup
     {
         private static Shader? _nativeUrpLitShader;
         private static float _lastSearchTime = float.NegativeInfinity;
-        
+
+        private static readonly Dictionary<string, Shader> s_ShaderCache = new Dictionary<string, Shader>(StringComparer.OrdinalIgnoreCase);
+        private static readonly List<Renderer> s_RendererBuffer = new List<Renderer>(16);
+
         private static readonly int MainTexID = Shader.PropertyToID("_MainTex");
         private static readonly int ColorID = Shader.PropertyToID("_Color");
         private static readonly int BaseMapID = Shader.PropertyToID("_BaseMap");
@@ -22,72 +27,165 @@ namespace ThePlanetVRafter.VR
         private static readonly int SrcBlendID = Shader.PropertyToID("_SrcBlend");
         private static readonly int DstBlendID = Shader.PropertyToID("_DstBlend");
         private static readonly int ZWriteID = Shader.PropertyToID("_ZWrite");
+        private static readonly int ReceiveShadowsID = Shader.PropertyToID("_ReceiveShadows");
+
+        public static void Shutdown()
+        {
+            _nativeUrpLitShader = null;
+            _lastSearchTime = float.NegativeInfinity;
+            s_ShaderCache.Clear();
+            s_RendererBuffer.Clear();
+        }
 
         /// <summary>
-        /// Finds the game's native in-memory URP Lit shader, using Resources.FindObjectsOfTypeAll as a robust fallback.
+        /// Resolves the first supported shader matching the preferred names via Shader.Find,
+        /// falling back to scanning loaded shaders via Resources.FindObjectsOfTypeAll.
+        /// </summary>
+        public static Shader? FindShader(params string[] preferredNames)
+        {
+            if (preferredNames == null || preferredNames.Length == 0)
+                return null;
+
+            for (int i = 0; i < preferredNames.Length; i++)
+            {
+                string name = preferredNames[i];
+                if (string.IsNullOrEmpty(name))
+                    continue;
+
+                if (s_ShaderCache.TryGetValue(name, out var cached) && cached != null && cached.isSupported)
+                    return cached;
+
+                var found = Shader.Find(name);
+                if (found != null && found.isSupported)
+                {
+                    s_ShaderCache[name] = found;
+                    return found;
+                }
+            }
+
+            var allShaders = Resources.FindObjectsOfTypeAll<Shader>();
+            // Exact case-insensitive match first
+            for (int p = 0; p < preferredNames.Length; p++)
+            {
+                string pref = preferredNames[p];
+                if (string.IsNullOrEmpty(pref)) continue;
+
+                for (int i = 0; i < allShaders.Length; i++)
+                {
+                    var s = allShaders[i];
+                    if (s != null && s.isSupported && string.Equals(s.name, pref, StringComparison.OrdinalIgnoreCase))
+                    {
+                        s_ShaderCache[pref] = s;
+                        return s;
+                    }
+                }
+            }
+
+            // Partial substring fallback (skipping internal error shaders)
+            for (int p = 0; p < preferredNames.Length; p++)
+            {
+                string pref = preferredNames[p];
+                if (string.IsNullOrEmpty(pref)) continue;
+
+                for (int i = 0; i < allShaders.Length; i++)
+                {
+                    var s = allShaders[i];
+                    if (s == null || !s.isSupported)
+                        continue;
+
+                    if (s.name.StartsWith("Hidden/InternalError", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (s.name.IndexOf(pref, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return s;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Finds the game's native in-memory URP Lit shader, throttling retries when shaders aren't loaded yet.
         /// </summary>
         public static Shader? GetNativeUrpShader()
         {
             if (_nativeUrpLitShader != null)
                 return _nativeUrpLitShader;
 
-            // Throttle retries to 1.0s if shaders aren't loaded in memory yet
             if (Time.unscaledTime - _lastSearchTime < 1.0f)
                 return null;
 
             _lastSearchTime = Time.unscaledTime;
-
-            // 1. Try standard Shader.Find ("Universal Render Pipeline/Particles/Simple Lit" as first priority fallback)
-            _nativeUrpLitShader = Shader.Find("Universal Render Pipeline/Particles/Simple Lit")
-                               ?? Shader.Find("Universal Render Pipeline/Lit")
-                               ?? Shader.Find("Universal Render Pipeline/Simple Lit")
-                               ?? Shader.Find("Universal Render Pipeline/Unlit");
-
-            // 2. If not found in Always Included, scan in-memory loaded shaders
-            if (_nativeUrpLitShader == null)
-            {
-                var allShaders = Resources.FindObjectsOfTypeAll<Shader>();
-                Shader? fallbackLit = null;
-                Shader? fallbackSimpleLit = null;
-                Shader? fallbackUnlit = null;
-
-                for (int i = 0; i < allShaders.Length; i++)
-                {
-                    var s = allShaders[i];
-                    if (s == null) continue;
-
-                    if (string.Equals(s.name, "Universal Render Pipeline/Particles/Simple Lit", StringComparison.OrdinalIgnoreCase))
-                    {
-                        _nativeUrpLitShader = s;
-                        break;
-                    }
-                    if (fallbackLit == null && string.Equals(s.name, "Universal Render Pipeline/Lit", StringComparison.OrdinalIgnoreCase))
-                    {
-                        fallbackLit = s;
-                    }
-                    else if (fallbackSimpleLit == null && string.Equals(s.name, "Universal Render Pipeline/Simple Lit", StringComparison.OrdinalIgnoreCase))
-                    {
-                        fallbackSimpleLit = s;
-                    }
-                    else if (fallbackUnlit == null && string.Equals(s.name, "Universal Render Pipeline/Unlit", StringComparison.OrdinalIgnoreCase))
-                    {
-                        fallbackUnlit = s;
-                    }
-                }
-
-                _nativeUrpLitShader ??= fallbackLit ?? fallbackSimpleLit ?? fallbackUnlit;
-            }
+            _nativeUrpLitShader = FindShader(
+                "Universal Render Pipeline/Particles/Simple Lit",
+                "Universal Render Pipeline/Lit",
+                "Universal Render Pipeline/Simple Lit",
+                "Universal Render Pipeline/Unlit");
 
             return _nativeUrpLitShader;
         }
 
         /// <summary>
-        /// Fixes up materials using sharedMaterials to avoid duplicate allocations in memory,
-        /// guarantees shaders bind to the host runtime's native compiled shader, and ensures
-        /// meshes have visible, lit colors in dark space environments.
+        /// Disables shadow casting/receiving on all renderers under root and rebinds any broken/unsupported
+        /// shaders to a valid native shader while preserving color.
         /// </summary>
-        public static void FixupMaterials(GameObject root)
+        public static void RebindInvalidMaterials(GameObject root, Color fallbackColor)
         {
+            if (root == null)
+                return;
+
+            Shader? fallbackShader = GetNativeUrpShader()
+                                  ?? FindShader("Sprites/Default", "Universal Render Pipeline/Lit");
+
+            s_RendererBuffer.Clear();
+            root.GetComponentsInChildren(true, s_RendererBuffer);
+            for (int i = 0; i < s_RendererBuffer.Count; i++)
+            {
+                var r = s_RendererBuffer[i];
+                if (r == null)
+                    continue;
+
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+
+                var mats = r.sharedMaterials;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    var mat = mats[m];
+                    if (mat == null)
+                        continue;
+
+                    bool badShader = mat.shader == null ||
+                                     !mat.shader.isSupported ||
+                                     mat.shader.name == "Hidden/InternalErrorShader";
+
+                    if (badShader && fallbackShader != null)
+                    {
+                        Color preservedColor = fallbackColor;
+                        if (mat.HasProperty(BaseColorID)) preservedColor = mat.GetColor(BaseColorID);
+                        else if (mat.HasProperty(ColorID)) preservedColor = mat.GetColor(ColorID);
+
+                        mat.shader = fallbackShader;
+                        if (mat.HasProperty(BaseColorID)) mat.SetColor(BaseColorID, preservedColor);
+                        if (mat.HasProperty(ColorID)) mat.SetColor(ColorID, preservedColor);
+                    }
+                }
+            }
+            s_RendererBuffer.Clear();
+        }
+
+        /// <summary>
+        /// Fixes up controller materials using sharedMaterials to avoid duplicate allocations in memory,
+        /// enforces renderQueue 4250 / sortingOrder 30000 above WorldSpace UI and laser,
+        /// and ensures controller meshes remain visible in dark space environments.
+        /// </summary>
+        public static void FixupControllerMaterials(GameObject root)
+        {
+            if (root == null)
+                return;
+
             var nativeShader = GetNativeUrpShader();
             if (nativeShader == null)
             {
@@ -95,11 +193,13 @@ namespace ThePlanetVRafter.VR
                 return;
             }
 
-            var renderers = root.GetComponentsInChildren<Renderer>(true);
-            for (int r = 0; r < renderers.Length; r++)
+            s_RendererBuffer.Clear();
+            root.GetComponentsInChildren(true, s_RendererBuffer);
+            for (int r = 0; r < s_RendererBuffer.Count; r++)
             {
-                var renderer = renderers[r];
-                if (renderer == null) continue;
+                var renderer = s_RendererBuffer[r];
+                if (renderer == null)
+                    continue;
 
                 // Above WorldSpace UI (sortingOrder 1000+) and the laser beam (29000)
                 renderer.sortingLayerID = 0;
@@ -113,7 +213,8 @@ namespace ThePlanetVRafter.VR
                 for (int m = 0; m < sharedMats.Length; m++)
                 {
                     var mat = sharedMats[m];
-                    if (mat == null) continue;
+                    if (mat == null)
+                        continue;
 
                     Texture? mainTex = mat.HasProperty(MainTexID) ? mat.GetTexture(MainTexID) : null;
                     Color? legacyColor = mat.HasProperty(ColorID) ? mat.GetColor(ColorID) : null;
@@ -154,7 +255,7 @@ namespace ThePlanetVRafter.VR
                         // while Src=One, Dst=Zero, ZWrite=1 keep the mesh 100% opaque
                         mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                         mat.EnableKeyword("_RECEIVE_SHADOWS_OFF");
-                        if (mat.HasProperty("_ReceiveShadows")) mat.SetFloat("_ReceiveShadows", 0f);
+                        if (mat.HasProperty(ReceiveShadowsID)) mat.SetFloat(ReceiveShadowsID, 0f);
                         mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
                         mat.DisableKeyword("_ALPHABLEND_ON");
 
@@ -197,6 +298,7 @@ namespace ThePlanetVRafter.VR
                     renderer.sharedMaterials = sharedMats;
                 }
             }
+            s_RendererBuffer.Clear();
         }
     }
 }

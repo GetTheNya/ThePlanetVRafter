@@ -3,14 +3,14 @@ using System.Collections.Generic;
 using BepInEx.Logging;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using ThePlanetVRafter.Core;
 using ThePlanetVRafter.VR;
 
 namespace ThePlanetVRafter.UI
 {
     /// <summary>
     /// Master UI manager for VR mode.
-    /// Discovers game Canvases, converts ScreenSpaceOverlay to WorldSpace,
-    /// and tracks active VR camera.
+    /// Discovers game Canvases and converts ScreenSpaceOverlay to WorldSpace.
     /// </summary>
     public static class VRUIManager
     {
@@ -48,14 +48,7 @@ namespace ThePlanetVRafter.UI
                 _controllerGo = null;
                 _controller = null;
             }
-        }
-
-        public static Camera? GetActiveCamera()
-        {
-            if (VRUIController.ActiveCamera != null && VRUIController.ActiveCamera.enabled)
-                return VRUIController.ActiveCamera;
-
-            return VRUIController.UpdateActiveCamera();
+            VRCanvasHandler.ShutdownStaticResources();
         }
 
         public static void SetCurrentScene(string sceneName)
@@ -124,64 +117,33 @@ namespace ThePlanetVRafter.UI
             }
         }
 
-        public static Camera? ActiveCamera { get; private set; }
-        private static readonly Camera[] _cameraBuffer = new Camera[16];
-
         private void Update()
         {
             if (VRManager.IsShuttingDown || VRManager.IsQuitting)
                 return;
 
-            UpdateActiveCamera();
-
-            bool isWindowOpen = VRCanvasHandler.IsAnyWindowOrMenuOpen();
+            bool isWindowOpen = VRGameContext.IsAnyWindowOrMenuOpen();
             if (isWindowOpen && !_lastWindowOpenState)
             {
                 ScanCanvases();
             }
             _lastWindowOpenState = isWindowOpen;
 
-            // Input System keyboard shortcuts
+#if DEBUG
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb != null)
             {
-                if (kb.f8Key.wasPressedThisFrame)
+                if (kb.f7Key.wasPressedThisFrame)
                 {
                     VRCameraController.ScheduleRecenter(alignYaw: true, recenterUi: true, delayFrames: 1);
                 }
 
-#if DEBUG
                 if (kb.f9Key.wasPressedThisFrame && _log != null)
                 {
                     Diagnostics.SceneDiagnostics.DumpScene(SceneManager.GetActiveScene(), _log);
                 }
+            }
 #endif
-            }
-        }
-
-        public static Camera? UpdateActiveCamera()
-        {
-            if (Camera.main != null && Camera.main.enabled)
-            {
-                ActiveCamera = Camera.main;
-                return ActiveCamera;
-            }
-
-            int count = Camera.GetAllCameras(_cameraBuffer);
-            for (int i = 0; i < count; i++)
-            {
-                var cam = _cameraBuffer[i];
-                if (cam != null && cam.enabled && cam.targetTexture == null &&
-                    cam.name.IndexOf("UI", System.StringComparison.OrdinalIgnoreCase) < 0 &&
-                    cam.name.IndexOf("Preview", System.StringComparison.OrdinalIgnoreCase) < 0)
-                {
-                    ActiveCamera = cam;
-                    return ActiveCamera;
-                }
-            }
-
-            ActiveCamera = null;
-            return null;
         }
 
         public void ScanCanvases()

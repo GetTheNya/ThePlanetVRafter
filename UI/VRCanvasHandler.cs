@@ -5,6 +5,7 @@ using UnityEngine.UI;
 using UnityEngine.Video;
 using TMPro;
 using ThePlanetVRafter.Config;
+using ThePlanetVRafter.Core;
 
 namespace ThePlanetVRafter.UI
 {
@@ -32,6 +33,7 @@ namespace ThePlanetVRafter.UI
         private static readonly HashSet<Material> s_OwnedOverlayMaterials = new HashSet<Material>();
         private static readonly Dictionary<Material, Material> s_FontMaterialClones = new Dictionary<Material, Material>();
         private static readonly Dictionary<Material, Material> s_GraphicMaterialClones = new Dictionary<Material, Material>();
+        private static readonly List<Material> s_DeadMaterialKeys = new List<Material>(16);
         private static readonly List<Canvas> s_CanvasList = new List<Canvas>(16);
         private static readonly List<TMP_Text> s_TmpList = new List<TMP_Text>(64);
         private static readonly List<Graphic> s_GraphicList = new List<Graphic>(128);
@@ -65,6 +67,29 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        public static void ShutdownStaticResources()
+        {
+            foreach (var mat in s_OwnedOverlayMaterials)
+            {
+                if (mat != null)
+                {
+                    Destroy(mat);
+                }
+            }
+
+            s_OverlayDefaultMat = null;
+            s_OwnedOverlayMaterials.Clear();
+            s_FontMaterialClones.Clear();
+            s_GraphicMaterialClones.Clear();
+            s_DeadMaterialKeys.Clear();
+            s_VideoPlayers.Clear();
+            s_CanvasList.Clear();
+            s_TmpList.Clear();
+            s_GraphicList.Clear();
+            s_RectList.Clear();
+            s_DirtyLayouts.Clear();
+        }
+
         public bool HasActiveContent() => CanvasHasActiveContent(_canvas);
 
         public static bool CanvasHasActiveContent(Canvas? canvas)
@@ -96,7 +121,7 @@ namespace ThePlanetVRafter.UI
             int uiLayer = LayerMask.NameToLayer("UI");
             if (uiLayer >= 0)
             {
-                SetLayerRecursively(canvas.gameObject, uiLayer);
+                VRGameContext.SetLayerRecursively(canvas.gameObject, uiLayer);
             }
 
             // Identify whether this canvas is a screen overlay (loading, fade, video) or the in-game HUD
@@ -173,7 +198,7 @@ namespace ThePlanetVRafter.UI
             if (_canvas == null)
                 return;
 
-            Camera? activeCam = VRUIManager.GetActiveCamera();
+            Camera? activeCam = VRGameContext.GetActiveCamera();
             if (activeCam == null)
                 return;
 
@@ -185,14 +210,11 @@ namespace ThePlanetVRafter.UI
             if (IsScreenOverlay)
             {
                 SyncOverlayShadersIfHierarchyChanged();
-                Vector3 forward = activeCam.transform.forward;
-                transform.position = activeCam.transform.position + forward * VRConfig.MenuDistance.Value;
-                transform.rotation = Quaternion.LookRotation(forward, activeCam.transform.up);
-                transform.localScale = Vector3.one * VRConfig.MenuScale.Value;
+                PlaceFacingCamera(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
                 return;
             }
 
-            bool isWindowOpen = IsAnyWindowOrMenuOpen();
+            bool isWindowOpen = VRGameContext.IsAnyWindowOrMenuOpen();
 
             if (IsHud)
             {
@@ -205,38 +227,33 @@ namespace ThePlanetVRafter.UI
                         _hiddenByMod = true;
                     }
                 }
-                else
+                else if (_hiddenByMod)
                 {
-                    if (_hiddenByMod)
-                    {
-                        _canvas.enabled = true;
-                        _hiddenByMod = false;
-                        _hudWasHidden = true; // Snap gaze on return
-                    }
+                    _canvas.enabled = true;
+                    _hiddenByMod = false;
+                    _hudWasHidden = true; // Snap gaze on return
                 }
 
                 if (_canvas.enabled)
                 {
                     SyncOverlayShadersIfHierarchyChanged();
-                    Vector3 forward = activeCam.transform.forward;
-                    Vector3 targetPos = activeCam.transform.position + forward * VRConfig.HudDistance.Value;
-                    Quaternion targetRot = Quaternion.LookRotation(forward, activeCam.transform.up);
-
                     if (_hudWasHidden)
                     {
                         // Snap immediately to gaze on first frame reopening from menu
                         _hudWasHidden = false;
-                        transform.position = targetPos;
-                        transform.rotation = targetRot;
+                        PlaceFacingCamera(activeCam, VRConfig.HudDistance.Value, VRConfig.HudScale.Value);
                     }
                     else
                     {
                         // Smooth follow with frame-rate independent exponential decay
+                        Vector3 forward = activeCam.transform.forward;
+                        Vector3 targetPos = activeCam.transform.position + forward * VRConfig.HudDistance.Value;
+                        Quaternion targetRot = Quaternion.LookRotation(forward, activeCam.transform.up);
                         float t = 1f - Mathf.Exp(-VRConfig.HudFollowSpeed.Value * Time.unscaledDeltaTime);
                         transform.position = Vector3.Lerp(transform.position, targetPos, t);
                         transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, t);
+                        transform.localScale = Vector3.one * VRConfig.HudScale.Value;
                     }
-                    transform.localScale = Vector3.one * VRConfig.HudScale.Value;
                 }
             }
             else
@@ -283,6 +300,14 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        private void PlaceFacingCamera(Camera cam, float distance, float scale)
+        {
+            Vector3 forward = cam.transform.forward;
+            transform.position = cam.transform.position + forward * distance;
+            transform.rotation = Quaternion.LookRotation(forward, cam.transform.up);
+            transform.localScale = Vector3.one * scale;
+        }
+
         private void SyncOverlayShadersIfHierarchyChanged()
         {
             if (_canvas == null || !_canvas.gameObject.activeInHierarchy || !_canvas.enabled)
@@ -298,8 +323,7 @@ namespace ThePlanetVRafter.UI
 
         /// <summary>
         /// Repairs UI elements corrupted by SetParent(container, worldPositionStays: true)
-        /// under a rotated, 0.001-scaled WorldSpace canvas (fixes Y-tilted slots, Z-drifted icons,
-        /// exploded scale, and dynamic elements stuck on Layer 10).
+        /// under a rotated, 0.001-scaled WorldSpace canvas.
         /// Returns true if any element needed fixing.
         /// </summary>
         public static bool SanitizeUiHierarchy(Canvas canvas)
@@ -393,7 +417,7 @@ namespace ThePlanetVRafter.UI
 
         public void Recenter()
         {
-            Camera? activeCam = VRUIManager.GetActiveCamera();
+            Camera? activeCam = VRGameContext.GetActiveCamera();
             if (activeCam == null)
                 return;
 
@@ -409,17 +433,11 @@ namespace ThePlanetVRafter.UI
 
             if (IsScreenOverlay)
             {
-                Vector3 forward = activeCam.transform.forward;
-                transform.position = activeCam.transform.position + forward * VRConfig.MenuDistance.Value;
-                transform.rotation = Quaternion.LookRotation(forward, activeCam.transform.up);
-                transform.localScale = Vector3.one * VRConfig.MenuScale.Value;
+                PlaceFacingCamera(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
             }
             else if (IsHud)
             {
-                Vector3 forward = activeCam.transform.forward;
-                transform.position = activeCam.transform.position + forward * VRConfig.HudDistance.Value;
-                transform.rotation = Quaternion.LookRotation(forward, activeCam.transform.up);
-                transform.localScale = Vector3.one * VRConfig.HudScale.Value;
+                PlaceFacingCamera(activeCam, VRConfig.HudDistance.Value, VRConfig.HudScale.Value);
             }
             else
             {
@@ -450,23 +468,6 @@ namespace ThePlanetVRafter.UI
             transform.position = _anchorPosition;
             transform.rotation = _anchorRotation;
             transform.localScale = Vector3.one * scale;
-        }
-
-        public static bool IsAnyWindowOrMenuOpen()
-        {
-            // In main menu (Intro), always treated as menu
-            if (VRUIManager.IsIntroScene)
-                return true;
-
-            var windowsHandler = SpaceCraft.Managers.GetManager<SpaceCraft.WindowsHandler>();
-            if (windowsHandler != null && windowsHandler.GetHasUiOpen())
-                return true;
-
-            // Cursor unlocked means a window (Inventory, Crafting, Pause, etc.) is open
-            if (Cursor.lockState != CursorLockMode.Locked || Cursor.visible)
-                return true;
-
-            return false;
         }
 
         public static bool CheckIsHud(Canvas canvas)
@@ -571,13 +572,7 @@ namespace ThePlanetVRafter.UI
                 var baseMat = Canvas.GetDefaultCanvasMaterial();
                 if (baseMat != null)
                 {
-                    s_OverlayDefaultMat = new Material(baseMat)
-                    {
-                        hideFlags = HideFlags.HideAndDontSave
-                    };
-                    s_OverlayDefaultMat.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
-                    s_OverlayDefaultMat.renderQueue = 4000;
-                    s_OwnedOverlayMaterials.Add(s_OverlayDefaultMat);
+                    s_OverlayDefaultMat = CreateOverlayMaterialClone(baseMat);
                 }
             }
 
@@ -601,18 +596,7 @@ namespace ThePlanetVRafter.UI
                 if (fontMat == null || s_OwnedOverlayMaterials.Contains(fontMat))
                     continue;
 
-                if (!s_FontMaterialClones.TryGetValue(fontMat, out var clone) || clone == null)
-                {
-                    clone = new Material(fontMat)
-                    {
-                        hideFlags = HideFlags.HideAndDontSave
-                    };
-                    clone.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
-                    clone.renderQueue = 4000;
-                    s_FontMaterialClones[fontMat] = clone;
-                    s_OwnedOverlayMaterials.Add(clone);
-                }
-                tmp.fontSharedMaterial = clone;
+                tmp.fontSharedMaterial = GetOrCloneOverlayMaterial(fontMat, s_FontMaterialClones);
             }
             s_TmpList.Clear();
 
@@ -643,35 +627,31 @@ namespace ThePlanetVRafter.UI
                 if (s_OwnedOverlayMaterials.Contains(currentMat))
                     continue;
 
-                if (!s_GraphicMaterialClones.TryGetValue(currentMat, out var clone) || clone == null)
-                {
-                    clone = new Material(currentMat)
-                    {
-                        hideFlags = HideFlags.HideAndDontSave
-                    };
-                    clone.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
-                    clone.renderQueue = 4000;
-                    s_GraphicMaterialClones[currentMat] = clone;
-                    s_OwnedOverlayMaterials.Add(clone);
-                }
-                graphic.material = clone;
+                graphic.material = GetOrCloneOverlayMaterial(currentMat, s_GraphicMaterialClones);
             }
             s_GraphicList.Clear();
         }
 
-        private static void SetLayerRecursively(GameObject obj, int newLayer)
+        private static Material CreateOverlayMaterialClone(Material sourceMat)
         {
-            if (obj == null) return;
-            obj.layer = newLayer;
-            Transform t = obj.transform;
-            for (int i = 0; i < t.childCount; i++)
+            var clone = new Material(sourceMat)
             {
-                var child = t.GetChild(i);
-                if (child != null)
-                {
-                    SetLayerRecursively(child.gameObject, newLayer);
-                }
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            clone.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
+            clone.renderQueue = 4000;
+            s_OwnedOverlayMaterials.Add(clone);
+            return clone;
+        }
+
+        private static Material GetOrCloneOverlayMaterial(Material sourceMat, Dictionary<Material, Material> cache)
+        {
+            if (!cache.TryGetValue(sourceMat, out var clone) || clone == null)
+            {
+                clone = CreateOverlayMaterialClone(sourceMat);
+                cache[sourceMat] = clone;
             }
+            return clone;
         }
 
         public static void CleanupDestroyedMaterials()
@@ -684,7 +664,7 @@ namespace ThePlanetVRafter.UI
 
         private static void CleanupCloneDictionary(Dictionary<Material, Material> dict)
         {
-            var deadKeys = new List<Material>();
+            s_DeadMaterialKeys.Clear();
             foreach (var kvp in dict)
             {
                 Material key = kvp.Key;
@@ -695,7 +675,7 @@ namespace ThePlanetVRafter.UI
                 {
                     if (key is not null)
                     {
-                        deadKeys.Add(key);
+                        s_DeadMaterialKeys.Add(key);
                     }
                     if (keyDead && !valDead && val is not null)
                     {
@@ -705,10 +685,11 @@ namespace ThePlanetVRafter.UI
                 }
             }
 
-            for (int i = 0; i < deadKeys.Count; i++)
+            for (int i = 0; i < s_DeadMaterialKeys.Count; i++)
             {
-                dict.Remove(deadKeys[i]);
+                dict.Remove(s_DeadMaterialKeys[i]);
             }
+            s_DeadMaterialKeys.Clear();
         }
     }
 }

@@ -4,6 +4,7 @@ using BepInEx;
 using BepInEx.Logging;
 using UnityEngine;
 using ThePlanetVRafter.Config;
+using ThePlanetVRafter.Core;
 using ThePlanetVRafter.UI;
 using ThePlanetVRafter.VR;
 
@@ -19,7 +20,7 @@ namespace ThePlanetVRafter
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
     public class Plugin : BaseUnityPlugin
     {
-        internal static new ManualLogSource Logger { get; private set; } = null!;
+        internal new static ManualLogSource Logger { get; private set; } = null!;
         public static bool IsVrEnabled { get; private set; }
 
         private HarmonyLib.Harmony? _harmony;
@@ -90,6 +91,7 @@ namespace ThePlanetVRafter
                 yield break;
             }
 
+            VRAssetBundles.Initialize(Logger);
             VRPostProcessFixup.Initialize(Logger);
             VRUIManager.Initialize(Logger);
             VRCameraController.Initialize(Logger);
@@ -111,9 +113,12 @@ namespace ThePlanetVRafter
             VRInputManager.Shutdown();
             VRTeleportController.Shutdown();
             VRControllerManager.Shutdown();
+            VRLaserPointer.Shutdown();
             VRUIManager.Shutdown();
             VRCameraController.Shutdown();
             VRPostProcessFixup.Shutdown();
+            VRShaderFixup.Shutdown();
+            VRAssetBundles.Shutdown();
             VRManager.Shutdown(Logger);
         }
 

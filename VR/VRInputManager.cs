@@ -6,14 +6,15 @@ using SpaceCraft;
 using UnityEngine;
 using UnityEngine.XR;
 using ThePlanetVRafter.Config;
-using ThePlanetVRafter.UI;
+using ThePlanetVRafter.Core;
 
 namespace ThePlanetVRafter.VR
 {
     public enum VRInputState
     {
         UI_Menu,
-        Gameplay
+        Gameplay,
+        Teleport_Aiming
     }
 
     /// <summary>
@@ -59,7 +60,7 @@ namespace ThePlanetVRafter.VR
         private bool _jumpHeld;
         private bool _vrWasJumping;
 
-        // Turning state
+        // Turning / tool cycle detent states
         private bool _snapTurnReady = true;
         private bool _rotateToolReady = true;
 
@@ -73,17 +74,12 @@ namespace ThePlanetVRafter.VR
         private bool _prevButtonY;
         private bool _prevLeftMenu;
 
-        // Input bleed guard when leaving UI_Menu -> Gameplay
+        // Input bleed guards across state transitions
         private bool _suppressTriggerUntilRelease;
+        private bool _suppressRightGripUntilRelease;
         private bool _suppressButtonBUntilRelease;
         private bool _suppressButtonAUntilRelease;
         private bool _teleportCancelledUntilRelease;
-
-        private const float DefaultStickDeadzone = 0.15f;
-        private const float SnapEngageThreshold = 0.65f;
-        private const float SnapReleaseThreshold = 0.25f;
-        private const float TriggerPressThreshold = 0.55f;
-        private const float GripPressThreshold = 0.55f;
 
         public static void Initialize(ManualLogSource log)
         {
@@ -102,19 +98,13 @@ namespace ThePlanetVRafter.VR
 
         public static void Shutdown()
         {
+            CurrentState = VRInputState.UI_Menu;
             if (_managerGo != null)
             {
                 Destroy(_managerGo);
                 _managerGo = null;
                 _instance = null;
             }
-        }
-
-        private static float GetStickDeadzone()
-        {
-            return VRConfig.ThumbstickDeadzone != null
-                ? Mathf.Clamp(VRConfig.ThumbstickDeadzone.Value, 0f, 0.9f)
-                : DefaultStickDeadzone;
         }
 
         private static void CacheDelegates()
@@ -165,58 +155,60 @@ namespace ThePlanetVRafter.VR
             if (VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized)
                 return;
 
-            // 1. Update Input State Machine
-            VRInputState newState = VRCanvasHandler.IsAnyWindowOrMenuOpen()
-                ? VRInputState.UI_Menu
-                : VRInputState.Gameplay;
-
-            if (newState != CurrentState)
-            {
-                OnStateChanged(CurrentState, newState);
-                CurrentState = newState;
-            }
-
-            // 2. Read OpenXR controller inputs
+            // 1. Read OpenXR controller inputs via shared VRControllerInput
             InputDevice leftDev = VRControllerManager.LeftDevice;
             InputDevice rightDev = VRControllerManager.RightDevice;
 
-            Vector2 leftStick = ReadStick(leftDev, isLeft: true);
-            Vector2 rightStick = ReadStick(rightDev, isLeft: false);
+            Vector2 leftStick = VRControllerInput.ReadStick(XRNode.LeftHand, leftDev);
+            Vector2 rightStick = VRControllerInput.ReadStick(XRNode.RightHand, rightDev);
 
-            bool leftStickClick = ReadBool(leftDev, CommonUsages.primary2DAxisClick);
+            bool leftStickClick = VRControllerInput.ReadStickClick(XRNode.LeftHand, leftDev);
 
-            bool rightTrigger = ReadBool(rightDev, CommonUsages.triggerButton) || ReadFloat(rightDev, CommonUsages.trigger) > TriggerPressThreshold;
-            bool rightGrip = ReadBool(rightDev, CommonUsages.gripButton) || ReadFloat(rightDev, CommonUsages.grip) > GripPressThreshold;
+            bool rightTrigger = VRControllerInput.ReadTriggerPressed(XRNode.RightHand, rightDev);
+            bool rightGrip = VRControllerInput.ReadGripPressed(XRNode.RightHand, rightDev);
 
-            bool leftTrigger = ReadBool(leftDev, CommonUsages.triggerButton) || ReadFloat(leftDev, CommonUsages.trigger) > TriggerPressThreshold;
-            bool leftGrip = ReadBool(leftDev, CommonUsages.gripButton) || ReadFloat(leftDev, CommonUsages.grip) > GripPressThreshold;
+            bool leftTrigger = VRControllerInput.ReadTriggerPressed(XRNode.LeftHand, leftDev);
+            bool leftGrip = VRControllerInput.ReadGripPressed(XRNode.LeftHand, leftDev);
 
-            bool buttonA = ReadBool(rightDev, CommonUsages.primaryButton);
-            bool buttonB = ReadBool(rightDev, CommonUsages.secondaryButton);
-            bool buttonX = ReadBool(leftDev, CommonUsages.primaryButton);
-            bool buttonY = ReadBool(leftDev, CommonUsages.secondaryButton);
-            bool leftMenu = ReadBool(leftDev, CommonUsages.menuButton);
+            bool buttonA = VRControllerInput.ReadPrimaryButton(XRNode.RightHand, rightDev);
+            bool buttonB = VRControllerInput.ReadSecondaryButton(XRNode.RightHand, rightDev);
+            bool buttonX = VRControllerInput.ReadPrimaryButton(XRNode.LeftHand, leftDev);
+            bool buttonY = VRControllerInput.ReadSecondaryButton(XRNode.LeftHand, leftDev);
+            bool leftMenu = VRControllerInput.ReadMenuButton(XRNode.LeftHand, leftDev);
 
-            // Clear bleed guards once buttons are released
+            // Clear bleed guards once controls are released
             if (!rightTrigger && !leftTrigger) _suppressTriggerUntilRelease = false;
+            if (!rightGrip) _suppressRightGripUntilRelease = false;
             if (!buttonB) _suppressButtonBUntilRelease = false;
             if (!buttonA) _suppressButtonAUntilRelease = false;
 
-            // 3. Process state-specific controls
-            if (CurrentState == VRInputState.UI_Menu)
+            // 2. Update Input State Machine & Process state-specific controls
+            if (VRGameContext.IsAnyWindowOrMenuOpen())
             {
+                TransitionToState(VRInputState.UI_Menu, buttonA, rightGrip);
                 ResetGameplayContinuousInputs();
                 HandleMenuButtons(buttonB, buttonX, leftMenu);
             }
             else
             {
+                if (CurrentState == VRInputState.UI_Menu)
+                {
+                    TransitionToState(VRInputState.Gameplay, buttonA, rightGrip);
+                }
+
                 HandleGameplayTeleport(leftStick, leftGrip, leftTrigger, rightGrip);
+
+                VRInputState postTeleportState = VRTeleportController.IsAiming
+                    ? VRInputState.Teleport_Aiming
+                    : VRInputState.Gameplay;
+                TransitionToState(postTeleportState, buttonA, rightGrip);
+
                 HandleGameplayLocomotion(leftStick, leftStickClick, buttonA);
                 HandleGameplayTurning(rightStick.x);
                 HandleGameplayActions(rightStick.y, rightTrigger, rightGrip, buttonB, buttonX, buttonY, leftMenu);
             }
 
-            // 4. Update previous button states
+            // 3. Update previous button states
             _prevLeftStickClick = leftStickClick;
             _prevRightTrigger = rightTrigger;
             _prevRightGrip = rightGrip;
@@ -227,9 +219,15 @@ namespace ThePlanetVRafter.VR
             _prevLeftMenu = leftMenu;
         }
 
-        private void OnStateChanged(VRInputState oldState, VRInputState newState)
+        private void TransitionToState(VRInputState newState, bool buttonA, bool rightGrip)
         {
-            if (oldState == VRInputState.UI_Menu && newState == VRInputState.Gameplay)
+            if (newState == CurrentState)
+                return;
+
+            VRInputState oldState = CurrentState;
+            CurrentState = newState;
+
+            if (oldState == VRInputState.UI_Menu && newState != VRInputState.UI_Menu)
             {
                 // Prevent closing a menu with Trigger / A / B from firing tools or jumping on the same frame
                 _suppressTriggerUntilRelease = true;
@@ -243,6 +241,17 @@ namespace ThePlanetVRafter.VR
                     TryStopHoldMining();
                 }
                 ResetGameplayContinuousInputs();
+            }
+            else if (oldState == VRInputState.Teleport_Aiming && newState == VRInputState.Gameplay)
+            {
+                if (buttonA)
+                {
+                    _suppressButtonAUntilRelease = true;
+                }
+                if (rightGrip)
+                {
+                    _suppressRightGripUntilRelease = true;
+                }
             }
         }
 
@@ -260,10 +269,10 @@ namespace ThePlanetVRafter.VR
 
         private void HandleMenuButtons(bool buttonB, bool buttonX, bool leftMenu)
         {
-            if (VRUIManager.IsIntroScene)
+            if (UI.VRUIManager.IsIntroScene)
                 return;
 
-            var dispatcher = GetActiveDispatcher();
+            var dispatcher = VRGameContext.GetActiveDispatcher();
             if (dispatcher == null)
                 return;
 
@@ -290,16 +299,17 @@ namespace ThePlanetVRafter.VR
 
         private void HandleGameplayLocomotion(Vector2 leftStick, bool leftStickClick, bool buttonA)
         {
-            if (VRConfig.LocomotionType.Value == LocomotionMode.Teleport)
+            bool isTeleportAiming = CurrentState == VRInputState.Teleport_Aiming;
+            if (isTeleportAiming || VRConfig.LocomotionType.Value == LocomotionMode.Teleport)
             {
                 _vrMoveActive = false;
                 _currentMoveInput = Vector2.zero;
                 _sprintToggled = false;
-                _jumpHeld = buttonA && !_suppressButtonAUntilRelease;
+                _jumpHeld = !isTeleportAiming && buttonA && !_suppressButtonAUntilRelease;
                 return;
             }
 
-            Vector2 move = ApplyDeadzone(leftStick, GetStickDeadzone());
+            Vector2 move = VRControllerInput.ApplyRadialDeadzone(leftStick, VRControllerInput.GetStickDeadzone());
             _vrMoveActive = move.sqrMagnitude > 0.0001f;
 
             if (_vrMoveActive)
@@ -334,10 +344,12 @@ namespace ThePlanetVRafter.VR
                 return;
             }
 
-            float snapRelease = Mathf.Min(SnapEngageThreshold - 0.1f, Mathf.Max(SnapReleaseThreshold, GetStickDeadzone()));
+            float snapRelease = VRControllerInput.GetSnapReleaseThreshold(VRControllerInput.GetStickDeadzone());
             bool wantAim = mode == LocomotionMode.Hybrid
                 ? leftGrip
-                : (VRTeleportController.IsAiming ? leftStick.magnitude > snapRelease : leftStick.y >= SnapEngageThreshold);
+                : (VRTeleportController.IsAiming
+                    ? leftStick.magnitude > snapRelease
+                    : leftStick.y >= VRControllerInput.SnapEngageThreshold);
 
             if (!wantAim)
             {
@@ -359,6 +371,10 @@ namespace ThePlanetVRafter.VR
             // Cancel teleport without moving if Left Trigger or Right Grip is pressed while aiming
             if (leftTrigger || rightGrip)
             {
+                if (VRTeleportController.IsAiming && rightGrip)
+                {
+                    _suppressRightGripUntilRelease = true;
+                }
                 VRTeleportController.CancelAim();
                 _teleportCancelledUntilRelease = true;
                 return;
@@ -372,7 +388,7 @@ namespace ThePlanetVRafter.VR
 
         private static Vector2 ConvertHandStickToCameraStick(Vector2 rawStick)
         {
-            Camera? cam = VRUIManager.GetActiveCamera() ?? Camera.main;
+            Camera? cam = VRGameContext.GetActiveCamera();
             Transform? hand = VRControllerManager.LeftControllerTransform;
             if (cam == null || hand == null)
                 return rawStick;
@@ -404,29 +420,21 @@ namespace ThePlanetVRafter.VR
 
         private void HandleGameplayTurning(float stickX)
         {
-            float deadzone = GetStickDeadzone();
             float deltaYaw = 0f;
 
             if (VRConfig.TurningMode.Value == TurnMode.Snap)
             {
-                float absX = Mathf.Abs(stickX);
-                float snapRelease = Mathf.Min(SnapEngageThreshold - 0.1f, Mathf.Max(SnapReleaseThreshold, deadzone));
-                if (_snapTurnReady && absX >= SnapEngageThreshold)
+                int dir = VRControllerInput.TryTriggerDetent(stickX, ref _snapTurnReady);
+                if (dir != 0)
                 {
-                    deltaYaw = Mathf.Sign(stickX) * VRConfig.SnapTurnAngle.Value;
-                    _snapTurnReady = false;
-                }
-                else if (!_snapTurnReady && absX <= snapRelease)
-                {
-                    _snapTurnReady = true;
+                    deltaYaw = dir * VRConfig.SnapTurnAngle.Value;
                 }
             }
             else
             {
-                float absX = Mathf.Abs(stickX);
-                if (absX > deadzone)
+                float norm = VRControllerInput.ApplyAxialDeadzone(stickX, VRControllerInput.GetStickDeadzone());
+                if (Mathf.Abs(norm) > 0f)
                 {
-                    float norm = Mathf.Sign(stickX) * ((absX - deadzone) / (1f - deadzone));
                     deltaYaw = norm * VRConfig.SmoothTurnSpeed.Value * Time.deltaTime;
                 }
             }
@@ -439,12 +447,11 @@ namespace ThePlanetVRafter.VR
 
         private static void ApplyPlayerYawTurn(float deltaYaw)
         {
-            var pm = Managers.GetManager<PlayersManager>();
-            var player = pm != null ? pm.GetActivePlayerController() : null;
+            var player = VRGameContext.GetActivePlayer();
             if (player == null)
                 return;
 
-            Camera? cam = VRUIManager.GetActiveCamera() ?? Camera.main;
+            Camera? cam = VRGameContext.GetActiveCamera();
             Transform playerTransform = player.transform;
 
             if (cam == null)
@@ -483,7 +490,7 @@ namespace ThePlanetVRafter.VR
             bool buttonY,
             bool leftMenu)
         {
-            var dispatcher = GetActiveDispatcher();
+            var dispatcher = VRGameContext.GetActiveDispatcher();
             if (dispatcher == null)
                 return;
 
@@ -497,8 +504,8 @@ namespace ThePlanetVRafter.VR
                 TryStopHoldMining();
             }
 
-            // Right Grip -> Cancel building / secondary
-            if (rightGrip && !_prevRightGrip)
+            // Right Grip -> Cancel building / secondary (suppressed when canceling teleport)
+            if (rightGrip && !_prevRightGrip && !_suppressRightGripUntilRelease && CurrentState != VRInputState.Teleport_Aiming)
             {
                 s_OnCancelAction?.Invoke(dispatcher);
             }
@@ -528,16 +535,10 @@ namespace ThePlanetVRafter.VR
             }
 
             // Right Stick Up/Down -> Rotate hologram / cycle multitool chip
-            float absY = Mathf.Abs(rightStickY);
-            float snapRelease = Mathf.Min(SnapEngageThreshold - 0.1f, Mathf.Max(SnapReleaseThreshold, GetStickDeadzone()));
-            if (_rotateToolReady && absY >= SnapEngageThreshold)
+            int rotateDir = VRControllerInput.TryTriggerDetent(rightStickY, ref _rotateToolReady);
+            if (rotateDir != 0)
             {
-                s_OnRotateObject?.Invoke(dispatcher, new Vector2(0f, Mathf.Sign(rightStickY)));
-                _rotateToolReady = false;
-            }
-            else if (!_rotateToolReady && absY <= snapRelease)
-            {
-                _rotateToolReady = true;
+                s_OnRotateObject?.Invoke(dispatcher, new Vector2(0f, rotateDir));
             }
         }
 
@@ -594,20 +595,12 @@ namespace ThePlanetVRafter.VR
             }
         }
 
-        private static PlayerInputDispatcher? GetActiveDispatcher()
-        {
-            var pm = Managers.GetManager<PlayersManager>();
-            var player = pm != null ? pm.GetActivePlayerController() : null;
-            return player != null ? player.GetComponent<PlayerInputDispatcher>() : null;
-        }
-
         private static void TryStopHoldMining()
         {
             if (s_ActionMinableMiningField == null)
                 return;
 
-            var pm = Managers.GetManager<PlayersManager>();
-            var player = pm != null ? pm.GetActivePlayerController() : null;
+            var player = VRGameContext.GetActivePlayer();
             if (player == null)
                 return;
 
@@ -630,45 +623,6 @@ namespace ThePlanetVRafter.VR
                     s_ActionnableOnHover?.Invoke(minable);
                 }
             }
-        }
-
-        private static Vector2 ApplyDeadzone(Vector2 input, float deadzone)
-        {
-            float mag = input.magnitude;
-            if (mag <= deadzone)
-                return Vector2.zero;
-
-            float rescaled = Mathf.Clamp01((mag - deadzone) / (1f - deadzone));
-            return (input / mag) * rescaled;
-        }
-
-        private static Vector2 ReadStick(InputDevice device, bool isLeft)
-        {
-            if (device.isValid && device.TryGetFeatureValue(CommonUsages.primary2DAxis, out Vector2 val))
-                return val;
-
-            try
-            {
-                var ctrl = isLeft
-                    ? UnityEngine.InputSystem.XR.XRController.leftHand
-                    : UnityEngine.InputSystem.XR.XRController.rightHand;
-                var stick = ctrl?.TryGetChildControl<UnityEngine.InputSystem.Controls.StickControl>("thumbstick");
-                if (stick != null)
-                    return stick.ReadValue();
-            }
-            catch { }
-
-            return Vector2.zero;
-        }
-
-        private static bool ReadBool(InputDevice device, InputFeatureUsage<bool> usage)
-        {
-            return device.isValid && device.TryGetFeatureValue(usage, out bool v) && v;
-        }
-
-        private static float ReadFloat(InputDevice device, InputFeatureUsage<float> usage)
-        {
-            return device.isValid && device.TryGetFeatureValue(usage, out float v) ? v : 0f;
         }
     }
 }

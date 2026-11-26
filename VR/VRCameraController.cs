@@ -6,6 +6,7 @@ using UnityEngine.SceneManagement;
 using BepInEx.Logging;
 using SpaceCraft;
 using ThePlanetVRafter.Config;
+using ThePlanetVRafter.Core;
 using ThePlanetVRafter.UI;
 
 namespace ThePlanetVRafter.VR
@@ -15,7 +16,7 @@ namespace ThePlanetVRafter.VR
     /// In gameplay: wraps player Camera in VRCameraRig so player body controller rotates
     /// Yaw without fighting or locking HMD head tracking on the child Camera.
     /// In menus: wraps menu Camera in VRMenuRig with VRHeadTracker for 1:1 room head look.
-    /// Single owner of the active rig transform.
+    /// Single owner of the active rig transform and intro rig lighting.
     /// </summary>
     public class VRCameraController : MonoBehaviour
     {
@@ -23,7 +24,6 @@ namespace ThePlanetVRafter.VR
         private static GameObject? _controllerGo;
         private static VRCameraController? _instance;
         private static bool _isQuitting;
-        private bool _subsystemsRunning;
 
         private Vector3 _playerBaseEyeLocalPos = new Vector3(0f, 1.6f, 0f);
         private Camera? _playerCamera;
@@ -52,11 +52,13 @@ namespace ThePlanetVRafter.VR
         private static readonly FieldInfo? s_PitchField = typeof(PlayerLookable).GetField("_pitch", BindingFlags.NonPublic | BindingFlags.Instance);
         private static readonly FieldInfo? s_CamField = typeof(PlayerLookable).GetField("_camera", BindingFlags.NonPublic | BindingFlags.Instance);
 
-        private static void SetActiveRig(Transform? rig)
+        private void SetActiveRig(Transform? rig)
         {
-            if (ActiveRig == rig) return;
+            bool changed = ActiveRig != rig;
             ActiveRig = rig;
-            if (rig != null)
+            UpdateRigLight(rig);
+
+            if (changed && rig != null)
             {
                 OnRigChanged?.Invoke(rig);
             }
@@ -81,12 +83,13 @@ namespace ThePlanetVRafter.VR
         public static void Shutdown()
         {
             _isQuitting = true;
-            SetActiveRig(null);
+            ActiveRig = null;
             if (_controllerGo != null)
             {
                 Destroy(_controllerGo);
                 _controllerGo = null;
             }
+            VRGameContext.ClearCachedCamera();
         }
 
         public static void ScheduleRecenter(bool alignYaw = true, bool recenterUi = true, int delayFrames = 2)
@@ -126,7 +129,7 @@ namespace ThePlanetVRafter.VR
         {
             if (_isQuitting || VRManager.IsShuttingDown || !VRManager.IsInitialized)
                 return;
-         
+
             // 1. Disable the secondary black UI camera (depth=10), which renders the helmet over Camera.main
             if (cam != Camera.main &&
                 cam.targetTexture == null &&
@@ -213,6 +216,7 @@ namespace ThePlanetVRafter.VR
             _playerCamera = null;
             _pendingRecenterFrames = 0;
             _lastLookableSearchTime = float.NegativeInfinity;
+            VRGameContext.ClearCachedCamera();
             SetActiveRig(null);
         }
 
@@ -221,7 +225,8 @@ namespace ThePlanetVRafter.VR
             if (_isQuitting || VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized)
                 return;
 
-            EnsureSubsystemsRunning();
+            VRManager.EnsureSubsystemsRunning(_log);
+            VRGameContext.UpdateActiveCamera();
 
             // 1. In Gameplay: Rig player camera if PlayerLookable exists (skip full-scene searches in Intro/Menu)
             if (!VRUIManager.IsIntroScene && (_currentLookable == null || _currentLookable.m_Camera == null || _currentLookable.m_Camera.name != "VRCameraRig"))
@@ -236,34 +241,31 @@ namespace ThePlanetVRafter.VR
             }
         }
 
-        private void EnsureSubsystemsRunning()
+        private void UpdateRigLight(Transform? rig)
         {
-            if (_subsystemsRunning || _isQuitting || VRManager.IsShuttingDown || !VRManager.IsInitialized)
+            if (rig == null)
                 return;
 
-            try
+            var rigLight = rig.Find("VR_RigLight")?.gameObject;
+            if (rigLight == null && VRUIManager.IsIntroScene)
             {
-                var display = VRManager.DisplaySubsystem;
-                if (display != null && !display.running)
-                {
-                    display.Start();
-                }
-
-                var input = VRManager.InputSubsystem;
-                if (input != null && !input.running)
-                {
-                    input.Start();
-                }
-
-                if ((display == null || display.running) && (input == null || input.running))
-                {
-                    _subsystemsRunning = true;
-                }
+                var lightGo = new GameObject("VR_RigLight");
+                lightGo.transform.SetParent(rig, false);
+                lightGo.transform.localPosition = new Vector3(0f, 0.25f, -0.1f);
+                var light = lightGo.AddComponent<Light>();
+                light.type = LightType.Point;
+                light.range = 5.0f;
+                light.intensity = 1.5f;
+                light.color = new Color(0.95f, 0.95f, 1.0f);
+                light.shadows = LightShadows.None;
+                light.cullingMask = ~0;
+                rigLight = lightGo;
+                _log?.LogInfo("[VRCameraController] Added VR_RigLight point light to illuminate controllers in dark menus.");
             }
-            catch (Exception ex)
+
+            if (rigLight != null)
             {
-                // Subsystems may be shutting down or in transition natively; swallow to prevent exit crash
-                _log?.LogDebug($"[VRCameraController] Subsystem check skipped: {ex.Message}");
+                rigLight.SetActive(VRUIManager.IsIntroScene);
             }
         }
 
@@ -271,18 +273,13 @@ namespace ThePlanetVRafter.VR
         {
             PlayerLookable? lookable = null;
 
-            // 1. Try to get active player from PlayersManager
-            var playersManager = Managers.GetManager<PlayersManager>();
-            if (playersManager != null)
+            var activePlayer = VRGameContext.GetActivePlayer();
+            if (activePlayer != null)
             {
-                var activePlayer = playersManager.GetActivePlayerController();
-                if (activePlayer != null)
-                {
-                    lookable = activePlayer.GetPlayerLookable();
-                }
+                lookable = activePlayer.GetPlayerLookable();
             }
 
-            // 2. Fallback to finding PlayerLookable in scene with 0.25s throttling
+            // Fallback to finding PlayerLookable in scene with 0.25s throttling
             if (lookable == null)
             {
                 if (Time.unscaledTime - _lastLookableSearchTime >= 0.25f)
@@ -381,18 +378,14 @@ namespace ThePlanetVRafter.VR
 
         private void CheckAndSetupMenuCamera()
         {
-            Camera? cam = UI.VRUIManager.GetActiveCamera() ?? Camera.main;
-            if (cam == null)
+            Camera? cam = VRGameContext.GetActiveCamera();
+            if (!VRGameContext.IsValidSceneCamera(cam))
                 return;
 
-            if (cam == _currentMenuCam && cam.GetComponent<VRHeadTracker>() != null)
+            if (cam == _currentMenuCam && cam!.GetComponent<VRHeadTracker>() != null)
                 return;
 
-            // Don't rig temporary or UI cameras
-            if (cam.name.Contains("UI") || cam.name.Contains("Preview"))
-                return;
-
-            if (cam.GetComponentInParent<PlayerLookable>() != null)
+            if (cam!.GetComponentInParent<PlayerLookable>() != null)
                 return;
 
             SetupMenuRig(cam);
@@ -443,12 +436,11 @@ namespace ThePlanetVRafter.VR
             cam.nearClipPlane = 0.02f;
             cam.backgroundColor = Color.black;
 
-            int uiLayer = LayerMask.NameToLayer("UI");
-            if (uiLayer >= 0)
+            if (_uiLayerMask != 0)
             {
-                cam.cullingMask |= (1 << uiLayer);
+                cam.cullingMask |= _uiLayerMask;
             }
-            
+
             var additionalData = cam.GetComponent<UniversalAdditionalCameraData>();
             if (additionalData != null)
             {
