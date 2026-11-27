@@ -265,10 +265,10 @@ namespace ThePlanetVRafter.VR
                 return;
             }
 
-            Transform? origin = VRControllerManager.LeftPointerOriginTransform;
+            Transform? origin = VRControllerManager.OffhandPointerOriginTransform;
             if (origin == null || !origin.gameObject.activeInHierarchy)
             {
-                origin = VRControllerManager.LeftControllerTransform;
+                origin = VRControllerManager.OffhandControllerTransform;
             }
             if (origin == null)
             {

@@ -14,7 +14,8 @@ namespace ThePlanetVRafter.VR
     {
         UI_Menu,
         Gameplay,
-        Teleport_Aiming
+        Teleport_Aiming,
+        Building_Hologram
     }
 
     /// <summary>
@@ -158,17 +159,21 @@ namespace ThePlanetVRafter.VR
             // 1. Read OpenXR controller inputs via shared VRControllerInput
             InputDevice leftDev = VRControllerManager.LeftDevice;
             InputDevice rightDev = VRControllerManager.RightDevice;
+            XRNode domNode = VRControllerManager.DominantNode;
+            XRNode offNode = VRControllerManager.OffhandNode;
+            InputDevice domDev = VRControllerManager.DominantDevice;
+            InputDevice offDev = VRControllerManager.OffhandDevice;
 
             Vector2 leftStick = VRControllerInput.ReadStick(XRNode.LeftHand, leftDev);
             Vector2 rightStick = VRControllerInput.ReadStick(XRNode.RightHand, rightDev);
 
             bool leftStickClick = VRControllerInput.ReadStickClick(XRNode.LeftHand, leftDev);
 
-            bool rightTrigger = VRControllerInput.ReadTriggerPressed(XRNode.RightHand, rightDev);
-            bool rightGrip = VRControllerInput.ReadGripPressed(XRNode.RightHand, rightDev);
+            bool domTrigger = VRControllerInput.ReadTriggerPressed(domNode, domDev);
+            bool domGrip = VRControllerInput.ReadGripPressed(domNode, domDev);
 
-            bool leftTrigger = VRControllerInput.ReadTriggerPressed(XRNode.LeftHand, leftDev);
-            bool leftGrip = VRControllerInput.ReadGripPressed(XRNode.LeftHand, leftDev);
+            bool offTrigger = VRControllerInput.ReadTriggerPressed(offNode, offDev);
+            bool offGrip = VRControllerInput.ReadGripPressed(offNode, offDev);
 
             bool buttonA = VRControllerInput.ReadPrimaryButton(XRNode.RightHand, rightDev);
             bool buttonB = VRControllerInput.ReadSecondaryButton(XRNode.RightHand, rightDev);
@@ -177,15 +182,15 @@ namespace ThePlanetVRafter.VR
             bool leftMenu = VRControllerInput.ReadMenuButton(XRNode.LeftHand, leftDev);
 
             // Clear bleed guards once controls are released
-            if (!rightTrigger && !leftTrigger) _suppressTriggerUntilRelease = false;
-            if (!rightGrip) _suppressRightGripUntilRelease = false;
+            if (!domTrigger && !offTrigger) _suppressTriggerUntilRelease = false;
+            if (!domGrip) _suppressRightGripUntilRelease = false;
             if (!buttonB) _suppressButtonBUntilRelease = false;
             if (!buttonA) _suppressButtonAUntilRelease = false;
 
             // 2. Update Input State Machine & Process state-specific controls
             if (VRGameContext.IsAnyWindowOrMenuOpen())
             {
-                TransitionToState(VRInputState.UI_Menu, buttonA, rightGrip);
+                TransitionToState(VRInputState.UI_Menu, buttonA, domGrip);
                 ResetGameplayContinuousInputs();
                 HandleMenuButtons(buttonB, buttonX, leftMenu);
             }
@@ -193,25 +198,26 @@ namespace ThePlanetVRafter.VR
             {
                 if (CurrentState == VRInputState.UI_Menu)
                 {
-                    TransitionToState(VRInputState.Gameplay, buttonA, rightGrip);
+                    TransitionToState(VRInputState.Gameplay, buttonA, domGrip);
                 }
 
-                HandleGameplayTeleport(leftStick, leftGrip, leftTrigger, rightGrip);
+                HandleGameplayTeleport(leftStick, offGrip, offTrigger, domGrip);
 
+                bool isBuilding = IsGhostActive();
                 VRInputState postTeleportState = VRTeleportController.IsAiming
                     ? VRInputState.Teleport_Aiming
-                    : VRInputState.Gameplay;
-                TransitionToState(postTeleportState, buttonA, rightGrip);
+                    : (isBuilding ? VRInputState.Building_Hologram : VRInputState.Gameplay);
+                TransitionToState(postTeleportState, buttonA, domGrip);
 
                 HandleGameplayLocomotion(leftStick, leftStickClick, buttonA);
                 HandleGameplayTurning(rightStick.x);
-                HandleGameplayActions(rightStick.y, rightTrigger, rightGrip, buttonB, buttonX, buttonY, leftMenu);
+                HandleGameplayActions(rightStick.y, domTrigger, domGrip, offTrigger, buttonB, buttonX, buttonY, leftMenu);
             }
 
             // 3. Update previous button states
             _prevLeftStickClick = leftStickClick;
-            _prevRightTrigger = rightTrigger;
-            _prevRightGrip = rightGrip;
+            _prevRightTrigger = domTrigger;
+            _prevRightGrip = domGrip;
             _prevButtonA = buttonA;
             _prevButtonB = buttonB;
             _prevButtonX = buttonX;
@@ -481,10 +487,19 @@ namespace ThePlanetVRafter.VR
             }
         }
 
+        private static bool IsGhostActive()
+        {
+            var player = VRGameContext.GetActivePlayer();
+            return player != null &&
+                   player.TryGetComponent<PlayerBuilder>(out var builder) &&
+                   builder.GetIsGhostExisting();
+        }
+
         private void HandleGameplayActions(
             float rightStickY,
             bool rightTrigger,
             bool rightGrip,
+            bool offhandTrigger,
             bool buttonB,
             bool buttonX,
             bool buttonY,
@@ -534,11 +549,27 @@ namespace ThePlanetVRafter.VR
                 s_OnEscape?.Invoke(dispatcher);
             }
 
-            // Right Stick Up/Down -> Rotate hologram / cycle multitool chip
-            int rotateDir = VRControllerInput.TryTriggerDetent(rightStickY, ref _rotateToolReady);
-            if (rotateDir != 0)
+            // Right Stick Up/Down:
+            // - Building + Offhand Trigger held: smoothly push/pull hologram depth
+            // - Building alone: rotate hologram (300 * 0.05 = 15 deg free, or 90 deg fixed)
+            // - Normal gameplay: cycle multitool mode chip
+            if (CurrentState == VRInputState.Building_Hologram && offhandTrigger)
             {
-                s_OnRotateObject?.Invoke(dispatcher, new Vector2(0f, rotateDir));
+                float scaledY = VRControllerInput.ApplyAxialDeadzone(rightStickY, VRControllerInput.GetStickDeadzone());
+                if (Mathf.Abs(scaledY) > 0f)
+                {
+                    VRMultitoolController.AdjustGhostDistance(scaledY * 6.0f * Time.deltaTime);
+                }
+                _rotateToolReady = true;
+            }
+            else
+            {
+                int rotateDir = VRControllerInput.TryTriggerDetent(rightStickY, ref _rotateToolReady);
+                if (rotateDir != 0)
+                {
+                    float magnitude = CurrentState == VRInputState.Building_Hologram ? 300f : 1f;
+                    s_OnRotateObject?.Invoke(dispatcher, new Vector2(0f, rotateDir * magnitude));
+                }
             }
         }
 

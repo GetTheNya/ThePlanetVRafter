@@ -19,6 +19,17 @@ namespace ThePlanetVRafter.Config {
         Hybrid
     }
 
+    public enum Handedness {
+        Right,
+        Left
+    }
+
+    public enum FlashlightMount {
+        Multitool,
+        Offhand,
+        Head
+    }
+
     /// <summary>
     /// Centralized configuration manager for The Planet VRafter mod.
     /// Exposes settings via BepInEx ConfigFile (auto-saved to BepInEx/config/com.getthenya.theplanetvrafter.cfg).
@@ -66,6 +77,12 @@ namespace ThePlanetVRafter.Config {
 
         // --- Gameplay & Controls ---
         public static ConfigEntry<bool> HoldToMine { get; private set; } = null!;
+        public static ConfigEntry<Handedness> DominantHand { get; private set; } = null!;
+        public static ConfigEntry<FlashlightMount> FlashlightPosition { get; private set; } = null!;
+        public static ConfigEntry<bool> ShowAimReticle { get; private set; } = null!;
+        public static ConfigEntry<Vector3> MultitoolPositionOffset { get; private set; } = null!;
+        public static ConfigEntry<Vector3> MultitoolRotationOffset { get; private set; } = null!;
+        public static ConfigEntry<float> MultitoolScale { get; private set; } = null!;
 
         public static void Initialize(ConfigFile config) {
             // 1. General
@@ -274,6 +291,49 @@ namespace ThePlanetVRafter.Config {
                 "HoldToMine",
                 true,
                 new ConfigDescription("Mining trigger behavior. True = VR style (hold Right Trigger to mine, release to stop). False = Vanilla style (single press to start mining until complete or looking away).")
+            );
+
+            DominantHand = config.Bind(
+                "Gameplay",
+                "DominantHand",
+                Handedness.Right,
+                new ConfigDescription("Dominant hand for multitool, aiming ray, UI laser, and primary trigger/grip actions (Right or Left).")
+            );
+
+            FlashlightPosition = config.Bind(
+                "Gameplay",
+                "FlashlightPosition",
+                FlashlightMount.Multitool,
+                new ConfigDescription("Mounting point for the player flashlight: Multitool (barrel), Offhand (free hand), or Head (helmet headlamp).")
+            );
+
+            ShowAimReticle = config.Bind(
+                "Gameplay",
+                "ShowAimReticle",
+                true,
+                new ConfigDescription("Shows a subtle 3D laser dot at the multitool aim hit position for precise targeting.")
+            );
+
+            MultitoolPositionOffset = config.Bind(
+                "Controllers",
+                "MultitoolPositionOffset",
+                new Vector3(0f, 0.02f, 0.06f),
+                new ConfigDescription("Local position offset for the detached multitool on the dominant controller (X is mirrored for Left hand).")
+            );
+
+            MultitoolRotationOffset = config.Bind(
+                "Controllers",
+                "MultitoolRotationOffset",
+                new Vector3(45f, 0f, 0f),
+                new ConfigDescription("Local Euler rotation offset for the detached multitool (Y and Z are mirrored for Left hand).")
+            );
+
+            MultitoolScale = config.Bind(
+                "Controllers",
+                "MultitoolScale",
+                0.8f,
+                new ConfigDescription("Uniform scale of the detached 6DOF multitool in VR.",
+                    new AcceptableValueRange<float>(0.4f, 1.4f))
             );
         }
     }

@@ -59,6 +59,19 @@ namespace ThePlanetVRafter.VR
         public static bool IsLeftHandTracked { get; private set; }
         public static bool IsRightHandTracked { get; private set; }
 
+        public static bool IsLeftHanded => VRConfig.DominantHand != null && VRConfig.DominantHand.Value == Handedness.Left;
+        public static XRNode DominantNode => IsLeftHanded ? XRNode.LeftHand : XRNode.RightHand;
+        public static XRNode OffhandNode => IsLeftHanded ? XRNode.RightHand : XRNode.LeftHand;
+        public static float DominantHandSign => IsLeftHanded ? -1f : 1f;
+
+        public static Transform? DominantControllerTransform => IsLeftHanded ? LeftControllerTransform : RightControllerTransform;
+        public static Transform? OffhandControllerTransform => IsLeftHanded ? RightControllerTransform : LeftControllerTransform;
+        public static Transform? DominantPointerOriginTransform => IsLeftHanded ? _instance?._leftHand.PointerOrigin : _instance?._rightHand.PointerOrigin;
+        public static Transform? OffhandPointerOriginTransform => IsLeftHanded ? _instance?._rightHand.PointerOrigin : _instance?._leftHand.PointerOrigin;
+        public static InputDevice DominantDevice => IsLeftHanded ? LeftDevice : RightDevice;
+        public static InputDevice OffhandDevice => IsLeftHanded ? RightDevice : LeftDevice;
+        public static bool IsDominantHandTracked => IsLeftHanded ? IsLeftHandTracked : IsRightHandTracked;
+
         public static readonly Vector3 LeftRestPosition = new Vector3(-0.2f, -0.15f, 0.45f);
         public static readonly Vector3 RightRestPosition = new Vector3(0.2f, -0.15f, 0.45f);
         public static readonly Quaternion RestRotation = Quaternion.Euler(15f, 0f, 0f);
@@ -188,26 +201,45 @@ namespace ThePlanetVRafter.VR
                 {
                     hand.Target.SetParent(rigTransform, false);
                 }
+
+                if (!hand.Target.TryGetComponent<VRLaserPointer>(out var laser))
+                {
+                    laser = hand.Target.gameObject.AddComponent<VRLaserPointer>();
+                    laser.Initialize(hand.Node, _log);
+                }
             }
 
-            if (_rightHand.Target != null)
-            {
-                if (!_rightHand.Target.TryGetComponent<VRLaserPointer>(out var laser))
-                {
-                    laser = _rightHand.Target.gameObject.AddComponent<VRLaserPointer>();
-                    laser.Initialize(XRNode.RightHand, _log);
-                }
+            SyncLaserOrigins();
+            UpdateActiveLaserHand();
+        }
 
-                SyncRightLaserOrigin();
+        private void SyncLaserOrigins()
+        {
+            for (int i = 0; i < _hands.Length; i++)
+            {
+                var hand = _hands[i];
+                if (hand.Target != null && hand.PointerOrigin != null &&
+                    hand.Target.TryGetComponent<VRLaserPointer>(out var laser))
+                {
+                    laser.RayOrigin = hand.PointerOrigin;
+                }
             }
         }
 
-        private void SyncRightLaserOrigin()
+        private void UpdateActiveLaserHand()
         {
-            if (_rightHand.Target != null && _rightHand.PointerOrigin != null &&
-                _rightHand.Target.TryGetComponent<VRLaserPointer>(out var laser))
+            XRNode dominant = DominantNode;
+            for (int i = 0; i < _hands.Length; i++)
             {
-                laser.RayOrigin = _rightHand.PointerOrigin;
+                var hand = _hands[i];
+                if (hand.Target != null && hand.Target.TryGetComponent<VRLaserPointer>(out var laser))
+                {
+                    bool shouldEnable = hand.Node == dominant;
+                    if (laser.enabled != shouldEnable)
+                    {
+                        laser.enabled = shouldEnable;
+                    }
+                }
             }
         }
 
@@ -307,10 +339,7 @@ namespace ThePlanetVRafter.VR
             }
 
             hand.PointerOrigin = pointer;
-            if (hand.Node == XRNode.RightHand)
-            {
-                SyncRightLaserOrigin();
-            }
+            SyncLaserOrigins();
         }
 
         private static Transform? FindChildByNameRecursive(Transform parent, string childName)
@@ -391,6 +420,9 @@ namespace ThePlanetVRafter.VR
             Vector3 posOff = VRConfig.ControllerPositionOffset.Value;
             Vector3 rotOff = VRConfig.ControllerRotationOffset.Value;
 
+            UpdateActiveLaserHand();
+            XRNode offhand = OffhandNode;
+
             for (int i = 0; i < _hands.Length; i++)
             {
                 var hand = _hands[i];
@@ -404,7 +436,7 @@ namespace ThePlanetVRafter.VR
                     hand.Target.localRotation = gotRot ? rot : RestRotation;
                 }
 
-                bool showVisual = hand.Node == XRNode.LeftHand
+                bool showVisual = hand.Node == offhand
                     ? (menuOpen || VRTeleportController.IsAiming)
                     : menuOpen;
 
