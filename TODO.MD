@@ -3,9 +3,9 @@
 | Stage | Focus Area | Status |
 | :--- | :--- | :--- |
 | **1. Visual Foundation & Stability** | Shaders, multi-pass stereo, world effects, weather, render targets | ~75% Complete |
-| **2. Full VR Input & Locomotion (MVP)** | Auto-recenter, smooth locomotion, teleportation, turning, action bindings | ~90% Complete |
-| **3. 6DOF Gameplay & Multitool** | Detached multitool, hand raycasting, 6DOF building, hand flashlight | Not Started |
-| **4. VR UI & In-Game Settings** | Diegetic wrist HUD, native VR options tab, inventory ergonomics | Base UI Done |
+| **2. Full VR Input & Locomotion (MVP)** | Auto-recenter, smooth locomotion, teleportation, turning, action bindings | ~95% Complete |
+| **3. 6DOF Gameplay & Multitool** | Detached multitool, hand raycasting, 6DOF building, hand flashlight | Core Complete (Physicality Pending) |
+| **4. VR UI & In-Game Settings** | Diegetic wrist HUD, native VR options tab, inventory ergonomics | Wrist HUD & Options Tab Done |
 | **5. Game-Specific Mechanics** | Rover vehicle, jetpack flight, swimming, ladders, multiplayer sync | Not Started |
 | **6. Comfort, Haptics & Performance** | Room-scale anti-clip, seated/standing mode, vignette, haptics, SPI | Not Started |
 
@@ -58,8 +58,8 @@
   - [x] **Left Menu Button**: Open Pause Menu (`Escape`).
   - [x] **Right Stick Up/Down**: Rotate building hologram / cycle multitool mode chip in gameplay; smooth scrolling for lists in UI.
 * **Contextual Input State Machine**:
-  - [x] Implemented operational states: `Gameplay`, `UI_Menu`, `Teleport_Aiming`.
-  - [ ] Future operational states: `Building_Hologram` (Stage 3), `Driving_Vehicle` (Stage 5).
+  - [x] Implemented operational states: `Gameplay`, `UI_Menu`, `Teleport_Aiming`, `Building_Hologram`.
+  - [ ] Future operational states: `Driving_Vehicle` (Stage 5).
   - [x] Prevent input bleed (laser trigger clicks in menus do not fire tools; `Teleport_Aiming` suppresses jumps, hybrid walking, and same-frame Right Grip cancel).
 * **Virtual Text Input (`UiWindowTextInput`)**:
   - [ ] Integrate floating WorldSpace VR virtual keyboard (or OpenXR system keyboard overlay) for renaming storage lockers, beacon markers, habitat signs, and save files.
@@ -69,19 +69,19 @@
 ## Stage 3: 6DOF Gameplay & Multitool Interactions (Core VR Feel)
 
 * **Detaching Multitool from Camera**:
-  - [ ] Unparent first-person hand and multitool model from the camera view hierarchy.
-  - [ ] Attach multitool to `_rightControllerTransform` (or left for southpaw) with calibrated grip offsets, recoil kick, and muzzle effect alignment.
+  - [x] Unparent first-person hand and multitool model from the camera view hierarchy.
+  - [x] Attach multitool to dominant controller (`VRMultitoolPivot`) with calibrated grip offsets.
 * **Hand-Based Interaction Raycasting**:
-  - [ ] Redirect interaction raycasts (`PlayerAim`, `ActionDeconstruct`, `ActionBuild`, object highlights) from `Camera.main` to the physical controller's `PointerOrigin`.
-  - [ ] Render a subtle 3D laser dot at hit position for effortless precision aiming at small resource nodes (Cobalt, Silicon, Magnesium).
+  - [x] Redirect interaction raycasts (`PlayerAimController._aimingRay`) from `Camera.main` to the detached multitool `VRMultitool_AimOrigin`.
+  - [x] Render a subtle 3D laser dot at hit position for effortless precision aiming at small resource nodes (Cobalt, Silicon, Magnesium).
 * **6DOF Base Building**:
-  - [ ] Base structure ghost holograms project outward along the right controller's pointer ray instead of fixed camera view distance.
-  - [ ] Hologram orientation: Rotate building via thumbstick deflection or wrist roll.
-  - [ ] Placement distance: Adjust hologram depth dynamically with vertical stick input.
+  - [x] Base structure ghost holograms project outward along the dominant controller's aim ray instead of fixed camera view distance.
+  - [x] Hologram orientation: Rotate building via thumbstick deflection.
+  - [x] Placement distance: Adjust hologram depth dynamically with vertical stick input (Offhand Trigger + Right Stick Y).
 * **Flashlight Rigging**:
-  - [ ] Configurable mounting: Left Hand, Multitool Barrel, or HMD Helmet Headlamp.
+  - [x] Configurable mounting: Offhand, Multitool Barrel, or HMD Helmet Headlamp.
 * **Dominant Hand (Lefty Mode)**:
-  - [ ] Full ambidextrous mirroring for multitool, laser pointer, teleport arc, and controller stick/button assignments.
+  - [x] Full ambidextrous mirroring for multitool, laser pointer, wrist watch, and controller stick/button assignments.
 * **Optional Physicality (Bonus Immersion)**:
   - [ ] Render 6DOF astronaut suit glove models in gameplay.
   - [ ] Direct gesture consumable usage (bringing water, food, or oxygen canisters to helmet visor).
@@ -91,20 +91,13 @@
 ## Stage 4: VR UI, Diegetic Interface & In-Game Settings
 
 * **Diegetic Wrist-Mounted HUD**:
-  - [ ] Move flat gaze-locked gauges (Oxygen, Water, Health, Core Temp, Coordinates, Compass, Terraformation Index) to a smartwatch terminal on the left forearm.
-  - [ ] Glance-activation: Display illuminates when the wrist is raised and rotated toward the player's face.
-  - [ ] Peripheral micro-indicator: Subtle low-oxygen pulsing warning on visor edge when $O_2 < 15\%$.
+  - [x] Move flat gaze-locked gauges (Oxygen, Water, Health, Toxic, Coordinates, Compass, Terraformation Index/Stages/Units, Objectives, Pinned Recipes) to a diegetic holographic smartwatch terminal on the offhand wrist (`VRWristHud`, `VRCanvasHandler`).
+  - [x] Glance-activation: Display illuminates when the wrist is raised and rotated toward the player's face (`WristHudGlanceOnly`), with proximity multitool auto-holster and fingertip tap/swipe controls.
+  - [x] Peripheral micro-indicator: Subtle low-oxygen pulsing warning on visor edge when $O_2 < 15\%$, plus 5.5s objective update toasts (`WristHudPatches`).
 * **Native "VR" Settings Tab in Options Window**:
-  - [ ] Inject dedicated "VR" tab into `UiWindowOptions` beside Graphics and Gameplay settings.
-  - [ ] Expose settings without editing `.cfg`:
-    - Standing / Seated mode toggle
-    - Height calibration & Recenter button
-    - Locomotion mode (Smooth / Teleport / Hybrid)
-    - Turn style (Snap / Smooth) and snap angle
-    - Dominant hand (Right / Left)
-    - UI screen distance and scale sliders
-    - Vignette intensity slider
-    - Wrist HUD toggle
+  - [x] Inject dedicated "VR" tab into `OptionsPanel` (`VROptionsTab` + `OptionsPanelPatch`) beside Graphics and Gameplay settings.
+  - [x] Expose core VR settings without editing `.cfg` (Recenter button, Locomotion mode, Turn style & snap/smooth speed, Dominant hand, Flashlight mount, UI distance & scale, Wrist HUD & Glance toggles, VR Post-Processing / Beautify / Vignette toggles).
+  - [ ] Remaining settings: Standing / Seated mode toggle, Height calibration, and dynamic comfort vignette intensity slider.
 * **Inventory Ergonomics & Tooltip Positioning**:
   - [ ] One-click quick-transfer shortcut (e.g. Grip + Trigger) replacing keyboard `Ctrl+Click` / `Shift+Click`.
   - [ ] Tooltip positioning (`UiToolTip`): Dynamically anchor tooltips next to laser pointer cursor without clipping outside screen bounds.

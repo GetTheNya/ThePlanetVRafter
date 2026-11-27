@@ -75,6 +75,8 @@ namespace ThePlanetVRafter.Config {
         public static ConfigEntry<float> MenuScale { get; private set; } = null!;
 
         // --- In-Game HUD ---
+        public static ConfigEntry<bool> EnableWristHud { get; private set; } = null!;
+        public static ConfigEntry<bool> WristHudGlanceOnly { get; private set; } = null!;
         public static ConfigEntry<float> HudDistance { get; private set; } = null!;
         public static ConfigEntry<float> HudScale { get; private set; } = null!;
         public static ConfigEntry<float> HudFollowSpeed { get; private set; } = null!;
@@ -160,6 +162,24 @@ namespace ThePlanetVRafter.Config {
             );
 
             // 3. In-Game HUD
+            EnableWristHud = config.Bind(
+                "UI - In-Game HUD",
+                "EnableWristHud",
+                true,
+                new ConfigDescription("Moves oxygen, water, health, compass, Ti, tasks, and pinned recipes to a diegetic holographic watch on your offhand wrist.",
+                    null,
+                    new VRUiOption("VR UI & View", "Holographic Wrist Watch", 205))
+            );
+
+            WristHudGlanceOnly = config.Bind(
+                "UI - In-Game HUD",
+                "WristHudGlanceOnly",
+                true,
+                new ConfigDescription("Illuminates the wrist hologram only when you raise and look at your wrist. Disable to keep it always visible.",
+                    null,
+                    new VRUiOption("VR UI & View", "Watch Glance Activation", 208))
+            );
+
             HudDistance = config.Bind(
                 "UI - In-Game HUD",
                 "HudDistance",

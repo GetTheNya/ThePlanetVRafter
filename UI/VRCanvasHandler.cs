@@ -49,6 +49,7 @@ namespace ThePlanetVRafter.UI
         public RectTransform? RectTransform => _rectTransform;
         public GraphicRaycaster? Raycaster => _raycaster;
         public bool IsHud { get; private set; }
+        public bool IsSuppressedByWristHud { get; private set; }
         public bool IsScreenOverlay { get; private set; }
 
         public static bool IsVideoPlaying
@@ -138,6 +139,7 @@ namespace ThePlanetVRafter.UI
                 }
             }
             IsHud = !IsScreenOverlay && CheckIsHud(canvas);
+            IsSuppressedByWristHud = IsHud && CheckSuppressedByWristHud(canvas);
 
             // Convert to WorldSpace
             if (_canvas.renderMode != RenderMode.WorldSpace)
@@ -221,8 +223,10 @@ namespace ThePlanetVRafter.UI
 
             if (IsHud)
             {
-                // Hide HUD canvas when a menu/inventory is open to prevent depth clutter
-                if (isWindowOpen)
+                bool suppressForWrist = IsSuppressedByWristHud && VRConfig.EnableWristHud.Value;
+
+                // Hide HUD canvas when a menu is open or when moved to the holographic wrist watch
+                if (isWindowOpen || suppressForWrist)
                 {
                     if (_canvas.enabled)
                     {
@@ -510,6 +514,16 @@ namespace ThePlanetVRafter.UI
 
             return canvas.GetComponentInChildren<SpaceCraft.BaseHudHandler>(true) != null ||
                    canvas.GetComponentInChildren<SpaceCraft.CanvasCompass>(true) != null;
+        }
+
+        public static bool CheckSuppressedByWristHud(Canvas canvas)
+        {
+            if (canvas == null) return false;
+            string name = canvas.gameObject.name;
+            return name.Equals("CanvasCompass", System.StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("CanvasTutorial", System.StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("CanvasPins", System.StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("CanvasEarlyAccess", System.StringComparison.OrdinalIgnoreCase);
         }
 
         public static bool CheckIsScreenOverlay(Canvas canvas)

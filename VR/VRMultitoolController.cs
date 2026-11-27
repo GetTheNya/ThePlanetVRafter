@@ -91,6 +91,11 @@ namespace ThePlanetVRafter.VR
         private readonly List<SavedTransformState> _savedLightStates = new List<SavedTransformState>(4);
         private readonly List<SkinnedMeshRenderer> _disabledFpRenderers = new List<SkinnedMeshRenderer>(4);
 
+        public static bool RequestHolster { get; set; }
+        public static bool IsHolstered => _instance != null && _instance._holsterBlend > 0.35f;
+
+        private float _holsterBlend;
+
         public static bool IsDetached =>
             _instance != null &&
             _instance._boundMultitool != null &&
@@ -112,6 +117,7 @@ namespace ThePlanetVRafter.VR
 
         public static void Shutdown()
         {
+            RequestHolster = false;
             Patches.ConstraintOnAimPatch.ResetGhostDistanceOffset();
 
             if (_go != null)
@@ -214,6 +220,8 @@ namespace ThePlanetVRafter.VR
             _boundAimController = null;
             _boundMultitool = null;
             _fpBodyTransform = null;
+            RequestHolster = false;
+            _holsterBlend = 0f;
             _spotLights.Clear();
             CleanupRuntimeObjects();
             HideAimDot();
@@ -250,6 +258,7 @@ namespace ThePlanetVRafter.VR
             {
                 _aimDotRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 _aimDotRenderer.receiveShadows = false;
+                _aimDotRenderer.sortingOrder = 100;
 
                 if (s_AimDotMaterial == null)
                 {
@@ -263,7 +272,7 @@ namespace ThePlanetVRafter.VR
                         s_AimDotMaterial = new Material(shader)
                         {
                             hideFlags = HideFlags.HideAndDontSave,
-                            renderQueue = 3150
+                            renderQueue = 3200
                         };
                     }
                 }
@@ -416,8 +425,13 @@ namespace ThePlanetVRafter.VR
 
             VRGameContext.ApplyMirroredLocalOffset(_multitoolPivot, posOff, rotOff, sign);
 
-            Vector3 targetScale = Vector3.one * scale;
-            if ((_boundMultitool.localScale - targetScale).sqrMagnitude > 0.00001f)
+            float targetHolster = RequestHolster ? 1f : 0f;
+            _holsterBlend = Mathf.MoveTowards(_holsterBlend, targetHolster, Time.unscaledDeltaTime * 7.5f);
+            float holsterEase = _holsterBlend * _holsterBlend * (3f - 2f * _holsterBlend);
+            float effectiveScale = scale * Mathf.Lerp(1f, 0.001f, holsterEase);
+
+            Vector3 targetScale = Vector3.one * effectiveScale;
+            if ((_boundMultitool.localScale - targetScale).sqrMagnitude > 0.000001f)
             {
                 _boundMultitool.localScale = targetScale;
             }
@@ -427,9 +441,9 @@ namespace ThePlanetVRafter.VR
                 _aimOrigin.localPosition = new Vector3(0f, 0.02f, 0.18f) * scale;
             }
 
-            // Respect UI menus and vanilla F2 VisualsToggler (_fpBodyTransform)
+            // Respect UI menus, vanilla F2 VisualsToggler (_fpBodyTransform), and proximity auto-holster
             bool bodyVisible = _fpBodyTransform == null || _fpBodyTransform.gameObject.activeSelf;
-            bool showMultitool = bodyVisible && !VRGameContext.IsAnyWindowOrMenuOpen();
+            bool showMultitool = bodyVisible && !VRGameContext.IsAnyWindowOrMenuOpen() && _holsterBlend < 0.96f;
 
             if (_multitoolPivot.gameObject.activeSelf != showMultitool)
             {
@@ -494,6 +508,7 @@ namespace ThePlanetVRafter.VR
                 return;
 
             bool shouldShow = VRConfig.ShowAimReticle.Value &&
+                              !IsHolstered &&
                               !VRInputManager.IsUiMode &&
                               VRInputManager.CurrentState != VRInputState.Teleport_Aiming &&
                               _aimOrigin != null &&
@@ -509,23 +524,45 @@ namespace ThePlanetVRafter.VR
             Vector3 origin = _aimOrigin!.position;
             Vector3 dir = _aimOrigin.forward;
 
-            if (!VRGameContext.TryRaycastClosestIgnoring(origin, dir, AimDotMaxDistance, _aimDotMask, player.transform, s_RaycastHits, out RaycastHit bestHit))
+            bool foundWorld = VRGameContext.TryRaycastClosestIgnoring(
+                origin, dir, AimDotMaxDistance, _aimDotMask, player.transform, s_RaycastHits, out RaycastHit bestHit);
+
+            float maxWatchDist = foundWorld ? bestHit.distance : AimDotMaxDistance;
+            bool hitWatch = UI.VRWristHud.TryRaycastWatch(new Ray(origin, dir), maxWatchDist, out Vector3 watchPt, out Vector3 watchNorm);
+
+            if (!hitWatch && !foundWorld)
             {
                 HideAimDot();
                 return;
             }
-            float minDist = bestHit.distance;
 
             if (!_aimDotGo.activeSelf)
             {
                 _aimDotGo.SetActive(true);
             }
 
-            _aimDotGo.transform.position = bestHit.point + bestHit.normal * AimDotSurfaceOffset;
-            float dotScale = Mathf.Clamp(minDist * 0.01f, 0.012f, 0.055f);
+            Vector3 hitPos;
+            Vector3 hitNorm;
+            float minDist;
+            if (hitWatch)
+            {
+                hitPos = watchPt;
+                hitNorm = watchNorm;
+                minDist = Vector3.Distance(origin, watchPt);
+            }
+            else
+            {
+                hitPos = bestHit.point;
+                hitNorm = bestHit.normal;
+                minDist = bestHit.distance;
+            }
+
+            _aimDotGo.transform.position = hitPos + hitNorm * (hitWatch ? 0.004f : AimDotSurfaceOffset);
+            float dotScale = Mathf.Clamp(minDist * 0.01f, 0.007f, 0.055f);
             _aimDotGo.transform.localScale = new Vector3(dotScale, dotScale, dotScale);
 
-            bool hasActionnable = _boundAimController != null &&
+            bool hasActionnable = !hitWatch &&
+                                  _boundAimController != null &&
                                   _boundAimController.GetAimedActionnables().Count > 0;
             bool isDeconstruct = _boundPlayerMultitool != null &&
                                  _boundPlayerMultitool.GetState() == DataConfig.MultiToolState.Deconstruct;

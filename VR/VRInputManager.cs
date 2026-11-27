@@ -519,7 +519,10 @@ namespace ThePlanetVRafter.VR
             // Right Trigger -> Primary action (interact / mine / build)
             if (rightTrigger && !_prevDomTrigger && !_suppressTriggerUntilRelease)
             {
-                s_OnAction?.Invoke(dispatcher);
+                if (!UI.VRWristHud.IsInteractingWithWatch)
+                {
+                    s_OnAction?.Invoke(dispatcher);
+                }
             }
             else if (!rightTrigger && _prevDomTrigger && VRConfig.HoldToMine.Value)
             {

@@ -97,6 +97,7 @@ namespace ThePlanetVRafter
             VRCameraController.Initialize(Logger);
             VRControllerManager.Initialize(Logger);
             VRMultitoolController.Initialize(Logger);
+            VRWristHud.Initialize(Logger);
             VRTeleportController.Initialize(Logger);
             VRInputManager.Initialize(Logger);
         }
@@ -113,6 +114,7 @@ namespace ThePlanetVRafter
             _harmony?.UnpatchSelf();
             VRInputManager.Shutdown();
             VRTeleportController.Shutdown();
+            VRWristHud.Shutdown();
             VRMultitoolController.Shutdown();
             VRControllerManager.Shutdown();
             VRLaserPointer.Shutdown();
