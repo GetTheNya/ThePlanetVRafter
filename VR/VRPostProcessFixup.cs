@@ -25,6 +25,7 @@ namespace ThePlanetVRafter.VR
         private static ManualLogSource? _log;
         private static readonly Dictionary<string, Shader> s_Shaders = new Dictionary<string, Shader>(StringComparer.Ordinal);
         private static readonly HashSet<ScriptableRenderer> s_PatchedRenderers = new HashSet<ScriptableRenderer>();
+        private static readonly HashSet<Vignette> s_DisabledVignettes = new HashSet<Vignette>();
 
         private const BindingFlags AllInstanceFlags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
 
@@ -71,6 +72,7 @@ namespace ThePlanetVRafter.VR
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
             s_PatchedRenderers.Clear();
+            s_DisabledVignettes.Clear();
             s_Shaders.Clear();
             IsPostProcessReady = false;
         }
@@ -300,6 +302,19 @@ namespace ThePlanetVRafter.VR
             }
         }
 
+        public static void ApplyLiveSettings()
+        {
+            foreach (var renderer in s_PatchedRenderers)
+            {
+                if (renderer != null)
+                {
+                    ConfigureBeautifyFeature(renderer);
+                }
+            }
+
+            ApplyVolumeComfortOverrides();
+        }
+
         public static void ApplyVolumeComfortOverrides()
         {
             bool disableDoF = VRConfig.DisableDepthOfField.Value;
@@ -378,10 +393,19 @@ namespace ThePlanetVRafter.VR
                 count++;
             }
 
-            if (disableVignette && profile.TryGet<Vignette>(out var vig) && vig.active)
+            if (profile.TryGet<Vignette>(out var vig))
             {
-                vig.active = false;
-                count++;
+                if (disableVignette && vig.active)
+                {
+                    vig.active = false;
+                    s_DisabledVignettes.Add(vig);
+                    count++;
+                }
+                else if (!disableVignette && !vig.active && s_DisabledVignettes.Remove(vig))
+                {
+                    vig.active = true;
+                    count++;
+                }
             }
 
             return count;

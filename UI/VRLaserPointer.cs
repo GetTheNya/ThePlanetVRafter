@@ -30,6 +30,9 @@ namespace ThePlanetVRafter.UI
         private GameObject? _currentClickObject;
         private GameObject? _currentDragObject;
         private GameObject? _lastHoveredObject;
+        private Slider? _activeStickSlider;
+        private bool _sliderStickHeld;
+        private float _sliderRepeatTimer;
         private EventSystem? _cachedEventSystem;
         private EventSystem? _cachedProbeEventSystem;
         private PointerEventData? _cachedPointerData;
@@ -428,10 +431,30 @@ namespace ThePlanetVRafter.UI
                 _lastHoveredObject = hoverHandler;
             }
 
-            // Smooth scroll hovered ScrollRects with thumbstick Y in UI
-            float scrollY = VRControllerInput.ReadStick(_node, _device).y;
-            float scaledScroll = VRControllerInput.ApplyAxialDeadzone(scrollY, VRControllerInput.GetStickDeadzone());
-            if (Mathf.Abs(scaledScroll) > 0f)
+            // Thumbstick controls in UI:
+            // - Stick X on hovered slider (or VR slider row): adjust value without hand-dragging
+            // - Stick Y: smooth scroll ScrollRect (suppressed while actively nudging a slider horizontally)
+            Vector2 stick = VRControllerInput.ReadStick(_node, _device);
+            Slider? hoveredSlider = null;
+            float sliderStep = 0f;
+
+            if (currentHover != null)
+            {
+                var directSlider = currentHover.GetComponentInParent<Slider>();
+                if (directSlider != null && directSlider.interactable)
+                {
+                    hoveredSlider = directSlider;
+                    if (directSlider.TryGetComponent<VRSliderBinding>(out var vrBinding))
+                    {
+                        sliderStep = vrBinding.Step;
+                    }
+                }
+            }
+
+            HandleThumbstickSlider(hoveredSlider, sliderStep, stick);
+
+            float scaledScroll = VRControllerInput.ApplyAxialDeadzone(stick.y, VRControllerInput.GetStickDeadzone());
+            if (hoveredSlider == null && Mathf.Abs(scaledScroll) > 0f)
             {
                 pointerData.scrollDelta = new Vector2(0f, scaledScroll * UiStickScrollSpeed * Time.unscaledDeltaTime);
 
@@ -497,8 +520,70 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        private void HandleThumbstickSlider(Slider? hoveredSlider, float configuredStep, Vector2 stick)
+        {
+            if (hoveredSlider != _activeStickSlider)
+            {
+                _activeStickSlider = hoveredSlider;
+                _sliderStickHeld = false;
+                _sliderRepeatTimer = 0f;
+            }
+
+            if (hoveredSlider == null)
+                return;
+
+            float scaledX = VRControllerInput.ApplyAxialDeadzone(stick.x, VRControllerInput.GetStickDeadzone());
+            float absX = Mathf.Abs(scaledX);
+            if (absX <= 0f || Mathf.Abs(stick.x) <= Mathf.Abs(stick.y))
+            {
+                _sliderStickHeld = false;
+                _sliderRepeatTimer = 0f;
+                return;
+            }
+
+            float range = hoveredSlider.maxValue - hoveredSlider.minValue;
+            if (range <= 0f)
+                return;
+
+            float step = configuredStep > 0f
+                ? configuredStep
+                : (hoveredSlider.wholeNumbers ? 1f : 0f);
+
+            if (step > 0f)
+            {
+                float dir = Mathf.Sign(scaledX);
+                if (!_sliderStickHeld)
+                {
+                    hoveredSlider.value = Mathf.Clamp(hoveredSlider.value + dir * step, hoveredSlider.minValue, hoveredSlider.maxValue);
+                    _sliderStickHeld = true;
+                    _sliderRepeatTimer = 0.38f;
+                }
+                else
+                {
+                    _sliderRepeatTimer -= Time.unscaledDeltaTime;
+                    if (_sliderRepeatTimer <= 0f)
+                    {
+                        hoveredSlider.value = Mathf.Clamp(hoveredSlider.value + dir * step, hoveredSlider.minValue, hoveredSlider.maxValue);
+                        float totalSteps = range / step;
+                        _sliderRepeatTimer = totalSteps <= 25f
+                            ? Mathf.Lerp(0.26f, 0.16f, absX)
+                            : Mathf.Lerp(0.18f, 0.085f, absX);
+                    }
+                }
+            }
+            else
+            {
+                float delta = scaledX * range * 0.22f * Time.unscaledDeltaTime;
+                hoveredSlider.value = Mathf.Clamp(hoveredSlider.value + delta, hoveredSlider.minValue, hoveredSlider.maxValue);
+            }
+        }
+
         private void ReleaseHoverAndPress()
         {
+            _activeStickSlider = null;
+            _sliderStickHeld = false;
+            _sliderRepeatTimer = 0f;
+
             EventSystem? currentEs = EventSystem.current;
             if (_wasTriggerPressed)
             {

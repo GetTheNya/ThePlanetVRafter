@@ -29,12 +29,42 @@ namespace ThePlanetVRafter.Config {
         Offhand,
         Head
     }
+    
+    /// <summary>
+    /// SSOT tag placed in BepInEx ConfigDescription.Tags to expose an entry
+    /// in the in-game Options -> VR tab.
+    /// </summary>
+    public sealed class VRUiOption {
+        public string Category { get; }
+        public string Label { get; }
+        public int Order { get; }
+        public float Step { get; }
+        public string Format { get; }
+        public float DisplayMultiplier { get; }
+
+        public VRUiOption(
+            string category,
+            string label,
+            int order,
+            float step = 0f,
+            string format = "{0:0.##}",
+            float displayMultiplier = 1f) {
+            Category = category;
+            Label = label;
+            Order = order;
+            Step = step;
+            Format = format;
+            DisplayMultiplier = displayMultiplier;
+        }
+    }
 
     /// <summary>
     /// Centralized configuration manager for The Planet VRafter mod.
     /// Exposes settings via BepInEx ConfigFile (auto-saved to BepInEx/config/com.getthenya.theplanetvrafter.cfg).
     /// </summary>
     public static class VRConfig {
+        public static ConfigFile? File { get; private set; }
+
         // --- General & Initialization ---
         public static ConfigEntry<bool> RequireVrFlag { get; private set; } = null!;
         public static ConfigEntry<float> StartupDelay { get; private set; } = null!;
@@ -85,6 +115,8 @@ namespace ThePlanetVRafter.Config {
         public static ConfigEntry<float> MultitoolScale { get; private set; } = null!;
 
         public static void Initialize(ConfigFile config) {
+            File = config;
+
             // 1. General
             RequireVrFlag = config.Bind(
                 "General",
@@ -114,7 +146,8 @@ namespace ThePlanetVRafter.Config {
                 "MenuDistance",
                 1.8f,
                 new ConfigDescription("Distance in meters from player head to floating menus, inventory, and crafting screens.",
-                    new AcceptableValueRange<float>(0.5f, 5.0f))
+                    new AcceptableValueRange<float>(0.8f, 3.0f),
+                    new VRUiOption("VR UI & View", "Menu Distance", 210, step: 0.05f, format: "{0:0.00} m"))
             );
 
             MenuScale = config.Bind(
@@ -122,7 +155,8 @@ namespace ThePlanetVRafter.Config {
                 "MenuScale",
                 0.001f,
                 new ConfigDescription("Scale factor for 3D menus and windows (0.001 = ~1.92m wide for 1080p).",
-                    new AcceptableValueRange<float>(0.0002f, 0.005f))
+                    new AcceptableValueRange<float>(0.0006f, 0.002f),
+                    new VRUiOption("VR UI & View", "Menu Scale", 220, step: 0.00005f, format: "{0:0.00}x", displayMultiplier: 1000f))
             );
 
             // 3. In-Game HUD
@@ -208,14 +242,18 @@ namespace ThePlanetVRafter.Config {
                 "Graphics - Post-Processing",
                 "EnablePostProcessing",
                 true,
-                new ConfigDescription("Enables URP post-processing (ACES Tonemapping, Color Grading, Bloom) in VR using XR-compiled shaders from theplanetvrafter_shaders.")
+                new ConfigDescription("Enables URP post-processing (ACES Tonemapping, Color Grading, Bloom) in VR using XR-compiled shaders from theplanetvrafter_shaders.",
+                    null,
+                    new VRUiOption("VR Graphics", "VR Post-Processing", 310))
             );
 
             EnableBeautify = config.Bind(
                 "Graphics - Post-Processing",
                 "EnableBeautify",
                 true,
-                new ConfigDescription("Keeps the game's BeautifyRendererFeature (sharpening, edge AA, lens dirt) enabled in VR. Disable if you notice stereo artifacts or want extra GPU headroom.")
+                new ConfigDescription("Keeps the game's BeautifyRendererFeature (sharpening, edge AA, lens dirt) enabled in VR. Disable if you notice stereo artifacts or want extra GPU headroom.",
+                    null,
+                    new VRUiOption("VR Graphics", "Beautify Sharpening", 320))
             );
 
             DisableDepthOfField = config.Bind(
@@ -236,7 +274,9 @@ namespace ThePlanetVRafter.Config {
                 "Graphics - Post-Processing",
                 "DisableGameVignette",
                 false,
-                new ConfigDescription("Disables the game's static screen-edge vignette (0.25 intensity in Global Volume).")
+                new ConfigDescription("Disables the game's static screen-edge vignette (0.25 intensity in Global Volume).",
+                    null,
+                    new VRUiOption("VR Graphics", "Disable Game Vignette", 330))
             );
 
             // 7. Locomotion & Turning
@@ -244,21 +284,27 @@ namespace ThePlanetVRafter.Config {
                 "Locomotion",
                 "LocomotionType",
                 LocomotionMode.Hybrid,
-                new ConfigDescription("Locomotion mode: Smooth (left stick walk), Teleport (left stick forward to aim & release), or Hybrid (left stick walk + hold Left Grip to teleport).")
+                new ConfigDescription("Locomotion mode: Smooth (left stick walk), Teleport (left stick forward to aim & release), or Hybrid (left stick walk + hold Left Grip to teleport).",
+                    null,
+                    new VRUiOption("Locomotion & Turning", "Locomotion Mode", 10))
             );
 
             MovementOrientation = config.Bind(
                 "Locomotion",
                 "MovementOrientation",
                 LocomotionOrientation.Head,
-                new ConfigDescription("Forward direction reference for Left Thumbstick movement: Head (HMD gaze) or LeftHand (left controller direction).")
+                new ConfigDescription("Forward direction reference for Left Thumbstick movement: Head (HMD gaze) or LeftHand (left controller direction).",
+                    null,
+                    new VRUiOption("Locomotion & Turning", "Move Direction", 20))
             );
 
             TurningMode = config.Bind(
                 "Locomotion",
                 "TurningMode",
                 TurnMode.Snap,
-                new ConfigDescription("Right Thumbstick horizontal turning style: Snap or Smooth.")
+                new ConfigDescription("Right Thumbstick horizontal turning style: Snap or Smooth.",
+                    null,
+                    new VRUiOption("Locomotion & Turning", "Turn Mode", 30))
             );
 
             SnapTurnAngle = config.Bind(
@@ -266,7 +312,8 @@ namespace ThePlanetVRafter.Config {
                 "SnapTurnAngle",
                 45f,
                 new ConfigDescription("Degrees rotated per Snap Turn flick.",
-                    new AcceptableValueRange<float>(15f, 90f))
+                    new AcceptableValueRange<float>(15f, 90f),
+                    new VRUiOption("Locomotion & Turning", "Snap Turn Angle", 40, step: 5f, format: "{0:0}°"))
             );
 
             SmoothTurnSpeed = config.Bind(
@@ -274,7 +321,8 @@ namespace ThePlanetVRafter.Config {
                 "SmoothTurnSpeed",
                 120f,
                 new ConfigDescription("Degrees per second for Smooth Turn at full stick deflection.",
-                    new AcceptableValueRange<float>(30f, 240f))
+                    new AcceptableValueRange<float>(30f, 240f),
+                    new VRUiOption("Locomotion & Turning", "Smooth Turn Speed", 50, step: 5f, format: "{0:0}°/s"))
             );
 
             ThumbstickDeadzone = config.Bind(
@@ -282,7 +330,8 @@ namespace ThePlanetVRafter.Config {
                 "ThumbstickDeadzone",
                 0.15f,
                 new ConfigDescription("Inner radial/axial deadzone for controller thumbsticks (applies to movement, smooth turning, and UI scrolling).",
-                    new AcceptableValueRange<float>(0.0f, 0.5f))
+                    new AcceptableValueRange<float>(0.0f, 0.5f),
+                    new VRUiOption("Locomotion & Turning", "Thumbstick Deadzone", 60, step: 0.01f, format: "{0:0.00}"))
             );
 
             // 8. Gameplay & Controls
@@ -290,28 +339,36 @@ namespace ThePlanetVRafter.Config {
                 "Gameplay",
                 "HoldToMine",
                 true,
-                new ConfigDescription("Mining trigger behavior. True = VR style (hold Right Trigger to mine, release to stop). False = Vanilla style (single press to start mining until complete or looking away).")
+                new ConfigDescription("Mining trigger behavior. True = VR style (hold Right Trigger to mine, release to stop). False = Vanilla style (single press to start mining until complete or looking away).",
+                    null,
+                    new VRUiOption("Gameplay & Hands", "Hold Trigger to Mine", 120))
             );
 
             DominantHand = config.Bind(
                 "Gameplay",
                 "DominantHand",
                 Handedness.Right,
-                new ConfigDescription("Dominant hand for multitool, aiming ray, UI laser, and primary trigger/grip actions (Right or Left).")
+                new ConfigDescription("Dominant hand for multitool, aiming ray, UI laser, and primary trigger/grip actions (Right or Left).",
+                    null,
+                    new VRUiOption("Gameplay & Hands", "Dominant Hand", 110))
             );
 
             FlashlightPosition = config.Bind(
                 "Gameplay",
                 "FlashlightPosition",
                 FlashlightMount.Multitool,
-                new ConfigDescription("Mounting point for the player flashlight: Multitool (barrel), Offhand (free hand), or Head (helmet headlamp).")
+                new ConfigDescription("Mounting point for the player flashlight: Multitool (barrel), Offhand (free hand), or Head (helmet headlamp).",
+                    null,
+                    new VRUiOption("Gameplay & Hands", "Flashlight Mount", 130))
             );
 
             ShowAimReticle = config.Bind(
                 "Gameplay",
                 "ShowAimReticle",
                 true,
-                new ConfigDescription("Shows a subtle 3D laser dot at the multitool aim hit position for precise targeting.")
+                new ConfigDescription("Shows a subtle 3D laser dot at the multitool aim hit position for precise targeting.",
+                    null,
+                    new VRUiOption("Gameplay & Hands", "3D Aim Dot", 140))
             );
 
             MultitoolPositionOffset = config.Bind(

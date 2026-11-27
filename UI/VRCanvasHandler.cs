@@ -22,6 +22,9 @@ namespace ThePlanetVRafter.UI
         private bool _isAnchored;
         private Vector3 _anchorPosition;
         private Quaternion _anchorRotation;
+        private Vector3 _anchorOriginPos;
+        private Vector3 _anchorForward = Vector3.forward;
+        private float _lastAnchorDistance = -1f;
         private bool _hudWasHidden;
         private bool _hiddenByMod;
         private int _lastHierarchyCount = -1;
@@ -271,6 +274,16 @@ namespace ThePlanetVRafter.UI
                         ApplyOverlayShader(_canvas);
                     }
 
+                    float liveDist = VRConfig.MenuDistance.Value;
+                    if (!Mathf.Approximately(liveDist, _lastAnchorDistance))
+                    {
+                        _lastAnchorDistance = liveDist;
+                        float zOff = _canvas != null
+                            ? Mathf.Clamp((_canvas.sortingOrder - 1000) * 0.0005f, 0f, 0.12f)
+                            : 0f;
+                        _anchorPosition = _anchorOriginPos + _anchorForward * Mathf.Max(0.2f, liveDist - zOff);
+                    }
+
                     transform.position = _anchorPosition;
                     transform.rotation = _anchorRotation;
                     transform.localScale = Vector3.one * VRConfig.MenuScale.Value;
@@ -461,6 +474,10 @@ namespace ThePlanetVRafter.UI
                 : 0f;
             float actualDistance = Mathf.Max(0.2f, distance - zOffset);
 
+            _anchorOriginPos = cam.transform.position;
+            _anchorForward = planarForward;
+            _lastAnchorDistance = distance;
+
             // Position at eye level in front of player
             _anchorPosition = cam.transform.position + planarForward * actualDistance;
             _anchorRotation = Quaternion.LookRotation(planarForward, Vector3.up);
@@ -613,6 +630,16 @@ namespace ThePlanetVRafter.UI
 
                 if (!preventClipping || graphic is TMP_Text)
                     continue;
+
+                if (graphic is TMP_SubMeshUI subMesh)
+                {
+                    var subMat = subMesh.sharedMaterial;
+                    if (subMat != null && !s_OwnedOverlayMaterials.Contains(subMat))
+                    {
+                        subMesh.sharedMaterial = GetOrCloneOverlayMaterial(subMat, s_FontMaterialClones);
+                    }
+                    continue;
+                }
 
                 Material currentMat = graphic.material;
                 if (currentMat == null || currentMat == defaultMat)
