@@ -52,6 +52,10 @@ namespace ThePlanetVRafter.Patches
     {
         private static readonly AccessTools.FieldRef<ConstraintOnAim, float>? s_DistanceRef;
 
+        private static float s_BaseGhostDistance = 9f;
+        private static float s_GhostDistanceOffset;
+        private static bool s_HasGhostDistanceOverride;
+
         static ConstraintOnAimPatch()
         {
             try
@@ -64,6 +68,20 @@ namespace ThePlanetVRafter.Patches
             }
         }
 
+        public static void ResetGhostDistanceOffset()
+        {
+            s_GhostDistanceOffset = 0f;
+            s_HasGhostDistanceOverride = false;
+        }
+
+        public static void AdjustGhostDistance(float deltaMeters)
+        {
+            s_HasGhostDistanceOverride = true;
+            float minOffset = 2.5f - s_BaseGhostDistance;
+            float maxOffset = 22.0f - s_BaseGhostDistance;
+            s_GhostDistanceOffset = Mathf.Clamp(s_GhostDistanceOffset + deltaMeters, minOffset, maxOffset);
+        }
+
         [HarmonyPatch("Start")]
         [HarmonyPostfix]
         public static void Start_Postfix(ConstraintOnAim __instance)
@@ -71,8 +89,8 @@ namespace ThePlanetVRafter.Patches
             if (s_DistanceRef == null || !Plugin.IsVrEnabled || !VRManager.IsInitialized)
                 return;
 
-            VRMultitoolController.ResetGhostDistanceOffset();
-            VRMultitoolController.BaseGhostDistance = s_DistanceRef(__instance);
+            ResetGhostDistanceOffset();
+            s_BaseGhostDistance = s_DistanceRef(__instance);
         }
 
         [HarmonyPatch("Update")]
@@ -82,10 +100,10 @@ namespace ThePlanetVRafter.Patches
             if (s_DistanceRef == null || !Plugin.IsVrEnabled || !VRManager.IsInitialized)
                 return;
 
-            if (VRMultitoolController.HasGhostDistanceOverride)
+            if (s_HasGhostDistanceOverride)
             {
                 s_DistanceRef(__instance) = Mathf.Clamp(
-                    VRMultitoolController.BaseGhostDistance + VRMultitoolController.GhostDistanceOffset,
+                    s_BaseGhostDistance + s_GhostDistanceOffset,
                     2.5f,
                     22.0f);
             }

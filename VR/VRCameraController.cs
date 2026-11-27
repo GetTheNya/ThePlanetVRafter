@@ -365,7 +365,6 @@ namespace ThePlanetVRafter.VR
             if (shake != null)
             {
                 shake.SetShakeSensitivity(0f);
-                shake.enabled = false;
                 _log?.LogInfo("[VRCameraController] Disabled PlayerCameraShake for VR comfort.");
             }
 

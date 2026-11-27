@@ -51,10 +51,45 @@ namespace ThePlanetVRafter.VR
         private const float AimDotMaxDistance = 12f;
         private const float AimDotSurfaceOffset = 0.015f;
 
-        // Shared hologram depth adjustment state (consumed by AimAndBuildPatches)
-        public static float BaseGhostDistance { get; set; } = 9f;
-        public static float GhostDistanceOffset { get; private set; }
-        public static bool HasGhostDistanceOverride { get; private set; }
+        private readonly struct SavedTransformState
+        {
+            public readonly Transform Target;
+            public readonly Transform? OriginalParent;
+            public readonly Vector3 LocalPosition;
+            public readonly Quaternion LocalRotation;
+            public readonly Vector3 LocalScale;
+
+            public SavedTransformState(Transform target)
+            {
+                Target = target;
+                OriginalParent = target.parent;
+                LocalPosition = target.localPosition;
+                LocalRotation = target.localRotation;
+                LocalScale = target.localScale;
+            }
+
+            public void Restore()
+            {
+                if (Target == null)
+                    return;
+
+                if (OriginalParent != null)
+                {
+                    Target.SetParent(OriginalParent, false);
+                    Target.localPosition = LocalPosition;
+                    Target.localRotation = LocalRotation;
+                    Target.localScale = LocalScale;
+                }
+                else
+                {
+                    Target.SetParent(null, true);
+                }
+            }
+        }
+
+        private SavedTransformState? _savedMultitoolState;
+        private readonly List<SavedTransformState> _savedLightStates = new List<SavedTransformState>(4);
+        private readonly List<SkinnedMeshRenderer> _disabledFpRenderers = new List<SkinnedMeshRenderer>(4);
 
         public static bool IsDetached =>
             _instance != null &&
@@ -77,7 +112,7 @@ namespace ThePlanetVRafter.VR
 
         public static void Shutdown()
         {
-            ResetGhostDistanceOffset();
+            Patches.ConstraintOnAimPatch.ResetGhostDistanceOffset();
 
             if (_go != null)
             {
@@ -91,20 +126,6 @@ namespace ThePlanetVRafter.VR
                 Destroy(s_AimDotMaterial);
                 s_AimDotMaterial = null;
             }
-        }
-
-        public static void ResetGhostDistanceOffset()
-        {
-            GhostDistanceOffset = 0f;
-            HasGhostDistanceOverride = false;
-        }
-
-        public static void AdjustGhostDistance(float deltaMeters)
-        {
-            HasGhostDistanceOverride = true;
-            float minOffset = 2.5f - BaseGhostDistance;
-            float maxOffset = 22.0f - BaseGhostDistance;
-            GhostDistanceOffset = Mathf.Clamp(GhostDistanceOffset + deltaMeters, minOffset, maxOffset);
         }
 
         /// <summary>
@@ -160,12 +181,34 @@ namespace ThePlanetVRafter.VR
             if (mode == LoadSceneMode.Single)
             {
                 ClearBinding();
-                ResetGhostDistanceOffset();
+                Patches.ConstraintOnAimPatch.ResetGhostDistanceOffset();
             }
         }
 
         private void ClearBinding()
         {
+            // Restore native game objects BEFORE destroying our runtime pivots
+            for (int i = 0; i < _savedLightStates.Count; i++)
+            {
+                _savedLightStates[i].Restore();
+            }
+            _savedLightStates.Clear();
+
+            if (_savedMultitoolState.HasValue)
+            {
+                _savedMultitoolState.Value.Restore();
+                _savedMultitoolState = null;
+            }
+
+            for (int i = 0; i < _disabledFpRenderers.Count; i++)
+            {
+                if (_disabledFpRenderers[i] != null)
+                {
+                    _disabledFpRenderers[i].enabled = true;
+                }
+            }
+            _disabledFpRenderers.Clear();
+
             _boundPlayer = null;
             _boundPlayerMultitool = null;
             _boundAimController = null;
@@ -211,9 +254,9 @@ namespace ThePlanetVRafter.VR
                 if (s_AimDotMaterial == null)
                 {
                     Shader? shader = VRShaderFixup.FindShader(
-                        "Universal Render Pipeline/Unlit",
                         "Sprites/Default",
-                        "UI/Default");
+                        "UI/Default",
+                        "Universal Render Pipeline/Unlit");
 
                     if (shader != null)
                     {
@@ -297,9 +340,10 @@ namespace ThePlanetVRafter.VR
                 var smrs = fpRig.GetComponentsInChildren<SkinnedMeshRenderer>(true);
                 for (int i = 0; i < smrs.Length; i++)
                 {
-                    if (smrs[i] != null)
+                    if (smrs[i] != null && smrs[i].enabled)
                     {
                         smrs[i].enabled = false;
+                        _disabledFpRenderers.Add(smrs[i]);
                     }
                 }
                 _log?.LogInfo($"[VRMultitoolController] Disabled {smrs.Length} FP arm SkinnedMeshRenderer(s) under '{fpRig.name}'.");
@@ -311,6 +355,7 @@ namespace ThePlanetVRafter.VR
             _multitoolPivot.SetParent(dominantHand, false);
 
             // 3. Reparent native MultiTool into VRMultitoolPivot
+            _savedMultitoolState = new SavedTransformState(multitool);
             multitool.SetParent(_multitoolPivot, false);
             multitool.localPosition = Vector3.zero;
             multitool.localRotation = Quaternion.identity;
@@ -337,6 +382,7 @@ namespace ThePlanetVRafter.VR
                     continue;
 
                 Transform lt = l.transform;
+                _savedLightStates.Add(new SavedTransformState(lt));
                 lt.SetParent(_flashlightPivot, false);
                 lt.localPosition = Vector3.zero;
                 // Straighten vanilla -12.5 deg flat-screen Yaw offset so beam aligns with VR hand/head
@@ -368,8 +414,7 @@ namespace ThePlanetVRafter.VR
             Vector3 rotOff = VRConfig.MultitoolRotationOffset.Value;
             float scale = VRConfig.MultitoolScale.Value;
 
-            _multitoolPivot.localPosition = new Vector3(sign * posOff.x, posOff.y, posOff.z);
-            _multitoolPivot.localRotation = Quaternion.Euler(rotOff.x, sign * rotOff.y, sign * rotOff.z);
+            VRGameContext.ApplyMirroredLocalOffset(_multitoolPivot, posOff, rotOff, sign);
 
             Vector3 targetScale = Vector3.one * scale;
             if ((_boundMultitool.localScale - targetScale).sqrMagnitude > 0.00001f)
@@ -423,8 +468,7 @@ namespace ThePlanetVRafter.VR
                     }
                     float offSign = -VRControllerManager.DominantHandSign;
                     Vector3 rotOff = VRConfig.ControllerRotationOffset.Value;
-                    _flashlightPivot.localPosition = new Vector3(0f, 0.02f, 0.05f);
-                    _flashlightPivot.localRotation = Quaternion.Euler(rotOff.x, offSign * rotOff.y, offSign * rotOff.z);
+                    VRGameContext.ApplyMirroredLocalOffset(_flashlightPivot, new Vector3(0f, 0.02f, 0.05f), rotOff, offSign);
                 }
             }
             else // FlashlightMount.Multitool
@@ -465,30 +509,12 @@ namespace ThePlanetVRafter.VR
             Vector3 origin = _aimOrigin!.position;
             Vector3 dir = _aimOrigin.forward;
 
-            int hitCount = Physics.RaycastNonAlloc(origin, dir, s_RaycastHits, AimDotMaxDistance, _aimDotMask, QueryTriggerInteraction.Ignore);
-            float minDist = float.MaxValue;
-            RaycastHit bestHit = default;
-            bool found = false;
-
-            for (int i = 0; i < hitCount; i++)
-            {
-                var h = s_RaycastHits[i];
-                if (h.collider == null || h.collider.transform.IsChildOf(player.transform))
-                    continue;
-
-                if (h.distance < minDist)
-                {
-                    minDist = h.distance;
-                    bestHit = h;
-                    found = true;
-                }
-            }
-
-            if (!found)
+            if (!VRGameContext.TryRaycastClosestIgnoring(origin, dir, AimDotMaxDistance, _aimDotMask, player.transform, s_RaycastHits, out RaycastHit bestHit))
             {
                 HideAimDot();
                 return;
             }
+            float minDist = bestHit.distance;
 
             if (!_aimDotGo.activeSelf)
             {

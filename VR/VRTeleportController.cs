@@ -132,16 +132,6 @@ namespace ThePlanetVRafter.VR
 
         private void InitInternal()
         {
-            int ignoreLayer = LayerMask.NameToLayer("Ignore Raycast");
-            int uiLayer = LayerMask.NameToLayer("UI");
-            int mapLayer = LayerMask.NameToLayer("OnlyOnMap");
-
-            int exclude = 0;
-            if (ignoreLayer >= 0) exclude |= (1 << ignoreLayer);
-            if (uiLayer >= 0) exclude |= (1 << uiLayer);
-            if (mapLayer >= 0) exclude |= (1 << mapLayer);
-            _raycastMask = ~exclude;
-
             SetupArcRenderer();
             EnsureReticlesSpawned();
             SceneManager.sceneLoaded += OnSceneLoaded;
@@ -176,8 +166,7 @@ namespace ThePlanetVRafter.VR
                 Shader? shader = VRShaderFixup.FindShader(
                     "Sprites/Default",
                     "UI/Default",
-                    "Universal Render Pipeline/Unlit",
-                    "Hidden/Internal-Colored");
+                    "Universal Render Pipeline/Unlit");
 
                 if (shader != null)
                 {
@@ -286,13 +275,14 @@ namespace ThePlanetVRafter.VR
                 return;
 
             _cachedPlayerLayer = playerLayer;
+            int ignoreLayer = LayerMask.NameToLayer("Ignore Raycast");
             int uiLayer = LayerMask.NameToLayer("UI");
             int mapLayer = LayerMask.NameToLayer("OnlyOnMap");
 
             int mask = 0;
             for (int layer = 0; layer < 32; layer++)
             {
-                if (layer == uiLayer || layer == mapLayer)
+                if (layer == ignoreLayer || layer == uiLayer || layer == mapLayer)
                     continue;
 
                 if (!Physics.GetIgnoreLayerCollision(playerLayer, layer))
@@ -310,25 +300,22 @@ namespace ThePlanetVRafter.VR
 
             Vector3 startPos = origin.position;
 
-            // Block teleport if the player reached their controller through a wall or glass pane
+            // Block teleport if player leaned their head or reached controller through a wall/glass
             Camera? cam = VRGameContext.GetActiveCamera();
             if (cam != null)
             {
+                Vector3 capsuleCenter = player.transform.TransformPoint(cc.center);
                 Vector3 headPos = cam.transform.position;
-                Vector3 headToHand = startPos - headPos;
-                float headToHandDist = headToHand.magnitude;
-                if (headToHandDist > 0.05f &&
-                    TrySegmentRaycast(headPos, headToHand / headToHandDist, headToHandDist, player.transform, out RaycastHit blockHit))
+
+                if (TryCheckBlockedSegment(capsuleCenter, headPos, player.transform, out RaycastHit headBlockHit))
                 {
-                    _hasValidTarget = false;
-                    if (_arcLine != null && _arcLine.enabled) _arcLine.enabled = false;
-                    if (_validReticle != null && _validReticle.activeSelf) _validReticle.SetActive(false);
-                    if (_blockingReticle != null)
-                    {
-                        _blockingReticle.transform.position = blockHit.point + blockHit.normal * ReticleSurfaceOffset;
-                        _blockingReticle.transform.rotation = ComputeBlockingReticleRotation(blockHit.normal);
-                        if (!_blockingReticle.activeSelf) _blockingReticle.SetActive(true);
-                    }
+                    ShowBlockingOnly(headBlockHit.point, headBlockHit.normal);
+                    return;
+                }
+
+                if (TryCheckBlockedSegment(headPos, startPos, player.transform, out RaycastHit handBlockHit))
+                {
+                    ShowBlockingOnly(handBlockHit.point, handBlockHit.normal);
                     return;
                 }
             }
@@ -386,14 +373,12 @@ namespace ThePlanetVRafter.VR
 
             if (hasHit)
             {
-                Vector3 reticlePos = hitInfo.point + hitInfo.normal * ReticleSurfaceOffset;
-
                 if (isValid)
                 {
                     if (_blockingReticle != null && _blockingReticle.activeSelf) _blockingReticle.SetActive(false);
                     if (_validReticle != null)
                     {
-                        _validReticle.transform.position = reticlePos;
+                        _validReticle.transform.position = hitInfo.point + hitInfo.normal * ReticleSurfaceOffset;
                         _validReticle.transform.rotation = ComputeValidReticleRotation(hitInfo.normal);
                         if (!_validReticle.activeSelf) _validReticle.SetActive(true);
                     }
@@ -401,12 +386,7 @@ namespace ThePlanetVRafter.VR
                 else
                 {
                     if (_validReticle != null && _validReticle.activeSelf) _validReticle.SetActive(false);
-                    if (_blockingReticle != null)
-                    {
-                        _blockingReticle.transform.position = reticlePos;
-                        _blockingReticle.transform.rotation = ComputeBlockingReticleRotation(hitInfo.normal);
-                        if (!_blockingReticle.activeSelf) _blockingReticle.SetActive(true);
-                    }
+                    PlaceBlockingReticle(hitInfo.point, hitInfo.normal);
                 }
             }
             else
@@ -416,30 +396,38 @@ namespace ThePlanetVRafter.VR
             }
         }
 
+        private bool TryCheckBlockedSegment(Vector3 from, Vector3 to, Transform playerRoot, out RaycastHit blockHit)
+        {
+            Vector3 delta = to - from;
+            float dist = delta.magnitude;
+            if (dist > 0.05f && TrySegmentRaycast(from, delta / dist, dist, playerRoot, out blockHit))
+                return true;
+
+            blockHit = default;
+            return false;
+        }
+
+        private void ShowBlockingOnly(Vector3 point, Vector3 normal)
+        {
+            _hasValidTarget = false;
+            if (_arcLine != null && _arcLine.enabled) _arcLine.enabled = false;
+            if (_validReticle != null && _validReticle.activeSelf) _validReticle.SetActive(false);
+            PlaceBlockingReticle(point, normal);
+        }
+
+        private void PlaceBlockingReticle(Vector3 point, Vector3 normal)
+        {
+            if (_blockingReticle == null)
+                return;
+
+            _blockingReticle.transform.position = point + normal * ReticleSurfaceOffset;
+            _blockingReticle.transform.rotation = ComputeBlockingReticleRotation(normal);
+            if (!_blockingReticle.activeSelf) _blockingReticle.SetActive(true);
+        }
+
         private bool TrySegmentRaycast(Vector3 origin, Vector3 dir, float dist, Transform playerRoot, out RaycastHit bestHit)
         {
-            bestHit = default;
-            int hitCount = Physics.RaycastNonAlloc(origin, dir, s_RaycastHits, dist, _raycastMask, QueryTriggerInteraction.Ignore);
-            if (hitCount <= 0)
-                return false;
-
-            float minDist = float.MaxValue;
-            bool found = false;
-            for (int i = 0; i < hitCount; i++)
-            {
-                var h = s_RaycastHits[i];
-                if (h.collider == null || h.collider.transform.IsChildOf(playerRoot))
-                    continue;
-
-                if (h.distance < minDist)
-                {
-                    minDist = h.distance;
-                    bestHit = h;
-                    found = true;
-                }
-            }
-
-            return found;
+            return VRGameContext.TryRaycastClosestIgnoring(origin, dir, dist, _raycastMask, playerRoot, s_RaycastHits, out bestHit);
         }
 
         private bool ValidateLandingPoint(RaycastHit hit, PlayerMainController player, CharacterController cc)
@@ -514,9 +502,17 @@ namespace ThePlanetVRafter.VR
                 if (hmdOffset.sqrMagnitude > 0.0025f)
                 {
                     Vector3 compensatedGround = new Vector3(groundPoint.x - hmdOffset.x, groundPoint.y, groundPoint.z - hmdOffset.z);
-                    if (HasCapsuleClearance(compensatedGround, cc, player.transform))
+                    bool wallBetween = TryCheckBlockedSegment(
+                        groundPoint + Vector3.up * 0.45f,
+                        compensatedGround + Vector3.up * 0.45f,
+                        player.transform,
+                        out _);
+                    if (!wallBetween &&
+                        TrySegmentRaycast(compensatedGround + Vector3.up * 0.25f, Vector3.down, 0.55f, player.transform, out RaycastHit floorHit) &&
+                        Vector3.Angle(floorHit.normal, Vector3.up) <= Mathf.Min(cc.slopeLimit, 45f) &&
+                        HasCapsuleClearance(floorHit.point, cc, player.transform))
                     {
-                        finalRootPos = new Vector3(compensatedGround.x, targetRootY, compensatedGround.z);
+                        finalRootPos = new Vector3(compensatedGround.x, floorHit.point.y - capsuleBottomOffset + 0.03f, compensatedGround.z);
                     }
                 }
             }

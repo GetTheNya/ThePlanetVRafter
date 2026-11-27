@@ -79,6 +79,7 @@ namespace ThePlanetVRafter.VR
 
         private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
+            s_DisabledVignettes.RemoveWhere(v => v == null);
             // Volumes change per scene/biome; re-apply comfort overrides safely.
             ApplyVolumeComfortOverrides();
         }

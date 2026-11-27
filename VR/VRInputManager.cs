@@ -47,7 +47,7 @@ namespace ThePlanetVRafter.VR
         private static Action<PlayerInputDispatcher>? s_OnToggleLight;
         private static Action<PlayerInputDispatcher, Vector2>? s_OnRotateObject;
 
-        private static FieldInfo? s_ActionMinableMiningField;
+        private static AccessTools.FieldRef<ActionMinable, bool>? s_ActionMinableMiningRef;
         private static Action<Actionnable>? s_ActionnableOnHover;
 
         // Continuous locomotion outputs (consumed by PlayerInputDispatcherUpdatePatch)
@@ -67,8 +67,8 @@ namespace ThePlanetVRafter.VR
 
         // Edge-detection states
         private bool _prevLeftStickClick;
-        private bool _prevRightTrigger;
-        private bool _prevRightGrip;
+        private bool _prevDomTrigger;
+        private bool _prevDomGrip;
         private bool _prevButtonA;
         private bool _prevButtonB;
         private bool _prevButtonX;
@@ -77,7 +77,7 @@ namespace ThePlanetVRafter.VR
 
         // Input bleed guards across state transitions
         private bool _suppressTriggerUntilRelease;
-        private bool _suppressRightGripUntilRelease;
+        private bool _suppressDomGripUntilRelease;
         private bool _suppressButtonBUntilRelease;
         private bool _suppressButtonAUntilRelease;
         private bool _teleportCancelledUntilRelease;
@@ -124,7 +124,14 @@ namespace ThePlanetVRafter.VR
             s_OnToggleLight = CreateDelegate<Action<PlayerInputDispatcher>>(typeof(PlayerInputDispatcher), "OnToggleLightDispatcher");
             s_OnRotateObject = CreateDelegate<Action<PlayerInputDispatcher, Vector2>>(typeof(PlayerInputDispatcher), "OnRotateObjectDispatcher", typeof(Vector2));
 
-            s_ActionMinableMiningField = AccessTools.Field(typeof(ActionMinable), "_mining");
+            try
+            {
+                s_ActionMinableMiningRef = AccessTools.FieldRefAccess<ActionMinable, bool>("_mining");
+            }
+            catch (Exception ex)
+            {
+                _log?.LogWarning($"[VRInputManager] Failed to bind ActionMinable._mining: {ex.Message}");
+            }
             s_ActionnableOnHover = CreateDelegate<Action<Actionnable>>(typeof(Actionnable), "OnHover");
         }
 
@@ -183,7 +190,7 @@ namespace ThePlanetVRafter.VR
 
             // Clear bleed guards once controls are released
             if (!domTrigger && !offTrigger) _suppressTriggerUntilRelease = false;
-            if (!domGrip) _suppressRightGripUntilRelease = false;
+            if (!domGrip) _suppressDomGripUntilRelease = false;
             if (!buttonB) _suppressButtonBUntilRelease = false;
             if (!buttonA) _suppressButtonAUntilRelease = false;
 
@@ -216,8 +223,8 @@ namespace ThePlanetVRafter.VR
 
             // 3. Update previous button states
             _prevLeftStickClick = leftStickClick;
-            _prevRightTrigger = domTrigger;
-            _prevRightGrip = domGrip;
+            _prevDomTrigger = domTrigger;
+            _prevDomGrip = domGrip;
             _prevButtonA = buttonA;
             _prevButtonB = buttonB;
             _prevButtonX = buttonX;
@@ -244,11 +251,11 @@ namespace ThePlanetVRafter.VR
             {
                 if (VRConfig.HoldToMine.Value)
                 {
-                    TryStopHoldMining();
+                    TryStopHoldMining(rehover: false);
                 }
                 ResetGameplayContinuousInputs();
             }
-            else if (oldState == VRInputState.Teleport_Aiming && newState == VRInputState.Gameplay)
+            else if (oldState == VRInputState.Teleport_Aiming && newState != VRInputState.UI_Menu)
             {
                 if (buttonA)
                 {
@@ -256,7 +263,7 @@ namespace ThePlanetVRafter.VR
                 }
                 if (rightGrip)
                 {
-                    _suppressRightGripUntilRelease = true;
+                    _suppressDomGripUntilRelease = true;
                 }
             }
         }
@@ -379,7 +386,7 @@ namespace ThePlanetVRafter.VR
             {
                 if (VRTeleportController.IsAiming && rightGrip)
                 {
-                    _suppressRightGripUntilRelease = true;
+                    _suppressDomGripUntilRelease = true;
                 }
                 VRTeleportController.CancelAim();
                 _teleportCancelledUntilRelease = true;
@@ -510,17 +517,17 @@ namespace ThePlanetVRafter.VR
                 return;
 
             // Right Trigger -> Primary action (interact / mine / build)
-            if (rightTrigger && !_prevRightTrigger && !_suppressTriggerUntilRelease)
+            if (rightTrigger && !_prevDomTrigger && !_suppressTriggerUntilRelease)
             {
                 s_OnAction?.Invoke(dispatcher);
             }
-            else if (!rightTrigger && _prevRightTrigger && VRConfig.HoldToMine.Value)
+            else if (!rightTrigger && _prevDomTrigger && VRConfig.HoldToMine.Value)
             {
-                TryStopHoldMining();
+                TryStopHoldMining(rehover: true);
             }
 
             // Right Grip -> Cancel building / secondary (suppressed when canceling teleport)
-            if (rightGrip && !_prevRightGrip && !_suppressRightGripUntilRelease && CurrentState != VRInputState.Teleport_Aiming)
+            if (rightGrip && !_prevDomGrip && !_suppressDomGripUntilRelease && CurrentState != VRInputState.Teleport_Aiming)
             {
                 s_OnCancelAction?.Invoke(dispatcher);
             }
@@ -558,7 +565,7 @@ namespace ThePlanetVRafter.VR
                 float scaledY = VRControllerInput.ApplyAxialDeadzone(rightStickY, VRControllerInput.GetStickDeadzone());
                 if (Mathf.Abs(scaledY) > 0f)
                 {
-                    VRMultitoolController.AdjustGhostDistance(scaledY * 6.0f * Time.deltaTime);
+                    Patches.ConstraintOnAimPatch.AdjustGhostDistance(scaledY * 6.0f * Time.deltaTime);
                 }
                 _rotateToolReady = true;
             }
@@ -626,9 +633,9 @@ namespace ThePlanetVRafter.VR
             }
         }
 
-        private static void TryStopHoldMining()
+        private static void TryStopHoldMining(bool rehover)
         {
-            if (s_ActionMinableMiningField == null)
+            if (s_ActionMinableMiningRef == null)
                 return;
 
             var player = VRGameContext.GetActivePlayer();
@@ -646,12 +653,13 @@ namespace ThePlanetVRafter.VR
 
             for (int i = 0; i < aimed.Count; i++)
             {
-                if (aimed[i] is ActionMinable minable &&
-                    s_ActionMinableMiningField.GetValue(minable) is bool isMining &&
-                    isMining)
+                if (aimed[i] is ActionMinable minable && s_ActionMinableMiningRef(minable))
                 {
                     minable.OnHoverOut();
-                    s_ActionnableOnHover?.Invoke(minable);
+                    if (rehover)
+                    {
+                        s_ActionnableOnHover?.Invoke(minable);
+                    }
                 }
             }
         }

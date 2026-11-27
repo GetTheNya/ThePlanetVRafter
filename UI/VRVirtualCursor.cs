@@ -104,7 +104,7 @@ namespace ThePlanetVRafter.UI
 
             if (_cursorMaterial == null)
             {
-                Shader? uiShader = VRShaderFixup.FindShader("UI/Default", "Hidden/Internal-GUITexture");
+                Shader? uiShader = VRShaderFixup.FindShader("UI/Default", "Sprites/Default");
                 if (uiShader != null)
                 {
                     _cursorMaterial = new Material(uiShader)

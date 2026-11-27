@@ -69,6 +69,11 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        private void OnEnable()
+        {
+            SyncAllControlsFromConfig();
+        }
+
         private void OnDisable()
         {
             FlushConfigSave();
@@ -299,16 +304,22 @@ namespace ThePlanetVRafter.UI
             return result;
         }
 
+        private static GameObject CloneRow(GameObject template, Transform content, string name, float height = RowHeight)
+        {
+            var row = Instantiate(template, content, false);
+            row.name = name;
+            StripVanillaScripts(row);
+            row.SetActive(true);
+            EnsureRowLayout(row, height);
+            return row;
+        }
+
         private void AddSectionHeader(Transform content, GameObject? headerTemplate, string title)
         {
             if (headerTemplate == null)
                 return;
 
-            var row = Instantiate(headerTemplate, content, false);
-            row.name = "VR_Header_" + title;
-            StripVanillaScripts(row);
-            row.SetActive(true);
-            EnsureRowLayout(row, RowHeight);
+            var row = CloneRow(headerTemplate, content, "VR_Header_" + title);
 
             var txt = row.GetComponentInChildren<TMP_Text>(true);
             if (txt != null)
@@ -322,11 +333,7 @@ namespace ThePlanetVRafter.UI
             if (toggleTemplate == null)
                 return;
 
-            var row = Instantiate(toggleTemplate, content, false);
-            row.name = "VR_Toggle_" + opt.Entry.Definition.Key;
-            StripVanillaScripts(row);
-            row.SetActive(true);
-            EnsureRowLayout(row, RowHeight);
+            var row = CloneRow(toggleTemplate, content, "VR_Toggle_" + opt.Entry.Definition.Key);
 
             var toggle = row.GetComponentInChildren<Toggle>(true);
             if (toggle == null)
@@ -360,11 +367,7 @@ namespace ThePlanetVRafter.UI
             if (sliderTemplate == null)
                 return;
 
-            var row = Instantiate(sliderTemplate, content, false);
-            row.name = "VR_Slider_" + opt.Entry.Definition.Key;
-            StripVanillaScripts(row);
-            row.SetActive(true);
-            EnsureRowLayout(row, RowHeight);
+            var row = CloneRow(sliderTemplate, content, "VR_Slider_" + opt.Entry.Definition.Key);
 
             var slider = row.GetComponentInChildren<Slider>(true);
             if (slider == null)
@@ -385,7 +388,7 @@ namespace ThePlanetVRafter.UI
             slider.navigation = new Navigation { mode = Navigation.Mode.None };
 
             var label = FindRowLabel(row, slider.transform);
-            var valueText = FindControlValueText(row, slider.transform, label);
+            var valueText = FindControlValueText(row, label);
 
             if (valueText != null)
             {
@@ -423,11 +426,15 @@ namespace ThePlanetVRafter.UI
                 float snapped = step > 0f
                     ? Mathf.Clamp(Mathf.Round(rawVal / step) * step, min, max)
                     : Mathf.Clamp(rawVal, min, max);
+                snapped = (float)Math.Round(snapped, 5);
 
                 if (!Mathf.Approximately(snapped, rawVal))
                 {
                     slider.SetValueWithoutNotify(snapped);
                 }
+
+                if (opt.Entry.BoxedValue is float prev && Mathf.Approximately(snapped, prev))
+                    return;
 
                 SetEntryWithoutImmediateDiskWrite(opt.Entry, snapped);
                 UpdateDisplay(snapped);
@@ -450,11 +457,7 @@ namespace ThePlanetVRafter.UI
             if (dropdownTemplate == null)
                 return;
 
-            var row = Instantiate(dropdownTemplate, content, false);
-            row.name = "VR_Dropdown_" + opt.Entry.Definition.Key;
-            StripVanillaScripts(row);
-            row.SetActive(true);
-            EnsureRowLayout(row, RowHeight);
+            var row = CloneRow(dropdownTemplate, content, "VR_Dropdown_" + opt.Entry.Definition.Key);
 
             var dropdown = row.GetComponentInChildren<TMP_Dropdown>(true);
             if (dropdown == null)
@@ -520,11 +523,7 @@ namespace ThePlanetVRafter.UI
             if (rowTemplate == null)
                 return;
 
-            var row = Instantiate(rowTemplate, content, false);
-            row.name = "VR_Action_" + rowLabel;
-            StripVanillaScripts(row);
-            row.SetActive(true);
-            EnsureRowLayout(row, RowHeight);
+            var row = CloneRow(rowTemplate, content, "VR_Action_" + rowLabel);
 
             Selectable? oldControl = row.GetComponentInChildren<TMP_Dropdown>(true) as Selectable
                                   ?? row.GetComponentInChildren<Toggle>(true) as Selectable
@@ -591,11 +590,7 @@ namespace ThePlanetVRafter.UI
             if (headerTemplate == null)
                 return;
 
-            var row = Instantiate(headerTemplate, content, false);
-            row.name = "VR_Footer_ConfigNote";
-            StripVanillaScripts(row);
-            row.SetActive(true);
-            EnsureRowLayout(row, 130f);
+            var row = CloneRow(headerTemplate, content, "VR_Footer_ConfigNote", 130f);
 
             var txt = row.GetComponentInChildren<TMP_Text>(true);
             if (txt != null)
@@ -770,7 +765,7 @@ namespace ThePlanetVRafter.UI
             return null;
         }
 
-        private static TMP_Text? FindControlValueText(GameObject row, Transform controlTransform, TMP_Text? rowLabel)
+        private static TMP_Text? FindControlValueText(GameObject row, TMP_Text? rowLabel)
         {
             var texts = row.GetComponentsInChildren<TMP_Text>(true);
             for (int i = 0; i < texts.Length; i++)

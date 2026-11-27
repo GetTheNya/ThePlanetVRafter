@@ -51,8 +51,6 @@ namespace ThePlanetVRafter.UI
 
         private static readonly List<RaycastResult> s_RaycastResults = new List<RaycastResult>(32);
         private static readonly List<RaycastResult> s_CanvasProbeResults = new List<RaycastResult>(8);
-        private static readonly List<Selectable> s_SelectableBuffer = new List<Selectable>(32);
-        private static float s_LastFallbackScanTime = float.NegativeInfinity;
         private static readonly int ColorID = Shader.PropertyToID("_Color");
         private static readonly int BaseColorID = Shader.PropertyToID("_BaseColor");
         private static readonly int UnityGuizTestModeID = Shader.PropertyToID("unity_GUIZTestMode");
@@ -75,8 +73,6 @@ namespace ThePlanetVRafter.UI
             }
             s_RaycastResults.Clear();
             s_CanvasProbeResults.Clear();
-            s_SelectableBuffer.Clear();
-            s_LastFallbackScanTime = float.NegativeInfinity;
         }
 
         private void SetupLineRenderer()
@@ -100,8 +96,7 @@ namespace ThePlanetVRafter.UI
                 Shader? shader = VRShaderFixup.FindShader(
                     "Universal Render Pipeline/Unlit",
                     "Sprites/Default",
-                    "UI/Default",
-                    "Hidden/Internal-Colored");
+                    "UI/Default");
 
                 if (shader != null)
                 {
@@ -239,33 +234,6 @@ namespace ThePlanetVRafter.UI
                         ref fallbackHitWorld);
                 }
             }
-            else if (Time.unscaledTime - s_LastFallbackScanTime > 1.0f)
-            {
-                s_LastFallbackScanTime = Time.unscaledTime;
-                var allCanvases = FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
-                for (int i = 0; i < allCanvases.Length; i++)
-                {
-                    var canvas = allCanvases[i];
-                    if (canvas == null || canvas.renderMode != RenderMode.WorldSpace) continue;
-                    if (canvas.GetComponent<VRVirtualCursor>() != null) continue;
-                    if (canvas.name.IndexOf("HUD", StringComparison.OrdinalIgnoreCase) >= 0 && !VRUIManager.IsIntroScene) continue;
-
-                    canvas.TryGetComponent<GraphicRaycaster>(out var raycaster);
-                    EvaluateCanvasHit(
-                        ray,
-                        canvas,
-                        null,
-                        raycaster,
-                        probePointerData,
-                        VRCanvasHandler.CanvasHasActiveContent(canvas),
-                        ref hitCanvas,
-                        ref closestDist,
-                        ref bestHitWorld,
-                        ref fallbackHitCanvas,
-                        ref fallbackClosestDist,
-                        ref fallbackHitWorld);
-                }
-            }
 
             if (hitCanvas == null && fallbackHitCanvas != null)
             {
@@ -374,7 +342,7 @@ namespace ThePlanetVRafter.UI
         private void ProcessUIEvents(Canvas hitCanvas, Vector3 bestHitWorld, Vector2 screenPos)
         {
             bool triggerPressed = VRControllerInput.ReadTriggerPressed(_node, _device)
-                               || VRControllerInput.ReadPrimaryButton(_node, _device);
+                               || (_node == XRNode.RightHand && VRControllerInput.ReadPrimaryButton(_node, _device));
 
             EventSystem? currentEs = EventSystem.current;
             if (currentEs == null)
@@ -394,28 +362,6 @@ namespace ThePlanetVRafter.UI
 
             GameObject? currentHover = s_RaycastResults.Count > 0 ? s_RaycastResults[0].gameObject : null;
 
-            // Fallback: If EventSystem raycast yielded nothing, check Selectable rects directly
-            if (currentHover == null && hitCanvas != null)
-            {
-                s_SelectableBuffer.Clear();
-                hitCanvas.GetComponentsInChildren(false, s_SelectableBuffer);
-                for (int s = 0; s < s_SelectableBuffer.Count; s++)
-                {
-                    var sel = s_SelectableBuffer[s];
-                    if (sel == null || !sel.interactable || !sel.gameObject.activeInHierarchy) continue;
-                    var selRect = sel.GetComponent<RectTransform>();
-                    if (selRect == null) continue;
-
-                    Vector3 selLocal = selRect.InverseTransformPoint(bestHitWorld);
-                    if (selRect.rect.Contains((Vector2)selLocal))
-                    {
-                        currentHover = sel.gameObject;
-                        break;
-                    }
-                }
-                s_SelectableBuffer.Clear();
-            }
-
             // Handle Hover (Enter / Exit)
             GameObject? hoverHandler = currentHover != null ? ExecuteEvents.GetEventHandler<IPointerEnterHandler>(currentHover) ?? currentHover : null;
             if (hoverHandler != _lastHoveredObject)
@@ -432,8 +378,8 @@ namespace ThePlanetVRafter.UI
             }
 
             // Thumbstick controls in UI:
-            // - Stick X on hovered slider (or VR slider row): adjust value without hand-dragging
-            // - Stick Y: smooth scroll ScrollRect (suppressed while actively nudging a slider horizontally)
+            // - Stick X on hovered Slider: adjust slider value without hand-dragging
+            // - Stick Y: smooth scroll ScrollRect (locked while hovering a Slider to prevent accidental scroll)
             Vector2 stick = VRControllerInput.ReadStick(_node, _device);
             Slider? hoveredSlider = null;
             float sliderStep = 0f;

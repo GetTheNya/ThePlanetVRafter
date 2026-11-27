@@ -306,8 +306,7 @@ namespace ThePlanetVRafter.VR
 
             if (s_FallbackSharedMaterial == null)
             {
-                var shader = VRShaderFixup.GetNativeUrpShader()
-                          ?? VRShaderFixup.FindShader("Universal Render Pipeline/Lit", "Standard");
+                var shader = VRShaderFixup.GetNativeUrpShader();
                 if (shader != null)
                 {
                     s_FallbackSharedMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
@@ -447,8 +446,7 @@ namespace ThePlanetVRafter.VR
                         hand.Visual.SetActive(showVisual);
                     }
 
-                    hand.Visual.transform.localPosition = new Vector3(hand.MirrorSign * posOff.x, posOff.y, posOff.z);
-                    hand.Visual.transform.localRotation = Quaternion.Euler(rotOff.x, hand.MirrorSign * rotOff.y, hand.MirrorSign * rotOff.z);
+                    VRGameContext.ApplyMirroredLocalOffset(hand.Visual.transform, posOff, rotOff, hand.MirrorSign);
                 }
 
                 if (tracked && !hand.HasLoggedTracking)

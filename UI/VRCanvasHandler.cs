@@ -278,10 +278,7 @@ namespace ThePlanetVRafter.UI
                     if (!Mathf.Approximately(liveDist, _lastAnchorDistance))
                     {
                         _lastAnchorDistance = liveDist;
-                        float zOff = _canvas != null
-                            ? Mathf.Clamp((_canvas.sortingOrder - 1000) * 0.0005f, 0f, 0.12f)
-                            : 0f;
-                        _anchorPosition = _anchorOriginPos + _anchorForward * Mathf.Max(0.2f, liveDist - zOff);
+                        _anchorPosition = ComputeAnchoredPosition(_anchorOriginPos, _anchorForward, liveDist, _canvas.sortingOrder);
                     }
 
                     transform.position = _anchorPosition;
@@ -458,6 +455,12 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        private static Vector3 ComputeAnchoredPosition(Vector3 origin, Vector3 forward, float distance, int sortingOrder)
+        {
+            float zOffset = Mathf.Clamp((sortingOrder - 1000) * 0.0005f, 0f, 0.12f);
+            return origin + forward * Mathf.Max(0.2f, distance - zOffset);
+        }
+
         private void AnchorToCamera(Camera cam, float distance, float scale)
         {
             Vector3 camForward = cam.transform.forward;
@@ -468,18 +471,12 @@ namespace ThePlanetVRafter.UI
             }
             planarForward.Normalize();
 
-            // Offset higher sorting order windows slightly closer to camera (0.5mm per step, capped at 12cm) to prevent Z-fighting
-            float zOffset = _canvas != null
-                ? Mathf.Clamp((_canvas.sortingOrder - 1000) * 0.0005f, 0f, 0.12f)
-                : 0f;
-            float actualDistance = Mathf.Max(0.2f, distance - zOffset);
-
             _anchorOriginPos = cam.transform.position;
             _anchorForward = planarForward;
             _lastAnchorDistance = distance;
 
-            // Position at eye level in front of player
-            _anchorPosition = cam.transform.position + planarForward * actualDistance;
+            int order = _canvas != null ? _canvas.sortingOrder : 1000;
+            _anchorPosition = ComputeAnchoredPosition(_anchorOriginPos, _anchorForward, distance, order);
             _anchorRotation = Quaternion.LookRotation(planarForward, Vector3.up);
 
             transform.position = _anchorPosition;

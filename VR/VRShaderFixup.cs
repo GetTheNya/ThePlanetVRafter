@@ -81,28 +81,6 @@ namespace ThePlanetVRafter.VR
                 }
             }
 
-            // Partial substring fallback (skipping internal error shaders)
-            for (int p = 0; p < preferredNames.Length; p++)
-            {
-                string pref = preferredNames[p];
-                if (string.IsNullOrEmpty(pref)) continue;
-
-                for (int i = 0; i < allShaders.Length; i++)
-                {
-                    var s = allShaders[i];
-                    if (s == null || !s.isSupported)
-                        continue;
-
-                    if (s.name.StartsWith("Hidden/InternalError", StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    if (s.name.IndexOf(pref, StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        return s;
-                    }
-                }
-            }
-
             return null;
         }
 
@@ -137,7 +115,7 @@ namespace ThePlanetVRafter.VR
                 return;
 
             Shader? fallbackShader = GetNativeUrpShader()
-                                  ?? FindShader("Sprites/Default", "Universal Render Pipeline/Lit");
+                                  ?? FindShader("Sprites/Default");
 
             s_RendererBuffer.Clear();
             root.GetComponentsInChildren(true, s_RendererBuffer);

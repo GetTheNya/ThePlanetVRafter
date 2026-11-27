@@ -101,24 +101,18 @@ namespace ThePlanetVRafter.VR
             // Tier 1: Cached InputDevice
             if (device.isValid)
             {
-                bool isTracked = true;
-                if (device.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked))
-                {
-                    isTracked = tracked;
-                }
+                if (device.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && !tracked)
+                    return false;
 
-                if (isTracked)
+                if (device.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 dp))
                 {
-                    if (device.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 dp))
-                    {
-                        pos = dp;
-                        gotPos = true;
-                    }
-                    if (device.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion dr))
-                    {
-                        rot = dr;
-                        gotRot = true;
-                    }
+                    pos = dp;
+                    gotPos = true;
+                }
+                if (device.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion dr))
+                {
+                    rot = dr;
+                    gotRot = true;
                 }
             }
 
@@ -128,7 +122,11 @@ namespace ThePlanetVRafter.VR
                 var cache = GetCache(node);
                 if (cache != null)
                 {
-                    if (!gotPos && cache.Controller!.devicePosition != null)
+                    var isTrackedCtrl = cache.Controller!.isTracked;
+                    if (isTrackedCtrl != null && !isTrackedCtrl.isPressed)
+                        return false;
+
+                    if (!gotPos && cache.Controller.devicePosition != null)
                     {
                         Vector3 pVal = cache.Controller.devicePosition.ReadValue();
                         if (pVal != Vector3.zero)
@@ -137,7 +135,7 @@ namespace ThePlanetVRafter.VR
                             gotPos = true;
                         }
                     }
-                    if (!gotRot && cache.Controller!.deviceRotation != null)
+                    if (!gotRot && cache.Controller.deviceRotation != null)
                     {
                         Quaternion rVal = cache.Controller.deviceRotation.ReadValue();
                         if (rVal != Quaternion.identity)
@@ -157,7 +155,7 @@ namespace ThePlanetVRafter.VR
                 for (int i = 0; i < s_NodeStateBuffer.Count; i++)
                 {
                     var state = s_NodeStateBuffer[i];
-                    if (state.nodeType == node)
+                    if (state.nodeType == node && state.tracked)
                     {
                         if (!gotPos && state.TryGetPosition(out Vector3 p))
                         {
@@ -365,7 +363,7 @@ namespace ThePlanetVRafter.VR
                     cache.PrimaryButton = ctrl.TryGetChildControl<ButtonControl>("primaryButton");
                     cache.SecondaryButton = ctrl.TryGetChildControl<ButtonControl>("secondaryButton");
                     cache.StickClickButton = ctrl.TryGetChildControl<ButtonControl>("thumbstickClicked")
-                                          ?? ctrl.TryGetChildControl<ButtonControl>("primary2DAxisClick");
+                                          ?? ctrl.TryGetChildControl<ButtonControl>("thumbstickClick");
                     cache.MenuButton = ctrl.TryGetChildControl<ButtonControl>("menu")
                                     ?? ctrl.TryGetChildControl<ButtonControl>("menuButton");
                 }

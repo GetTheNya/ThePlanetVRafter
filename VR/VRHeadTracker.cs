@@ -62,11 +62,7 @@ namespace ThePlanetVRafter.VR
             if (s_DeviceBuffer.Count > 0)
             {
                 _headDevice = s_DeviceBuffer[0];
-                return;
             }
-
-            // 3. Fallback to CenterEye (legacy OpenVR / Oculus runtimes)
-            _headDevice = InputDevices.GetDeviceAtXRNode(XRNode.CenterEye);
         }
 
         private void Update()
@@ -109,6 +105,9 @@ namespace ThePlanetVRafter.VR
                 // like Oculus Desktop while centerEyeRotation carries the real tracked pose)
                 if (_headDevice.isValid)
                 {
+                    if (_headDevice.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && !tracked)
+                        return;
+
                     if (_headDevice.TryGetFeatureValue(CommonUsages.centerEyeRotation, out rot) ||
                         _headDevice.TryGetFeatureValue(CommonUsages.deviceRotation, out rot))
                     {
@@ -130,7 +129,7 @@ namespace ThePlanetVRafter.VR
                     for (int i = 0; i < s_NodeStateBuffer.Count; i++)
                     {
                         var state = s_NodeStateBuffer[i];
-                        if (state.nodeType == XRNode.Head || state.nodeType == XRNode.CenterEye)
+                        if (state.nodeType == XRNode.Head && state.tracked)
                         {
                             if (!gotRot && state.TryGetRotation(out Quaternion r))
                             {

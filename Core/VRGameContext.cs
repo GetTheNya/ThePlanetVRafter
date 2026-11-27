@@ -19,7 +19,7 @@ namespace ThePlanetVRafter.Core
 
         public static Camera? GetActiveCamera()
         {
-            if (ActiveCamera != null && ActiveCamera.enabled)
+            if (ActiveCamera != null && ActiveCamera.isActiveAndEnabled)
                 return ActiveCamera;
 
             return UpdateActiveCamera();
@@ -28,7 +28,7 @@ namespace ThePlanetVRafter.Core
         public static Camera? UpdateActiveCamera()
         {
             Camera? mainCam = Camera.main;
-            if (mainCam != null && mainCam.enabled)
+            if (mainCam != null && mainCam.isActiveAndEnabled)
             {
                 ActiveCamera = mainCam;
                 return ActiveCamera;
@@ -52,7 +52,7 @@ namespace ThePlanetVRafter.Core
         public static bool IsValidSceneCamera(Camera? cam)
         {
             return cam != null &&
-                   cam.enabled &&
+                   cam.isActiveAndEnabled &&
                    cam.targetTexture == null &&
                    cam.name.IndexOf("UI", StringComparison.OrdinalIgnoreCase) < 0 &&
                    cam.name.IndexOf("Preview", StringComparison.OrdinalIgnoreCase) < 0;
@@ -124,6 +124,48 @@ namespace ThePlanetVRafter.Core
                 }
             }
             s_ColliderBuffer.Clear();
+        }
+
+        public static bool TryRaycastClosestIgnoring(
+            Vector3 origin,
+            Vector3 direction,
+            float maxDistance,
+            int layerMask,
+            Transform? ignoreRoot,
+            RaycastHit[] hitBuffer,
+            out RaycastHit bestHit,
+            QueryTriggerInteraction triggerInteraction = QueryTriggerInteraction.Ignore)
+        {
+            bestHit = default;
+            int count = Physics.RaycastNonAlloc(origin, direction, hitBuffer, maxDistance, layerMask, triggerInteraction);
+            if (count <= 0)
+                return false;
+
+            float minDist = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < count; i++)
+            {
+                var h = hitBuffer[i];
+                if (h.collider == null)
+                    continue;
+                if (ignoreRoot != null && h.collider.transform.IsChildOf(ignoreRoot))
+                    continue;
+
+                if (h.distance < minDist)
+                {
+                    minDist = h.distance;
+                    bestHit = h;
+                    found = true;
+                }
+            }
+
+            return found;
+        }
+
+        public static void ApplyMirroredLocalOffset(Transform target, Vector3 posOffset, Vector3 rotEulerOffset, float mirrorSign)
+        {
+            target.localPosition = new Vector3(mirrorSign * posOffset.x, posOffset.y, posOffset.z);
+            target.localRotation = Quaternion.Euler(rotEulerOffset.x, mirrorSign * rotEulerOffset.y, mirrorSign * rotEulerOffset.z);
         }
     }
 }

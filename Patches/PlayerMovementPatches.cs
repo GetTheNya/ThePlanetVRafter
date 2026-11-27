@@ -27,12 +27,16 @@ namespace ThePlanetVRafter.Patches
     [HarmonyPatch(typeof(PlayerMainController), "SetPlayerPlacement", new[] { typeof(Vector3), typeof(Quaternion), typeof(bool) })]
     public static class PlayerPlacementRecenterPatch
     {
-        public static void Postfix()
+        public static void Postfix(PlayerMainController __instance)
         {
-            if (Plugin.IsVrEnabled && VRManager.IsInitialized)
-            {
-                VRCameraController.ScheduleRecenter(alignYaw: true, recenterUi: false, delayFrames: 2);
-            }
+            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized)
+                return;
+
+            var activePlayer = Core.VRGameContext.GetActivePlayer();
+            if (activePlayer != null && __instance != activePlayer)
+                return;
+
+            VRCameraController.ScheduleRecenter(alignYaw: true, recenterUi: false, delayFrames: 2);
         }
     }
 
@@ -66,5 +70,21 @@ namespace ThePlanetVRafter.Patches
 
             return true;
         }
+    }
+
+    /// <summary>
+    /// Blocks PlayerCameraShake in VR so asteroid impacts never shake the HMD
+    /// or throw NullReferenceException inside StopShaking().
+    /// </summary>
+    [HarmonyPatch(typeof(PlayerCameraShake))]
+    public static class PlayerCameraShakePatch
+    {
+        [HarmonyPatch("SetShaking")]
+        [HarmonyPrefix]
+        public static bool SetShaking_Prefix() => !(Plugin.IsVrEnabled && VRManager.IsInitialized);
+
+        [HarmonyPatch("StopShaking")]
+        [HarmonyPrefix]
+        public static bool StopShaking_Prefix() => !(Plugin.IsVrEnabled && VRManager.IsInitialized);
     }
 }
