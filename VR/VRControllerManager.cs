@@ -85,6 +85,12 @@ namespace ThePlanetVRafter.VR
         private ControllerHand[] _hands = Array.Empty<ControllerHand>();
         private bool _hasLoggedSpawn;
 
+        private XRNode _activeUiLaserNode = XRNode.RightHand;
+        private Handedness _lastDominantHand = Handedness.Right;
+        private bool _prevInactiveTrigger;
+
+        public static XRNode ActiveUiLaserNode => _instance != null ? _instance._activeUiLaserNode : DominantNode;
+
         public static void Initialize(ManualLogSource log)
         {
             _log = log;
@@ -126,6 +132,8 @@ namespace ThePlanetVRafter.VR
         private void InitInternal()
         {
             _hands = new[] { _leftHand, _rightHand };
+            _lastDominantHand = VRConfig.DominantHand != null ? VRConfig.DominantHand.Value : Handedness.Right;
+            _activeUiLaserNode = DominantNode;
             VRAssetBundles.LoadBundle(VRAssetBundles.ControllersBundle, unloadObjectsOnShutdown: true);
 
             SceneManager.sceneLoaded += OnSceneLoaded;
@@ -228,19 +236,56 @@ namespace ThePlanetVRafter.VR
 
         private void UpdateActiveLaserHand()
         {
-            XRNode dominant = DominantNode;
             for (int i = 0; i < _hands.Length; i++)
             {
                 var hand = _hands[i];
                 if (hand.Target != null && hand.Target.TryGetComponent<VRLaserPointer>(out var laser))
                 {
-                    bool shouldEnable = hand.Node == dominant;
+                    bool shouldEnable = hand.Node == _activeUiLaserNode;
                     if (laser.enabled != shouldEnable)
                     {
                         laser.enabled = shouldEnable;
                     }
                 }
             }
+        }
+
+        private void UpdateUiLaserHandOff(bool menuOpen)
+        {
+            Handedness currentDom = VRConfig.DominantHand != null ? VRConfig.DominantHand.Value : Handedness.Right;
+            if (currentDom != _lastDominantHand)
+            {
+                _lastDominantHand = currentDom;
+                _activeUiLaserNode = DominantNode;
+                _prevInactiveTrigger = true;
+            }
+
+            if (!menuOpen)
+            {
+                _prevInactiveTrigger = false;
+                return;
+            }
+
+            ControllerHand inactiveHand = _activeUiLaserNode == XRNode.RightHand ? _leftHand : _rightHand;
+            bool inactiveTrigger = inactiveHand.IsTracked &&
+                                   VRControllerInput.ReadTriggerPressed(inactiveHand.Node, inactiveHand.Device);
+
+            if (inactiveTrigger && !_prevInactiveTrigger)
+            {
+                _activeUiLaserNode = inactiveHand.Node;
+
+                if (inactiveHand.Target != null && inactiveHand.Target.TryGetComponent<VRLaserPointer>(out var newLaser))
+                {
+                    newLaser.SuppressTriggerUntilRelease();
+                }
+
+                // Seed edge detector from the newly inactive hand so holding both triggers cannot bounce back
+                ControllerHand newlyInactive = _activeUiLaserNode == XRNode.RightHand ? _leftHand : _rightHand;
+                _prevInactiveTrigger = VRControllerInput.ReadTriggerPressed(newlyInactive.Node, newlyInactive.Device);
+                return;
+            }
+
+            _prevInactiveTrigger = inactiveTrigger;
         }
 
         private void SpawnControllers()
@@ -419,7 +464,6 @@ namespace ThePlanetVRafter.VR
             Vector3 posOff = VRConfig.ControllerPositionOffset.Value;
             Vector3 rotOff = VRConfig.ControllerRotationOffset.Value;
 
-            UpdateActiveLaserHand();
             XRNode offhand = OffhandNode;
 
             for (int i = 0; i < _hands.Length; i++)
@@ -458,6 +502,9 @@ namespace ThePlanetVRafter.VR
 
             IsLeftHandTracked = _leftHand.IsTracked;
             IsRightHandTracked = _rightHand.IsTracked;
+
+            UpdateUiLaserHandOff(menuOpen);
+            UpdateActiveLaserHand();
         }
 
         /// <summary>

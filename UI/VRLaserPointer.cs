@@ -29,7 +29,6 @@ namespace ThePlanetVRafter.UI
         private GameObject? _currentPressedObject;
         private GameObject? _currentClickObject;
         private GameObject? _currentDragObject;
-        private GameObject? _lastHoveredObject;
         private Slider? _activeStickSlider;
         private bool _sliderStickHeld;
         private float _sliderRepeatTimer;
@@ -48,6 +47,21 @@ namespace ThePlanetVRafter.UI
         /// Optional specific tip or pointer origin transform to shoot the laser from.
         /// </summary>
         public Transform? RayOrigin { get; set; }
+
+        public static Canvas? LastHitCanvas { get; private set; }
+        public static Vector3 LastHitWorldPoint { get; private set; }
+        public static bool HasValidHit { get; private set; }
+        public static bool IsQuickTransferModifierHeld { get; private set; }
+
+        private bool _suppressTriggerUntilRelease;
+        private bool _wasGripPressed;
+        private bool _gripUsedAsModifier;
+        private GameObject? _gripPressedHover;
+
+        public void SuppressTriggerUntilRelease()
+        {
+            _suppressTriggerUntilRelease = true;
+        }
 
         private static readonly List<RaycastResult> s_RaycastResults = new List<RaycastResult>(32);
         private static readonly List<RaycastResult> s_CanvasProbeResults = new List<RaycastResult>(8);
@@ -73,6 +87,8 @@ namespace ThePlanetVRafter.UI
             }
             s_RaycastResults.Clear();
             s_CanvasProbeResults.Clear();
+            ClearLastHitState();
+            IsQuickTransferModifierHeld = false;
         }
 
         private void SetupLineRenderer()
@@ -132,6 +148,7 @@ namespace ThePlanetVRafter.UI
             Application.onBeforeRender -= OnBeforeRender;
             ReleaseHoverAndPress();
             VRVirtualCursor.ClearTarget();
+            ClearLastHitState();
             if (_line != null)
             {
                 _line.enabled = false;
@@ -152,6 +169,7 @@ namespace ThePlanetVRafter.UI
                 if (_line != null && _line.enabled)
                     _line.enabled = false;
 
+                ClearLastHitState();
                 VRVirtualCursor.ClearTarget();
                 ReleaseHoverAndPress();
                 return;
@@ -168,6 +186,7 @@ namespace ThePlanetVRafter.UI
                     _line.enabled = false;
 
                 _currentOrigin = null;
+                ClearLastHitState();
                 VRVirtualCursor.ClearTarget();
                 ReleaseHoverAndPress();
                 return;
@@ -217,7 +236,7 @@ namespace ThePlanetVRafter.UI
                     var handler = handlers[i];
                     if (handler == null) continue;
                     var canvas = handler.Canvas;
-                    if (canvas == null || (handler.IsHud && !VRUIManager.IsIntroScene)) continue;
+                    if (canvas == null || handler.IsTooltipCanvas || (handler.IsHud && !VRUIManager.IsIntroScene)) continue;
 
                     EvaluateCanvasHit(
                         ray,
@@ -245,6 +264,9 @@ namespace ThePlanetVRafter.UI
             if (hitCanvas != null)
             {
                 hitDistance = closestDist;
+                LastHitCanvas = hitCanvas;
+                LastHitWorldPoint = bestHitWorld;
+                HasValidHit = true;
                 VRVirtualCursor.SetTarget(hitCanvas, bestHitWorld);
 
                 Camera? eventCam = hitCanvas.worldCamera != null ? hitCanvas.worldCamera : VRGameContext.GetActiveCamera();
@@ -263,6 +285,7 @@ namespace ThePlanetVRafter.UI
             }
             else
             {
+                ClearLastHitState();
                 VRVirtualCursor.ClearTarget();
                 ReleaseHoverAndPress();
             }
@@ -341,8 +364,24 @@ namespace ThePlanetVRafter.UI
 
         private void ProcessUIEvents(Canvas hitCanvas, Vector3 bestHitWorld, Vector2 screenPos)
         {
-            bool triggerPressed = VRControllerInput.ReadTriggerPressed(_node, _device)
-                               || (_node == XRNode.RightHand && VRControllerInput.ReadPrimaryButton(_node, _device));
+            bool rawTrigger = VRControllerInput.ReadTriggerPressed(_node, _device)
+                           || (_node == XRNode.RightHand && VRControllerInput.ReadPrimaryButton(_node, _device));
+            if (!rawTrigger)
+            {
+                _suppressTriggerUntilRelease = false;
+            }
+            bool triggerPressed = rawTrigger && !_suppressTriggerUntilRelease;
+
+            bool activeGrip = VRControllerInput.ReadGripPressed(_node, _device);
+            XRNode otherNode = _node == XRNode.RightHand ? XRNode.LeftHand : XRNode.RightHand;
+            InputDevice otherDevice = otherNode == XRNode.RightHand ? VRControllerManager.RightDevice : VRControllerManager.LeftDevice;
+            bool otherGrip = VRControllerInput.ReadGripPressed(otherNode, otherDevice);
+
+            IsQuickTransferModifierHeld = activeGrip || otherGrip;
+            if (activeGrip && triggerPressed)
+            {
+                _gripUsedAsModifier = true;
+            }
 
             EventSystem? currentEs = EventSystem.current;
             if (currentEs == null)
@@ -362,20 +401,8 @@ namespace ThePlanetVRafter.UI
 
             GameObject? currentHover = s_RaycastResults.Count > 0 ? s_RaycastResults[0].gameObject : null;
 
-            // Handle Hover (Enter / Exit)
-            GameObject? hoverHandler = currentHover != null ? ExecuteEvents.GetEventHandler<IPointerEnterHandler>(currentHover) ?? currentHover : null;
-            if (hoverHandler != _lastHoveredObject)
-            {
-                if (_lastHoveredObject != null)
-                {
-                    ExecuteEvents.Execute(_lastHoveredObject, pointerData, ExecuteEvents.pointerExitHandler);
-                }
-                if (hoverHandler != null)
-                {
-                    ExecuteEvents.Execute(hoverHandler, pointerData, ExecuteEvents.pointerEnterHandler);
-                }
-                _lastHoveredObject = hoverHandler;
-            }
+            // Handle Hover (Enter / Exit) across ancestor hierarchy (matches Unity PointerInputModule)
+            HandlePointerExitAndEnter(pointerData, currentHover);
 
             // Thumbstick controls in UI:
             // - Stick X on hovered Slider: adjust slider value without hand-dragging
@@ -464,6 +491,34 @@ namespace ThePlanetVRafter.UI
             {
                 EndPressAndDrag(pointerData, allowClick: true, currentHover);
             }
+
+            // Clean Active Grip click (without Trigger modifier) -> Right-Click (Consume item in inventory)
+            if (activeGrip && !_wasGripPressed)
+            {
+                _wasGripPressed = true;
+                _gripUsedAsModifier = triggerPressed;
+                _gripPressedHover = currentHover;
+            }
+            else if (!activeGrip && _wasGripPressed)
+            {
+                _wasGripPressed = false;
+                if (!_gripUsedAsModifier && currentHover != null && _gripPressedHover != null)
+                {
+                    var clickHandler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(currentHover);
+                    var startHandler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(_gripPressedHover);
+                    if (clickHandler != null && clickHandler == startHandler)
+                    {
+                        pointerData.button = PointerEventData.InputButton.Right;
+                        pointerData.pointerPressRaycast = pointerData.pointerCurrentRaycast;
+                        pointerData.pressPosition = pointerData.position;
+                        pointerData.clickCount = 1;
+                        ExecuteEvents.Execute(clickHandler, pointerData, ExecuteEvents.pointerClickHandler);
+                        pointerData.button = PointerEventData.InputButton.Left;
+                    }
+                }
+                _gripUsedAsModifier = false;
+                _gripPressedHover = null;
+            }
         }
 
         private void HandleThumbstickSlider(Slider? hoveredSlider, float configuredStep, Vector2 stick)
@@ -526,6 +581,11 @@ namespace ThePlanetVRafter.UI
 
         private void ReleaseHoverAndPress()
         {
+            _wasGripPressed = false;
+            _gripUsedAsModifier = false;
+            _gripPressedHover = null;
+            IsQuickTransferModifierHeld = false;
+
             _activeStickSlider = null;
             _sliderStickHeld = false;
             _sliderRepeatTimer = 0f;
@@ -547,12 +607,90 @@ namespace ThePlanetVRafter.UI
                 }
             }
 
-            if (_lastHoveredObject != null && currentEs != null)
+            if (currentEs != null)
             {
-                var pointerData = GetOrCreatePointerData(currentEs);
-                ExecuteEvents.Execute(_lastHoveredObject, pointerData, ExecuteEvents.pointerExitHandler);
-                _lastHoveredObject = null;
+                HandlePointerExitAndEnter(GetOrCreatePointerData(currentEs), null);
             }
+            else if (_cachedPointerData != null)
+            {
+                _cachedPointerData.hovered.Clear();
+                _cachedPointerData.pointerEnter = null;
+            }
+        }
+
+        private static void HandlePointerExitAndEnter(PointerEventData pointerData, GameObject? newEnterTarget)
+        {
+            if (newEnterTarget == null || pointerData.pointerEnter == null)
+            {
+                for (int i = 0; i < pointerData.hovered.Count; i++)
+                {
+                    var hovered = pointerData.hovered[i];
+                    if (hovered != null)
+                    {
+                        ExecuteEvents.Execute(hovered, pointerData, ExecuteEvents.pointerExitHandler);
+                    }
+                }
+
+                pointerData.hovered.Clear();
+
+                if (newEnterTarget == null)
+                {
+                    pointerData.pointerEnter = null;
+                    return;
+                }
+            }
+
+            if (pointerData.pointerEnter == newEnterTarget && newEnterTarget != null)
+                return;
+
+            GameObject? commonRoot = FindCommonRoot(pointerData.pointerEnter, newEnterTarget);
+
+            if (pointerData.pointerEnter != null)
+            {
+                Transform? t = pointerData.pointerEnter.transform;
+                while (t != null)
+                {
+                    if (commonRoot != null && commonRoot.transform == t)
+                        break;
+
+                    ExecuteEvents.Execute(t.gameObject, pointerData, ExecuteEvents.pointerExitHandler);
+                    pointerData.hovered.Remove(t.gameObject);
+                    t = t.parent;
+                }
+            }
+
+            pointerData.pointerEnter = newEnterTarget;
+            if (newEnterTarget != null)
+            {
+                Transform? t = newEnterTarget.transform;
+                while (t != null && t.gameObject != commonRoot)
+                {
+                    ExecuteEvents.Execute(t.gameObject, pointerData, ExecuteEvents.pointerEnterHandler);
+                    pointerData.hovered.Add(t.gameObject);
+                    t = t.parent;
+                }
+            }
+        }
+
+        private static GameObject? FindCommonRoot(GameObject? g1, GameObject? g2)
+        {
+            if (g1 == null || g2 == null)
+                return null;
+
+            Transform? t1 = g1.transform;
+            while (t1 != null)
+            {
+                Transform? t2 = g2.transform;
+                while (t2 != null)
+                {
+                    if (t1 == t2)
+                        return t1.gameObject;
+                    t2 = t2.parent;
+                }
+                t1 = t1.parent;
+            }
+
+            return null;
         }
 
         private void EndPressAndDrag(PointerEventData pointerData, bool allowClick, GameObject? currentHover)
@@ -644,6 +782,12 @@ namespace ThePlanetVRafter.UI
                 _cachedProbePointerData = new PointerEventData(es);
             }
             return _cachedProbePointerData;
+        }
+
+        private static void ClearLastHitState()
+        {
+            HasValidHit = false;
+            LastHitCanvas = null;
         }
     }
 }

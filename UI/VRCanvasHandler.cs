@@ -51,6 +51,7 @@ namespace ThePlanetVRafter.UI
         public bool IsHud { get; private set; }
         public bool IsSuppressedByWristHud { get; private set; }
         public bool IsScreenOverlay { get; private set; }
+        public bool IsTooltipCanvas { get; private set; }
 
         public static bool IsVideoPlaying
         {
@@ -138,7 +139,8 @@ namespace ThePlanetVRafter.UI
                     s_VideoPlayers.Add(vp);
                 }
             }
-            IsHud = !IsScreenOverlay && CheckIsHud(canvas);
+            IsTooltipCanvas = !IsScreenOverlay && CheckIsTooltipCanvas(canvas);
+            IsHud = !IsScreenOverlay && !IsTooltipCanvas && CheckIsHud(canvas);
             IsSuppressedByWristHud = IsHud && CheckSuppressedByWristHud(canvas);
 
             // Convert to WorldSpace
@@ -173,6 +175,10 @@ namespace ThePlanetVRafter.UI
                 _raycaster = _canvas.gameObject.AddComponent<GraphicRaycaster>();
             }
             _raycaster.blockingObjects = GraphicRaycaster.BlockingObjects.None;
+            if (IsTooltipCanvas)
+            {
+                _raycaster.enabled = false;
+            }
 
             if (_rectTransform != null)
             {
@@ -216,6 +222,21 @@ namespace ThePlanetVRafter.UI
             {
                 SyncOverlayShadersIfHierarchyChanged();
                 PlaceFacingCamera(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
+                return;
+            }
+
+            if (IsTooltipCanvas)
+            {
+                SyncOverlayShadersIfHierarchyChanged();
+                if (VRLaserPointer.HasValidHit && VRLaserPointer.LastHitCanvas != null)
+                {
+                    AlignTooltipToCanvas(transform, VRLaserPointer.LastHitCanvas);
+                }
+                else if (!_isAnchored)
+                {
+                    AnchorToCamera(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
+                    _isAnchored = true;
+                }
                 return;
             }
 
@@ -504,8 +525,6 @@ namespace ThePlanetVRafter.UI
                 name.Equals("CanvasInformationsDisplayer", System.StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("CanvasBuilderWorldDisplayer", System.StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("CanvasEarlyAccess", System.StringComparison.OrdinalIgnoreCase) ||
-                name.Equals("CanvasPlanetInfosDisplayer", System.StringComparison.OrdinalIgnoreCase) ||
-                name.Equals("CanvasGroupInfosDisplayer", System.StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("DriveInputHints", System.StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("CanvasSaving", System.StringComparison.OrdinalIgnoreCase))
             {
@@ -514,6 +533,21 @@ namespace ThePlanetVRafter.UI
 
             return canvas.GetComponentInChildren<SpaceCraft.BaseHudHandler>(true) != null ||
                    canvas.GetComponentInChildren<SpaceCraft.CanvasCompass>(true) != null;
+        }
+
+        public static bool CheckIsTooltipCanvas(Canvas canvas)
+        {
+            if (canvas == null) return false;
+            string name = canvas.gameObject.name;
+            return name.Equals("CanvasGroupInfosDisplayer", System.StringComparison.OrdinalIgnoreCase) ||
+                   name.Equals("CanvasPlanetInfosDisplayer", System.StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static void AlignTooltipToCanvas(Transform tooltipTransform, Canvas hostCanvas)
+        {
+            Transform hostT = hostCanvas.transform;
+            tooltipTransform.SetPositionAndRotation(hostT.position - hostT.forward * 0.015f, hostT.rotation);
+            tooltipTransform.localScale = hostT.lossyScale;
         }
 
         public static bool CheckSuppressedByWristHud(Canvas canvas)
