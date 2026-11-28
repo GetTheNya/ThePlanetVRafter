@@ -3,7 +3,7 @@
 | Stage | Focus Area | Status |
 | :--- | :--- | :--- |
 | **1. Visual Foundation & Stability** | Shaders, multi-pass stereo, world effects, weather, render targets | ~75% Complete |
-| **2. Full VR Input & Locomotion (MVP)** | Auto-recenter, smooth locomotion, teleportation, turning, action bindings | ~95% Complete |
+| **2. Full VR Input & Locomotion (MVP)** | Auto-recenter, smooth locomotion, teleportation, turning, action bindings | Core Complete (Vehicle State in Stage 5) |
 | **3. 6DOF Gameplay & Multitool** | Detached multitool, hand raycasting, 6DOF building, hand flashlight | Core Complete (Physicality Pending) |
 | **4. VR UI & In-Game Settings** | Diegetic wrist HUD, native VR options tab, inventory ergonomics | Wrist HUD, Options, Ergonomics & Hand-Off Done |
 | **5. Game-Specific Mechanics** | Rover vehicle, jetpack flight, swimming, ladders, multiplayer sync | Not Started |
@@ -61,8 +61,8 @@
   - [x] Implemented operational states: `Gameplay`, `UI_Menu`, `Teleport_Aiming`, `Building_Hologram`.
   - [ ] Future operational states: `Driving_Vehicle` (Stage 5).
   - [x] Prevent input bleed (laser trigger clicks in menus do not fire tools; `Teleport_Aiming` suppresses jumps, hybrid walking, and same-frame Right Grip cancel).
-* **Virtual Text Input (`UiWindowTextInput`)**:
-  - [ ] Integrate floating WorldSpace VR virtual keyboard (or OpenXR system keyboard overlay) for renaming storage lockers, beacon markers, habitat signs, and save files.
+* **Virtual Text Input (`UiWindowTextInput` & `TMP_InputField`)**:
+  - [x] Integrate floating WorldSpace VR virtual keyboard (`VRVirtualKeyboard`, `VirtualKeyboardPatch`, and `VRLaserPointer` keyboard raycast/focus preservation) for renaming storage lockers, beacon markers, habitat signs, save files, chat, and multiplayer join codes.
 
 ---
 

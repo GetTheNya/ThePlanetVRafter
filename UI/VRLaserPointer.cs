@@ -254,6 +254,23 @@ namespace ThePlanetVRafter.UI
                 }
             }
 
+            if (VRVirtualKeyboard.IsVisible && VRVirtualKeyboard.ActiveCanvas != null)
+            {
+                EvaluateCanvasHit(
+                    ray,
+                    VRVirtualKeyboard.ActiveCanvas,
+                    VRVirtualKeyboard.ActiveRectTransform,
+                    VRVirtualKeyboard.ActiveRaycaster,
+                    probePointerData,
+                    hasActiveContent: true,
+                    ref hitCanvas,
+                    ref closestDist,
+                    ref bestHitWorld,
+                    ref fallbackHitCanvas,
+                    ref fallbackClosestDist,
+                    ref fallbackHitWorld);
+            }
+
             if (hitCanvas == null && fallbackHitCanvas != null)
             {
                 hitCanvas = fallbackHitCanvas;
@@ -466,7 +483,10 @@ namespace ThePlanetVRafter.UI
                     }
                     _isDragging = false;
 
-                    currentEs.SetSelectedGameObject(_currentPressedObject, pointerData);
+                    if (hitCanvas != VRVirtualKeyboard.ActiveCanvas)
+                    {
+                        currentEs.SetSelectedGameObject(_currentPressedObject, pointerData);
+                    }
                 }
             }
             else if (triggerPressed && _wasTriggerPressed)
