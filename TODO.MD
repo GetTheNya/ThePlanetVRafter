@@ -5,7 +5,7 @@
 | **1. Visual Foundation & Stability** | Shaders, multi-pass stereo, world effects, weather, render targets | ~75% Complete |
 | **2. Full VR Input & Locomotion (MVP)** | Auto-recenter, smooth locomotion, teleportation, turning, action bindings | ~95% Complete |
 | **3. 6DOF Gameplay & Multitool** | Detached multitool, hand raycasting, 6DOF building, hand flashlight | Core Complete (Physicality Pending) |
-| **4. VR UI & In-Game Settings** | Diegetic wrist HUD, native VR options tab, inventory ergonomics | Wrist HUD & Options Tab Done |
+| **4. VR UI & In-Game Settings** | Diegetic wrist HUD, native VR options tab, inventory ergonomics | Wrist HUD, Options, Ergonomics & Hand-Off Done |
 | **5. Game-Specific Mechanics** | Rover vehicle, jetpack flight, swimming, ladders, multiplayer sync | Not Started |
 | **6. Comfort, Haptics & Performance** | Room-scale anti-clip, seated/standing mode, vignette, haptics, SPI | Not Started |
 
@@ -99,14 +99,14 @@
   - [x] Expose core VR settings without editing `.cfg` (Recenter button, Locomotion mode, Turn style & snap/smooth speed, Dominant hand, Flashlight mount, UI distance & scale, Wrist HUD & Glance toggles, VR Post-Processing / Beautify / Vignette toggles).
   - [ ] Remaining settings: Standing / Seated mode toggle, Height calibration, and dynamic comfort vignette intensity slider.
 * **Inventory Ergonomics & Tooltip Positioning**:
-  - [ ] One-click quick-transfer shortcut (e.g. Grip + Trigger) replacing keyboard `Ctrl+Click` / `Shift+Click`.
-  - [ ] Tooltip positioning (`UiToolTip`): Dynamically anchor tooltips next to laser pointer cursor without clipping outside screen bounds.
+  - [x] One-click quick-transfer shortcut (Grip + Trigger via `PlayerInputDispatcher.IsPressingAccessibilityKey`) replacing keyboard `Ctrl+Click` / `Shift+Click`, plus clean Grip click for Right-Click item consumption.
+  - [x] Tooltip positioning (`CanvasGroupInfosDisplayer`, `CanvasPlanetInfosDisplayer`): Dynamically anchor tooltips next to laser pointer cursor in the active window's plane without clipping outside screen bounds (`UIErgonomicsPatches`, `VRCanvasHandler.AlignTooltipToCanvas`).
   - [ ] Direct laser pointer interaction with in-base 3D wall screens without forcing flat pop-ups.
 * **VR Laser Pointer & Controller Hand-Off (`VRLaserPointer`)**:
-  - [ ] **Seamless Active Controller Switching in Menus**:
-    - Allow switching the active UI laser pointer between Left and Right controllers on the fly.
+  - [x] **Seamless Active Controller Switching in Menus**:
+    - Allow switching the active UI laser pointer between Left and Right controllers on the fly (`VRControllerManager.UpdateUiLaserHandOff`).
     - If the Right controller is active (laser emitting from it), pressing the trigger on the Left controller transfers the laser pointer to the Left hand on the first press.
-    - First trigger press on the inactive controller acts strictly as a hand-off activation (no UI clicks executed).
+    - First trigger press on the inactive controller acts strictly as a hand-off activation (no UI clicks executed via `SuppressTriggerUntilRelease`).
     - Subsequent trigger presses on the newly active controller perform normal UI button clicks and interactions, preventing accidental activations during hand-off.
     - Automatically hide the laser beam and virtual cursor on the previous controller upon hand-off.
 
