@@ -6,6 +6,7 @@ using UnityEngine.Video;
 using TMPro;
 using ThePlanetVRafter.Config;
 using ThePlanetVRafter.Core;
+using ThePlanetVRafter.VR;
 
 namespace ThePlanetVRafter.UI
 {
@@ -25,6 +26,9 @@ namespace ThePlanetVRafter.UI
         private Vector3 _anchorOriginPos;
         private Vector3 _anchorForward = Vector3.forward;
         private float _lastAnchorDistance = -1f;
+        private Transform? _anchorAttachedRig;
+        private Vector3 _anchorRigLocalOrigin;
+        private Vector3 _anchorRigLocalForward = Vector3.forward;
         private bool _hudWasHidden;
         private bool _hiddenByMod;
         private int _lastHierarchyCount = -1;
@@ -197,11 +201,13 @@ namespace ThePlanetVRafter.UI
         private void OnEnable()
         {
             _isAnchored = false;
+            _anchorAttachedRig = null;
         }
 
         private void OnDisable()
         {
             _isAnchored = false;
+            _anchorAttachedRig = null;
         }
 
         private void LateUpdate()
@@ -299,6 +305,18 @@ namespace ThePlanetVRafter.UI
                         ApplyOverlayShader(_canvas);
                     }
 
+                    if (_anchorAttachedRig != null)
+                    {
+                        if (!VRVehicleController.IsDriving)
+                        {
+                            _anchorAttachedRig = null;
+                        }
+                        else
+                        {
+                            UpdateRigAnchoredPose(_anchorAttachedRig);
+                        }
+                    }
+
                     float liveDist = VRConfig.MenuDistance.Value;
                     if (!Mathf.Approximately(liveDist, _lastAnchorDistance))
                     {
@@ -330,6 +348,7 @@ namespace ThePlanetVRafter.UI
                 else
                 {
                     _isAnchored = false;
+                    _anchorAttachedRig = null;
                     _initialSanitizeFrames = 0;
                 }
             }
@@ -500,6 +519,18 @@ namespace ThePlanetVRafter.UI
             _anchorForward = planarForward;
             _lastAnchorDistance = distance;
 
+            Transform? drivingRig = VRVehicleController.IsDriving ? VRCameraController.ActiveRig : null;
+            if (drivingRig != null)
+            {
+                _anchorAttachedRig = drivingRig;
+                _anchorRigLocalOrigin = drivingRig.InverseTransformPoint(_anchorOriginPos);
+                _anchorRigLocalForward = drivingRig.InverseTransformDirection(_anchorForward);
+            }
+            else
+            {
+                _anchorAttachedRig = null;
+            }
+
             int order = _canvas != null ? _canvas.sortingOrder : 1000;
             _anchorPosition = ComputeAnchoredPosition(_anchorOriginPos, _anchorForward, distance, order);
             _anchorRotation = Quaternion.LookRotation(planarForward, Vector3.up);
@@ -507,6 +538,46 @@ namespace ThePlanetVRafter.UI
             transform.position = _anchorPosition;
             transform.rotation = _anchorRotation;
             transform.localScale = Vector3.one * scale;
+        }
+
+        private void UpdateRigAnchoredPose(Transform rig)
+        {
+            if (!_isAnchored || _canvas == null || _anchorAttachedRig != rig)
+                return;
+
+            _anchorOriginPos = rig.TransformPoint(_anchorRigLocalOrigin);
+
+            Vector3 worldFwd = rig.TransformDirection(_anchorRigLocalForward);
+            Vector3 planarFwd = new Vector3(worldFwd.x, 0f, worldFwd.z);
+            if (planarFwd.sqrMagnitude > 0.0001f)
+            {
+                _anchorForward = planarFwd.normalized;
+            }
+
+            float liveDist = VRConfig.MenuDistance.Value;
+            _lastAnchorDistance = liveDist;
+            _anchorPosition = ComputeAnchoredPosition(_anchorOriginPos, _anchorForward, liveDist, _canvas.sortingOrder);
+            _anchorRotation = Quaternion.LookRotation(_anchorForward, Vector3.up);
+
+            transform.position = _anchorPosition;
+            transform.rotation = _anchorRotation;
+            transform.localScale = Vector3.one * VRConfig.MenuScale.Value;
+        }
+
+        public static void SyncRigAttachedCanvases(Transform? rig)
+        {
+            if (rig == null)
+                return;
+
+            var handlers = VRUIManager.Handlers;
+            for (int i = 0; i < handlers.Count; i++)
+            {
+                var h = handlers[i];
+                if (h != null && h._anchorAttachedRig == rig && h._isAnchored && h.gameObject.activeInHierarchy)
+                {
+                    h.UpdateRigAnchoredPose(rig);
+                }
+            }
         }
 
         public static bool CheckIsHud(Canvas canvas)

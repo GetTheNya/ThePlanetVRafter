@@ -3,10 +3,10 @@
 | Stage | Focus Area | Status |
 | :--- | :--- | :--- |
 | **1. Visual Foundation & Stability** | Shaders, multi-pass stereo, world effects, weather, render targets | ~75% Complete |
-| **2. Full VR Input & Locomotion (MVP)** | Auto-recenter, smooth locomotion, teleportation, turning, action bindings | Core Complete (Vehicle State in Stage 5) |
+| **2. Full VR Input & Locomotion (MVP)** | Auto-recenter, smooth locomotion, teleportation, turning, action bindings | Complete |
 | **3. 6DOF Gameplay & Multitool** | Detached multitool, hand raycasting, 6DOF building, hand flashlight | Core Complete (Physicality Pending) |
 | **4. VR UI & In-Game Settings** | Diegetic wrist HUD, native VR options tab, inventory ergonomics | Wrist HUD, Options, Ergonomics & Hand-Off Done |
-| **5. Game-Specific Mechanics** | Rover vehicle, jetpack flight, swimming, ladders, multiplayer sync | Not Started |
+| **5. Game-Specific Mechanics** | Rover vehicle, jetpack flight, swimming, ladders, multiplayer sync | Rover, Jetpack Flight & Swimming Done |
 | **6. Comfort, Haptics & Performance** | Room-scale anti-clip, seated/standing mode, vignette, haptics, SPI | Not Started |
 
 ---
@@ -58,9 +58,8 @@
   - [x] **Left Menu Button**: Open Pause Menu (`Escape`).
   - [x] **Right Stick Up/Down**: Rotate building hologram / cycle multitool mode chip in gameplay; smooth scrolling for lists in UI.
 * **Contextual Input State Machine**:
-  - [x] Implemented operational states: `Gameplay`, `UI_Menu`, `Teleport_Aiming`, `Building_Hologram`.
-  - [ ] Future operational states: `Driving_Vehicle` (Stage 5).
-  - [x] Prevent input bleed (laser trigger clicks in menus do not fire tools; `Teleport_Aiming` suppresses jumps, hybrid walking, and same-frame Right Grip cancel).
+  - [x] Implemented operational states: `Gameplay`, `UI_Menu`, `Teleport_Aiming`, `Building_Hologram`, `Driving_Vehicle`.
+  - [x] Prevent input bleed (laser trigger clicks in menus do not fire tools; `Teleport_Aiming` suppresses jumps, hybrid walking, and same-frame Right Grip cancel; `Driving_Vehicle` suppresses throttle/brake triggers until released and auto-brakes in UI).
 * **Virtual Text Input (`UiWindowTextInput` & `TMP_InputField`)**:
   - [x] Integrate floating WorldSpace VR virtual keyboard (`VRVirtualKeyboard`, `VirtualKeyboardPatch`, and `VRLaserPointer` keyboard raycast/focus preservation) for renaming storage lockers, beacon markers, habitat signs, save files, chat, and multiplayer join codes.
 
@@ -115,14 +114,13 @@
 ## Stage 5: Game-Specific Mechanics & Vehicles
 
 * **Vehicles (Nomad Rover)**:
-  - [ ] **Camera Horizon Stabilization**: Dampen vehicle chassis Roll/Pitch over bumpy terrain to prevent vestibular disorientation.
-  - [ ] **Seated Driver Calibration**: Align player seat position cleanly to driver cabin based on VR height profile.
-  - [ ] **Controls**: Triggers for throttle/brake, thumbstick for steering; optional 6DOF two-handed virtual steering wheel grab.
+  - [x] **Camera Horizon Stabilization**: Configurable `Full` / `Soft` / `Off` horizon stabilization over bumpy terrain (`VRVehicleController`, `VehiclePatches`), plus rig-anchored menu sync while driving (`VRCanvasHandler.SyncRigAttachedCanvases`).
+  - [x] **Seated Driver Calibration**: Align player seat position and yaw to the driver cabin (`VehicleSeatHeightOffset`, `VehicleSeatForwardOffset`, `RecenterDriver`), hide local 3rd-person avatar renderers, and hide multitool/reticle.
+  - [x] **Controls**: Analog triggers for throttle/brake, thumbstick steering, cockpit snap/smooth turn, rover jetpack (`A`), headlights (`Y`), reset (`X`), and exit (`B`).
+  - [ ] Optional: 6DOF two-handed virtual steering wheel grab.
 * **Jetpack Flight & Swimming**:
-  - [ ] Directional vector selection: Flight direction follows HMD gaze or controller pointing direction.
-  - [ ] Smooth vertical acceleration transitions and buoyancy dampening when entering/exiting water.
-* **Ladders & Vertical Movement**:
-  - [ ] Ensure vertical ladder climbing preserves 360° free head look without overriding camera rotation.
+  - [x] Directional vector selection: 3D flight/swimming direction follows `Head`, `Offhand`, or `DominantHand` (`FlightDirection`, `PlayerMovableDirectionPatch`) with zero Roll.
+  - [x] Smooth vertical pitch transitions and water-entry buoyancy dampening (`PlayerMovableDirectionPatch`).
 * **Co-Op Multiplayer Compatibility**:
   - [ ] Verify that `VRCameraRig` and `VisualsTogglerPatch` do not break avatar networking in co-op sessions (`PlayerController` RPCs and network synchronization).
 

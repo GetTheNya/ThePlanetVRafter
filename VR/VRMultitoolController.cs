@@ -144,7 +144,8 @@ namespace ThePlanetVRafter.VR
             if (inst == null ||
                 inst._aimOrigin == null ||
                 inst._boundMultitool == null ||
-                VRInputManager.IsUiMode)
+                VRInputManager.IsUiMode ||
+                VRVehicleController.IsDriving)
             {
                 ray = default;
                 return false;
@@ -443,7 +444,10 @@ namespace ThePlanetVRafter.VR
 
             // Respect UI menus, vanilla F2 VisualsToggler (_fpBodyTransform), and proximity auto-holster
             bool bodyVisible = _fpBodyTransform == null || _fpBodyTransform.gameObject.activeSelf;
-            bool showMultitool = bodyVisible && !VRGameContext.IsAnyWindowOrMenuOpen() && _holsterBlend < 0.96f;
+            bool showMultitool = bodyVisible &&
+                                 !VRVehicleController.IsDriving &&
+                                 !VRGameContext.IsAnyWindowOrMenuOpen() &&
+                                 _holsterBlend < 0.96f;
 
             if (_multitoolPivot.gameObject.activeSelf != showMultitool)
             {
@@ -509,6 +513,7 @@ namespace ThePlanetVRafter.VR
 
             bool shouldShow = VRConfig.ShowAimReticle.Value &&
                               !IsHolstered &&
+                              !VRVehicleController.IsDriving &&
                               !VRInputManager.IsUiMode &&
                               VRInputManager.CurrentState != VRInputState.Teleport_Aiming &&
                               _aimOrigin != null &&

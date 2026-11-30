@@ -29,6 +29,18 @@ namespace ThePlanetVRafter.Config {
         Offhand,
         Head
     }
+
+    public enum FlightDirectionMode {
+        Head,
+        Offhand,
+        DominantHand
+    }
+
+    public enum VehicleHorizonMode {
+        Full,
+        Soft,
+        Off
+    }
     
     /// <summary>
     /// SSOT tag placed in BepInEx ConfigDescription.Tags to expose an entry
@@ -106,6 +118,12 @@ namespace ThePlanetVRafter.Config {
         public static ConfigEntry<float> SnapTurnAngle { get; private set; } = null!;
         public static ConfigEntry<float> SmoothTurnSpeed { get; private set; } = null!;
         public static ConfigEntry<float> ThumbstickDeadzone { get; private set; } = null!;
+        public static ConfigEntry<FlightDirectionMode> FlightDirection { get; private set; } = null!;
+
+        // --- Vehicles ---
+        public static ConfigEntry<VehicleHorizonMode> VehicleHorizonStabilization { get; private set; } = null!;
+        public static ConfigEntry<float> VehicleSeatHeightOffset { get; private set; } = null!;
+        public static ConfigEntry<float> VehicleSeatForwardOffset { get; private set; } = null!;
 
         // --- Gameplay & Controls ---
         public static ConfigEntry<bool> HoldToMine { get; private set; } = null!;
@@ -318,6 +336,15 @@ namespace ThePlanetVRafter.Config {
                     new VRUiOption("Locomotion & Turning", "Move Direction", 20))
             );
 
+            FlightDirection = config.Bind(
+                "Locomotion",
+                "FlightDirection",
+                FlightDirectionMode.Head,
+                new ConfigDescription("3D direction reference for Jetpack flight, swimming, and zero-gravity movement: Head, Offhand, or DominantHand.",
+                    null,
+                    new VRUiOption("Locomotion & Turning", "Jetpack & Swim Direction", 25))
+            );
+
             TurningMode = config.Bind(
                 "Locomotion",
                 "TurningMode",
@@ -411,6 +438,34 @@ namespace ThePlanetVRafter.Config {
                 0.8f,
                 new ConfigDescription("Uniform scale of the detached 6DOF multitool in VR.",
                     new AcceptableValueRange<float>(0.4f, 1.4f))
+            );
+
+            // 9. Vehicles
+            VehicleHorizonStabilization = config.Bind(
+                "Vehicles",
+                "HorizonStabilization",
+                VehicleHorizonMode.Full,
+                new ConfigDescription("Stabilizes Rover cockpit horizon over bumpy terrain: Full (level horizon), Soft (gentle damped tilt), or Off (chassis-locked).",
+                    null,
+                    new VRUiOption("Vehicles", "Rover Horizon Stabilization", 160))
+            );
+
+            VehicleSeatHeightOffset = config.Bind(
+                "Vehicles",
+                "SeatHeightOffset",
+                0.0f,
+                new ConfigDescription("Vertical eye-height calibration inside the Nomad Rover cabin (meters).",
+                    new AcceptableValueRange<float>(-0.4f, 0.4f),
+                    new VRUiOption("Vehicles", "Rover Seat Height", 170, step: 0.02f, format: "{0:+0.00;-0.00;0.00} m"))
+            );
+
+            VehicleSeatForwardOffset = config.Bind(
+                "Vehicles",
+                "SeatForwardOffset",
+                0.0f,
+                new ConfigDescription("Forward/back seating offset inside the Nomad Rover cabin (meters).",
+                    new AcceptableValueRange<float>(-0.4f, 0.4f),
+                    new VRUiOption("Vehicles", "Rover Seat Forward", 175, step: 0.02f, format: "{0:+0.00;-0.00;0.00} m"))
             );
         }
     }

@@ -486,6 +486,16 @@ namespace ThePlanetVRafter.VR
             if (rig == null)
                 return;
 
+            if (VRVehicleController.IsDriving)
+            {
+                VRVehicleController.RecenterDriver(alignYaw);
+                if (recenterUi)
+                {
+                    VRUIManager.RecenterAll();
+                }
+                return;
+            }
+
             // Gameplay rig
             if (_currentLookable != null && _playerCamera != null && rig.name == "VRCameraRig")
             {

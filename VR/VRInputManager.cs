@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using BepInEx.Logging;
 using HarmonyLib;
 using SpaceCraft;
@@ -15,7 +14,8 @@ namespace ThePlanetVRafter.VR
         UI_Menu,
         Gameplay,
         Teleport_Aiming,
-        Building_Hologram
+        Building_Hologram,
+        Driving_Vehicle
     }
 
     /// <summary>
@@ -32,11 +32,19 @@ namespace ThePlanetVRafter.VR
         public static VRInputState CurrentState { get; private set; } = VRInputState.UI_Menu;
         public static bool IsUiMode => CurrentState == VRInputState.UI_Menu;
 
-        // Cached zero-GC delegates for game methods (works for both public and private methods)
+        // Cached zero-GC delegates & FieldRefs for locomotion, audio, and co-op sync
         private static Action<PlayerMovable, Vector2>? s_InputOnMove;
-        private static Action<PlayerMovable, float>? s_InputOnRun;
         private static Action<PlayerMovable, float>? s_InputOnJump;
-        private static FieldInfo? s_DispatcherMovableField;
+        private static AccessTools.FieldRef<PlayerMovable, float>? s_MovableRunActionRef;
+        private static AccessTools.FieldRef<PlayerMovable, float>? s_MovableRunRawRef;
+
+        private static AccessTools.FieldRef<PlayerInputDispatcher, PlayerMovable>? s_DispatcherMovableRef;
+        private static AccessTools.FieldRef<PlayerInputDispatcher, PlayerAudio>? s_DispatcherAudioRef;
+        private static AccessTools.FieldRef<PlayerInputDispatcher, PlayerShareState>? s_DispatcherShareStateRef;
+
+        private static Action<PlayerAudio, Vector2>? s_AudioInputOnMove;
+        private static Action<PlayerAudio, float>? s_AudioInputOnRun;
+        private static Action<PlayerShareState, float>? s_ShareStateInputOnJump;
 
         private static Action<PlayerInputDispatcher>? s_OnAction;
         private static Action<PlayerInputDispatcher>? s_OnCancelAction;
@@ -60,6 +68,7 @@ namespace ThePlanetVRafter.VR
 
         private bool _jumpHeld;
         private bool _vrWasJumping;
+        private bool _vrJumpEdgePending;
 
         // Turning / tool cycle detent states
         private bool _snapTurnReady = true;
@@ -77,6 +86,8 @@ namespace ThePlanetVRafter.VR
 
         // Input bleed guards across state transitions
         private bool _suppressTriggerUntilRelease;
+        private bool _suppressThrottleUntilRelease;
+        private bool _suppressBrakeUntilRelease;
         private bool _suppressDomGripUntilRelease;
         private bool _suppressButtonBUntilRelease;
         private bool _suppressButtonAUntilRelease;
@@ -111,9 +122,18 @@ namespace ThePlanetVRafter.VR
         private static void CacheDelegates()
         {
             s_InputOnMove = CreateDelegate<Action<PlayerMovable, Vector2>>(typeof(PlayerMovable), "InputOnMove", typeof(Vector2));
-            s_InputOnRun = CreateDelegate<Action<PlayerMovable, float>>(typeof(PlayerMovable), "InputOnRun", typeof(float));
             s_InputOnJump = CreateDelegate<Action<PlayerMovable, float>>(typeof(PlayerMovable), "InputOnJump", typeof(float));
-            s_DispatcherMovableField = AccessTools.Field(typeof(PlayerInputDispatcher), "_playerMovable");
+
+            s_MovableRunActionRef = BindFieldRef<PlayerMovable, float>("_runActionValue");
+            s_MovableRunRawRef = BindFieldRef<PlayerMovable, float>("_runRawValue");
+
+            s_DispatcherMovableRef = BindFieldRef<PlayerInputDispatcher, PlayerMovable>("_playerMovable");
+            s_DispatcherAudioRef = BindFieldRef<PlayerInputDispatcher, PlayerAudio>("_playerAudio");
+            s_DispatcherShareStateRef = BindFieldRef<PlayerInputDispatcher, PlayerShareState>("_playerShareState");
+
+            s_AudioInputOnMove = CreateDelegate<Action<PlayerAudio, Vector2>>(typeof(PlayerAudio), "InputOnMove", typeof(Vector2));
+            s_AudioInputOnRun = CreateDelegate<Action<PlayerAudio, float>>(typeof(PlayerAudio), "InputOnRun", typeof(float));
+            s_ShareStateInputOnJump = CreateDelegate<Action<PlayerShareState, float>>(typeof(PlayerShareState), "InputOnJump", typeof(float));
 
             s_OnAction = CreateDelegate<Action<PlayerInputDispatcher>>(typeof(PlayerInputDispatcher), "OnActionDispatcher");
             s_OnCancelAction = CreateDelegate<Action<PlayerInputDispatcher>>(typeof(PlayerInputDispatcher), "OnCancelActionDispatcher");
@@ -158,6 +178,19 @@ namespace ThePlanetVRafter.VR
             }
         }
 
+        private static AccessTools.FieldRef<T, F>? BindFieldRef<T, F>(string fieldName)
+        {
+            try
+            {
+                return AccessTools.FieldRefAccess<T, F>(fieldName);
+            }
+            catch (Exception ex)
+            {
+                _log?.LogWarning($"[VRInputManager] Failed to bind {typeof(T).Name}.{fieldName}: {ex.Message}");
+                return null;
+            }
+        }
+
         private void Update()
         {
             if (VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized)
@@ -197,15 +230,23 @@ namespace ThePlanetVRafter.VR
             // 2. Update Input State Machine & Process state-specific controls
             if (VRGameContext.IsAnyWindowOrMenuOpen())
             {
-                TransitionToState(VRInputState.UI_Menu, buttonA, domGrip);
+                TransitionToState(VRInputState.UI_Menu, buttonA, buttonB, domGrip);
                 ResetGameplayContinuousInputs();
+                VRVehicleController.ClearDrivingInputs();
                 HandleMenuButtons(buttonB, buttonX, leftMenu);
+            }
+            else if (VRVehicleController.IsDriving)
+            {
+                TransitionToState(VRInputState.Driving_Vehicle, buttonA, buttonB, domGrip);
+                ResetGameplayContinuousInputs(resetSnapTurn: false);
+                HandleVehicleDriving(leftDev, rightDev, leftStick, rightStick, leftStickClick, buttonA, buttonB, buttonX, buttonY, leftMenu);
             }
             else
             {
-                if (CurrentState == VRInputState.UI_Menu)
+                VRVehicleController.ClearDrivingInputs();
+                if (CurrentState == VRInputState.UI_Menu || CurrentState == VRInputState.Driving_Vehicle)
                 {
-                    TransitionToState(VRInputState.Gameplay, buttonA, domGrip);
+                    TransitionToState(VRInputState.Gameplay, buttonA, buttonB, domGrip);
                 }
 
                 HandleGameplayTeleport(leftStick, offGrip, offTrigger, domGrip);
@@ -214,7 +255,7 @@ namespace ThePlanetVRafter.VR
                 VRInputState postTeleportState = VRTeleportController.IsAiming
                     ? VRInputState.Teleport_Aiming
                     : (isBuilding ? VRInputState.Building_Hologram : VRInputState.Gameplay);
-                TransitionToState(postTeleportState, buttonA, domGrip);
+                TransitionToState(postTeleportState, buttonA, buttonB, domGrip);
 
                 HandleGameplayLocomotion(leftStick, leftStickClick, buttonA);
                 HandleGameplayTurning(rightStick.x);
@@ -232,7 +273,7 @@ namespace ThePlanetVRafter.VR
             _prevLeftMenu = leftMenu;
         }
 
-        private void TransitionToState(VRInputState newState, bool buttonA, bool rightGrip)
+        private void TransitionToState(VRInputState newState, bool buttonA, bool buttonB, bool rightGrip)
         {
             if (newState == CurrentState)
                 return;
@@ -243,6 +284,13 @@ namespace ThePlanetVRafter.VR
             if (oldState == VRInputState.UI_Menu && newState != VRInputState.UI_Menu)
             {
                 // Prevent closing a menu with Trigger / A / B from firing tools or jumping on the same frame
+                _suppressTriggerUntilRelease = true;
+                _suppressButtonBUntilRelease = true;
+                _suppressButtonAUntilRelease = true;
+            }
+            else if (oldState == VRInputState.Driving_Vehicle && newState != VRInputState.UI_Menu)
+            {
+                // Prevent exiting the rover with B or holding gas/jetpack from triggering gameplay actions
                 _suppressTriggerUntilRelease = true;
                 _suppressButtonBUntilRelease = true;
                 _suppressButtonAUntilRelease = true;
@@ -266,15 +314,28 @@ namespace ThePlanetVRafter.VR
                     _suppressDomGripUntilRelease = true;
                 }
             }
+
+            if (newState == VRInputState.Driving_Vehicle)
+            {
+                if (VRConfig.HoldToMine.Value)
+                {
+                    TryStopHoldMining(rehover: false);
+                }
+                _suppressThrottleUntilRelease = true;
+                _suppressBrakeUntilRelease = true;
+                if (buttonA) _suppressButtonAUntilRelease = true;
+                if (buttonB) _suppressButtonBUntilRelease = true;
+            }
         }
 
-        private void ResetGameplayContinuousInputs()
+        private void ResetGameplayContinuousInputs(bool resetSnapTurn = true)
         {
             _currentMoveInput = Vector2.zero;
             _vrMoveActive = false;
             _sprintToggled = false;
             _jumpHeld = false;
-            _snapTurnReady = true;
+            _vrJumpEdgePending = false;
+            if (resetSnapTurn) _snapTurnReady = true;
             _rotateToolReady = true;
             VRTeleportController.CancelAim();
             _teleportCancelledUntilRelease = false;
@@ -318,33 +379,31 @@ namespace ThePlanetVRafter.VR
                 _vrMoveActive = false;
                 _currentMoveInput = Vector2.zero;
                 _sprintToggled = false;
-                _jumpHeld = !isTeleportAiming && buttonA && !_suppressButtonAUntilRelease;
+                bool wantJump = !isTeleportAiming && buttonA && !_suppressButtonAUntilRelease;
+                if (wantJump && !_jumpHeld) _vrJumpEdgePending = true;
+                _jumpHeld = wantJump;
                 return;
             }
 
             Vector2 move = VRControllerInput.ApplyRadialDeadzone(leftStick, VRControllerInput.GetStickDeadzone());
             _vrMoveActive = move.sqrMagnitude > 0.0001f;
+            _currentMoveInput = _vrMoveActive ? move : Vector2.zero;
 
-            if (_vrMoveActive)
+            if (!_vrMoveActive)
             {
-                if (VRConfig.MovementOrientation.Value == LocomotionOrientation.LeftHand)
-                {
-                    move = ConvertHandStickToCameraStick(move);
-                }
-                _currentMoveInput = move;
-            }
-            else
-            {
-                _currentMoveInput = Vector2.zero;
                 _sprintToggled = false;
             }
-
-            if (leftStickClick && !_prevLeftStickClick)
+            else if (leftStickClick && !_prevLeftStickClick)
             {
                 _sprintToggled = !_sprintToggled;
             }
 
-            _jumpHeld = buttonA && !_suppressButtonAUntilRelease;
+            bool jumpNow = buttonA && !_suppressButtonAUntilRelease;
+            if (jumpNow && !_jumpHeld)
+            {
+                _vrJumpEdgePending = true;
+            }
+            _jumpHeld = jumpNow;
         }
 
         private void HandleGameplayTeleport(Vector2 leftStick, bool leftGrip, bool leftTrigger, bool rightGrip)
@@ -399,59 +458,87 @@ namespace ThePlanetVRafter.VR
             }
         }
 
-        private static Vector2 ConvertHandStickToCameraStick(Vector2 rawStick)
+        private void HandleVehicleDriving(
+            InputDevice leftDev,
+            InputDevice rightDev,
+            Vector2 leftStick,
+            Vector2 rightStick,
+            bool leftStickClick,
+            bool buttonA,
+            bool buttonB,
+            bool buttonX,
+            bool buttonY,
+            bool leftMenu)
         {
-            Camera? cam = VRGameContext.GetActiveCamera();
-            Transform? hand = VRControllerManager.LeftControllerTransform;
-            if (cam == null || hand == null)
-                return rawStick;
+            float deadzone = VRControllerInput.GetStickDeadzone();
+            float steer = VRControllerInput.ApplyAxialDeadzone(leftStick.x, deadzone);
 
-            Vector3 handFwd = hand.forward;
-            handFwd.y = 0f;
-            if (handFwd.sqrMagnitude < 0.001f)
+            float rawThrottle = VRControllerInput.ReadTriggerValue(XRNode.RightHand, rightDev);
+            float rawBrake = VRControllerInput.ReadTriggerValue(XRNode.LeftHand, leftDev);
+
+            if (rawThrottle <= 0.05f) _suppressThrottleUntilRelease = false;
+            if (rawBrake <= 0.05f) _suppressBrakeUntilRelease = false;
+
+            float throttle = (_suppressThrottleUntilRelease || UI.VRWristHud.IsInteractingWithWatch)
+                ? 0f
+                : rawThrottle;
+            float brake = _suppressBrakeUntilRelease ? 0f : rawBrake;
+            bool jetpack = buttonA && !_suppressButtonAUntilRelease;
+
+            VRVehicleController.SetDrivingInputs(throttle, brake, steer, jetpack, leftStickClick);
+
+            // Optional cockpit snap/smooth turn via Right Stick X
+            float deltaYaw = ComputeTurnDeltaYaw(rightStick.x);
+            if (Mathf.Abs(deltaYaw) > 0.0001f)
             {
-                handFwd = hand.up;
-                handFwd.y = 0f;
+                VRVehicleController.ApplyCockpitTurn(deltaYaw);
             }
-            if (handFwd.sqrMagnitude < 0.001f)
-                return rawStick;
 
-            handFwd.Normalize();
-            Vector3 handRight = Vector3.Cross(Vector3.up, handFwd).normalized;
+            // B -> Exit Nomad Rover
+            if (buttonB && !_prevButtonB && !_suppressButtonBUntilRelease)
+            {
+                VRVehicleController.TriggerExitVehicle();
+                return;
+            }
 
-            Vector3 desiredWorld = handFwd * rawStick.y + handRight * rawStick.x;
+            // Y -> Rover Headlights
+            if (buttonY && !_prevButtonY)
+            {
+                VRVehicleController.TriggerSwitchLights();
+            }
 
-            Quaternion camYawRot = Quaternion.Euler(0f, cam.transform.eulerAngles.y, 0f);
-            Vector3 camFwd = camYawRot * Vector3.forward;
-            Vector3 camRight = camYawRot * Vector3.right;
+            // X -> Unflip / Reset Rover
+            if (buttonX && !_prevButtonX)
+            {
+                VRVehicleController.TriggerResetVehicle();
+            }
 
-            return new Vector2(
-                Vector3.Dot(desiredWorld, camRight),
-                Vector3.Dot(desiredWorld, camFwd)
-            );
+            // Left Menu -> Pause Menu
+            if (leftMenu && !_prevLeftMenu)
+            {
+                var dispatcher = VRGameContext.GetActiveDispatcher();
+                if (dispatcher != null)
+                {
+                    s_OnEscape?.Invoke(dispatcher);
+                }
+            }
+        }
+
+        private float ComputeTurnDeltaYaw(float stickX)
+        {
+            if (VRConfig.TurningMode.Value == TurnMode.Snap)
+            {
+                int dir = VRControllerInput.TryTriggerDetent(stickX, ref _snapTurnReady);
+                return dir != 0 ? dir * VRConfig.SnapTurnAngle.Value : 0f;
+            }
+
+            float norm = VRControllerInput.ApplyAxialDeadzone(stickX, VRControllerInput.GetStickDeadzone());
+            return Mathf.Abs(norm) > 0f ? norm * VRConfig.SmoothTurnSpeed.Value * Time.deltaTime : 0f;
         }
 
         private void HandleGameplayTurning(float stickX)
         {
-            float deltaYaw = 0f;
-
-            if (VRConfig.TurningMode.Value == TurnMode.Snap)
-            {
-                int dir = VRControllerInput.TryTriggerDetent(stickX, ref _snapTurnReady);
-                if (dir != 0)
-                {
-                    deltaYaw = dir * VRConfig.SnapTurnAngle.Value;
-                }
-            }
-            else
-            {
-                float norm = VRControllerInput.ApplyAxialDeadzone(stickX, VRControllerInput.GetStickDeadzone());
-                if (Mathf.Abs(norm) > 0f)
-                {
-                    deltaYaw = norm * VRConfig.SmoothTurnSpeed.Value * Time.deltaTime;
-                }
-            }
-
+            float deltaYaw = ComputeTurnDeltaYaw(stickX);
             if (Mathf.Abs(deltaYaw) > 0.0001f)
             {
                 ApplyPlayerYawTurn(deltaYaw);
@@ -585,53 +672,76 @@ namespace ThePlanetVRafter.VR
 
         /// <summary>
         /// Called from PlayerInputDispatcher.Update Postfix so KBM polling cannot zero out VR locomotion.
-        /// Only sends zero on transition to idle so keyboard WASD/Shift/Space stay usable for testing.
+        /// Writes PlayerMovable._runActionValue directly (avoiding vanilla _autoRun toggle conflict)
+        /// and forwards locomotion to PlayerAudio (footsteps/swimming) and PlayerShareState (co-op jump RPC).
         /// </summary>
         public static void ApplyContinuousLocomotion(PlayerInputDispatcher dispatcher)
         {
             var inst = _instance;
-            if (inst == null || dispatcher == null)
+            if (inst == null || dispatcher == null || VRVehicleController.IsDriving)
                 return;
 
-            var movable = s_DispatcherMovableField?.GetValue(dispatcher) as PlayerMovable
-                       ?? dispatcher.GetComponent<PlayerMovable>();
+            var movable = s_DispatcherMovableRef != null
+                ? s_DispatcherMovableRef(dispatcher)
+                : dispatcher.GetComponent<PlayerMovable>();
             if (movable == null)
                 return;
 
-            // 1. Move
+            var audio = s_DispatcherAudioRef != null
+                ? s_DispatcherAudioRef(dispatcher)
+                : dispatcher.GetComponent<PlayerAudio>();
+
+            var shareState = s_DispatcherShareStateRef != null
+                ? s_DispatcherShareStateRef(dispatcher)
+                : dispatcher.GetComponent<PlayerShareState>();
+
+            // 1. Move (PlayerMovable + PlayerAudio footsteps/swimming)
             if (inst._vrMoveActive)
             {
                 s_InputOnMove?.Invoke(movable, inst._currentMoveInput);
+                if (audio != null) s_AudioInputOnMove?.Invoke(audio, inst._currentMoveInput);
                 inst._vrWasMoving = true;
             }
             else if (inst._vrWasMoving)
             {
                 s_InputOnMove?.Invoke(movable, Vector2.zero);
+                if (audio != null) s_AudioInputOnMove?.Invoke(audio, Vector2.zero);
                 inst._vrWasMoving = false;
             }
 
-            // 2. Sprint
+            // 2. Sprint (direct FieldRef write bypasses vanilla ControlOption.autoRun toggle conflict)
             bool wantRun = inst._sprintToggled && inst._vrMoveActive;
             if (wantRun)
             {
-                s_InputOnRun?.Invoke(movable, 1f);
+                if (s_MovableRunActionRef != null) s_MovableRunActionRef(movable) = 1f;
+                if (s_MovableRunRawRef != null) s_MovableRunRawRef(movable) = 1f;
+                if (audio != null) s_AudioInputOnRun?.Invoke(audio, 1f);
                 inst._vrWasRunning = true;
             }
             else if (inst._vrWasRunning)
             {
-                s_InputOnRun?.Invoke(movable, 0f);
+                if (s_MovableRunActionRef != null) s_MovableRunActionRef(movable) = 0f;
+                if (s_MovableRunRawRef != null) s_MovableRunRawRef(movable) = 0f;
+                if (audio != null) s_AudioInputOnRun?.Invoke(audio, 0f);
                 inst._vrWasRunning = false;
             }
 
-            // 3. Jump / Jetpack
+            // 3. Jump / Jetpack (PlayerMovable + rising-edge PlayerShareState co-op jump RPC)
             if (inst._jumpHeld)
             {
                 s_InputOnJump?.Invoke(movable, 1f);
+                if (inst._vrJumpEdgePending && shareState != null)
+                {
+                    s_ShareStateInputOnJump?.Invoke(shareState, 1f);
+                }
+                inst._vrJumpEdgePending = false;
                 inst._vrWasJumping = true;
             }
             else if (inst._vrWasJumping)
             {
                 s_InputOnJump?.Invoke(movable, 0f);
+                if (shareState != null) s_ShareStateInputOnJump?.Invoke(shareState, 0f);
+                inst._vrJumpEdgePending = false;
                 inst._vrWasJumping = false;
             }
         }

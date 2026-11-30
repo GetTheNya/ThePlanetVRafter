@@ -71,6 +71,7 @@ namespace ThePlanetVRafter.VR
         public static InputDevice DominantDevice => IsLeftHanded ? LeftDevice : RightDevice;
         public static InputDevice OffhandDevice => IsLeftHanded ? RightDevice : LeftDevice;
         public static bool IsDominantHandTracked => IsLeftHanded ? IsLeftHandTracked : IsRightHandTracked;
+        public static bool IsOffhandTracked => IsLeftHanded ? IsRightHandTracked : IsLeftHandTracked;
 
         public static readonly Vector3 LeftRestPosition = new Vector3(-0.2f, -0.15f, 0.45f);
         public static readonly Vector3 RightRestPosition = new Vector3(0.2f, -0.15f, 0.45f);

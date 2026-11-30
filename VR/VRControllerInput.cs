@@ -220,6 +220,32 @@ namespace ThePlanetVRafter.VR
             return false;
         }
 
+        public static float ReadTriggerValue(XRNode node, InputDevice device)
+        {
+            if (device.isValid)
+            {
+                if (device.TryGetFeatureValue(CommonUsages.trigger, out float val))
+                    return Mathf.Clamp01(val);
+                if (device.TryGetFeatureValue(CommonUsages.triggerButton, out bool pressed) && pressed)
+                    return 1f;
+            }
+
+            var cache = GetCache(node);
+            if (cache != null)
+            {
+                try
+                {
+                    if (cache.TriggerAxis != null)
+                        return Mathf.Clamp01(cache.TriggerAxis.ReadValue());
+                    if (cache.TriggerButton != null && cache.TriggerButton.isPressed)
+                        return 1f;
+                }
+                catch { }
+            }
+
+            return 0f;
+        }
+
         public static bool ReadGripPressed(XRNode node, InputDevice device, float threshold = GripPressThreshold)
         {
             if (device.isValid)
