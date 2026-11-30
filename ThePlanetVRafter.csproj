@@ -7,8 +7,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <GameDir Condition="'$(GameDir)' == ''">D:\Games\The Planet Crafter</GameDir>
-    <GameManagedDir>$(GameDir)\Planet Crafter_Data\Managed</GameManagedDir>
-    <PluginsDir>$(GameDir)\BepInEx\plugins\ThePlanetVRafter</PluginsDir>
+    <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(GameDir)\Planet Crafter_Data\Managed</GameManagedDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -110,20 +109,5 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
-
-  <!-- Auto-deploy to game plugins folder on build -->
-  <Target Name="CopyToPlugins" AfterTargets="Build" Condition="Exists('$(GameDir)\BepInEx') And '$(NoAutoDeploy)' != 'true'">
-    <MakeDir Directories="$(PluginsDir)" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(PluginsDir)" />
-    <ItemGroup>
-      <NativeFiles Include="$(ProjectDir)Native\x64\*.*" />
-      <LibFiles Include="$(ProjectDir)Libs\*.*" />
-      <AssetBundleFiles Include="$(ProjectDir)Assets\*.*" />
-    </ItemGroup>
-    <Copy SourceFiles="@(NativeFiles)" DestinationFolder="$(PluginsDir)" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="@(LibFiles)" DestinationFolder="$(PluginsDir)" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="@(AssetBundleFiles)" DestinationFolder="$(PluginsDir)" SkipUnchangedFiles="true" />
-    <Message Importance="high" Text="Copied $(TargetFileName), native files, libs, and Assets to $(PluginsDir)" />
-  </Target>
 
 </Project>

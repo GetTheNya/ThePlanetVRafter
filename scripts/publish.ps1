@@ -1,6 +1,6 @@
 param(
     [string]$Configuration = "Release",
-    [string]$Version = "0.1.0",
+    [string]$Version = "",
     [switch]$Debug,
     [switch]$Both
 )
@@ -10,6 +10,50 @@ $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $projectDir = Resolve-Path (Join-Path $scriptDir "..")
 Set-Location $projectDir
+
+function Resolve-Version {
+    param([string]$ExplicitVersion)
+
+    $candidate = $ExplicitVersion
+
+    if ([string]::IsNullOrWhiteSpace($candidate)) {
+        if ($env:GITHUB_REF_NAME -and ($env:GITHUB_REF_TYPE -eq "tag" -or $env:GITHUB_REF -like "refs/tags/*")) {
+            $candidate = $env:GITHUB_REF_NAME
+        }
+    }
+
+    if ([string]::IsNullOrWhiteSpace($candidate)) {
+        try {
+            $tag = (git describe --tags --exact-match 2>$null | Select-Object -First 1)
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($tag)) {
+                $candidate = $tag.Trim()
+            }
+        } catch {}
+    }
+
+    if ([string]::IsNullOrWhiteSpace($candidate)) {
+        try {
+            $tag = (git describe --tags --abbrev=0 2>$null | Select-Object -First 1)
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($tag)) {
+                $candidate = $tag.Trim()
+            }
+        } catch {}
+    }
+
+    if ([string]::IsNullOrWhiteSpace($candidate)) {
+        $candidate = "0.1.0"
+    }
+
+    $candidate = $candidate.Trim() -replace '^[vV]', ''
+    if ([string]::IsNullOrWhiteSpace($candidate)) {
+        $candidate = "0.1.0"
+    }
+
+    return $candidate
+}
+
+$Version = Resolve-Version -ExplicitVersion $Version
+Write-Host "=== Resolved package version: v$Version ===" -ForegroundColor Cyan
 
 $distDir = Join-Path $projectDir "dist"
 if (-not (Test-Path $distDir)) {
@@ -30,14 +74,18 @@ function Build-And-Package {
     $zipName = "ThePlanetVRafter-v$Version$zipSuffix.zip"
     $zipPath = Join-Path $distDir $zipName
 
-    Write-Host "`n=== Building The Planet VRafter ($Config) ===" -ForegroundColor Cyan
+    Write-Host "`n=== Building The Planet VRafter v$Version ($Config) ===" -ForegroundColor Cyan
 
     $builtDll = "$projectDir\bin\$Config\netstandard2.1\ThePlanetVRafter.dll"
     if (Test-Path $builtDll) {
         Remove-Item $builtDll -Force
     }
 
-    dotnet build -c $Config -p:NoAutoDeploy=true
+    $buildArgs = @("build", "-c", $Config)
+    if ($Version -match '^\d+\.\d+\.\d+') {
+        $buildArgs += "-p:Version=$Version"
+    }
+    & dotnet @buildArgs
 
     if ($LASTEXITCODE -ne 0) {
         Write-Host "=== Build failed for $Config (exit code $LASTEXITCODE). Aborting ZIP creation. ===" -ForegroundColor Red

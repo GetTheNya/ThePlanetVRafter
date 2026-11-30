@@ -2,11 +2,40 @@
 set -euo pipefail
 
 CONFIGURATION="${1:-Release}"
-VERSION="${2:-0.1.0}"
+EXPLICIT_VERSION="${2:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${PROJECT_DIR}"
+
+resolve_version() {
+    local candidate="${1:-}"
+
+    if [ -z "${candidate}" ] && [ -n "${GITHUB_REF_NAME:-}" ]; then
+        if [ "${GITHUB_REF_TYPE:-}" = "tag" ] || [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+            candidate="${GITHUB_REF_NAME}"
+        fi
+    fi
+
+    if [ -z "${candidate}" ]; then
+        candidate="$(git describe --tags --exact-match 2>/dev/null || true)"
+    fi
+
+    if [ -z "${candidate}" ]; then
+        candidate="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+    fi
+
+    if [ -z "${candidate}" ]; then
+        candidate="0.1.0"
+    fi
+
+    candidate="${candidate#v}"
+    candidate="${candidate#V}"
+    echo "${candidate:-0.1.0}"
+}
+
+VERSION="$(resolve_version "${EXPLICIT_VERSION}")"
+echo "=== Resolved package version: v${VERSION} ==="
 
 build_and_package() {
     local config="$1"
@@ -26,8 +55,12 @@ build_and_package() {
     local staging_dir="${dist_dir}/staging_${config}"
     local zip_path="${dist_dir}/ThePlanetVRafter-v${VERSION}${zip_suffix}.zip"
 
-    echo "=== Building The Planet VRafter (${config}) ==="
-    dotnet build -c "${config}" -p:NoAutoDeploy=true
+    echo "=== Building The Planet VRafter v${VERSION} (${config}) ==="
+    local build_args=(-c "${config}")
+    if [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+        build_args+=("-p:Version=${VERSION}")
+    fi
+    dotnet build "${build_args[@]}"
 
     rm -rf "${staging_dir}" "${zip_path}"
     mkdir -p "${dist_dir}" "${staging_dir}"

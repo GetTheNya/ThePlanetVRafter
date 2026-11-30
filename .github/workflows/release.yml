@@ -1,0 +1,55 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout Planet Crafter Managed DLLs
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.GAME_MANAGED_REPO }}
+          token: ${{ secrets.GAME_MANAGED_TOKEN }}
+          path: _game_libs
+          sparse-checkout: planet-crafter
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Resolve Planet Crafter Managed DLLs
+        shell: pwsh
+        run: |
+          $asm = Get-ChildItem -Path "$env:GITHUB_WORKSPACE\_game_libs\planet-crafter" -Filter "Assembly-CSharp.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $asm) {
+              Write-Error "Assembly-CSharp.dll was not found under '_game_libs/planet-crafter' in GAME_MANAGED_REPO."
+              exit 1
+          }
+          Write-Host "Found Managed DLLs in: $($asm.Directory.FullName)"
+          "GameManagedDir=$($asm.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build and package Release & Debug
+        shell: pwsh
+        run: |
+          .\scripts\publish.ps1 -Both
+
+      - name: Upload GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/ThePlanetVRafter-*.zip
