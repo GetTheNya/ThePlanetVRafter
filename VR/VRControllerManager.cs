@@ -274,6 +274,7 @@ namespace ThePlanetVRafter.VR
             if (inactiveTrigger && !_prevInactiveTrigger)
             {
                 _activeUiLaserNode = inactiveHand.Node;
+                VRHaptics.PulseUiHandOff(_activeUiLaserNode);
 
                 if (inactiveHand.Target != null && inactiveHand.Target.TryGetComponent<VRLaserPointer>(out var newLaser))
                 {

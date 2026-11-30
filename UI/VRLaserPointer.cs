@@ -57,6 +57,8 @@ namespace ThePlanetVRafter.UI
         private bool _wasGripPressed;
         private bool _gripUsedAsModifier;
         private GameObject? _gripPressedHover;
+        private GameObject? _lastHapticHoverTarget;
+        private float _lastSliderHapticValue;
 
         public void SuppressTriggerUntilRelease()
         {
@@ -421,6 +423,16 @@ namespace ThePlanetVRafter.UI
             // Handle Hover (Enter / Exit) across ancestor hierarchy (matches Unity PointerInputModule)
             HandlePointerExitAndEnter(pointerData, currentHover);
 
+            GameObject? interactiveHover = ResolveInteractiveHoverTarget(currentHover);
+            if (interactiveHover != _lastHapticHoverTarget)
+            {
+                _lastHapticHoverTarget = interactiveHover;
+                if (interactiveHover != null)
+                {
+                    VRHaptics.PulseUiHover(_node);
+                }
+            }
+
             // Thumbstick controls in UI:
             // - Stick X on hovered Slider: adjust slider value without hand-dragging
             // - Stick Y: smooth scroll ScrollRect (locked while hovering a Slider to prevent accidental scroll)
@@ -462,6 +474,11 @@ namespace ThePlanetVRafter.UI
                 _wasTriggerPressed = true;
                 if (currentHover != null)
                 {
+                    if (interactiveHover != null && hitCanvas != VRVirtualKeyboard.ActiveCanvas)
+                    {
+                        VRHaptics.PulseUiClick(_node);
+                    }
+
                     _currentPressedObject = ExecuteEvents.GetEventHandler<IPointerDownHandler>(currentHover)
                                          ?? ExecuteEvents.GetEventHandler<IPointerClickHandler>(currentHover)
                                          ?? currentHover;
@@ -504,6 +521,10 @@ namespace ThePlanetVRafter.UI
                     if (_isDragging)
                     {
                         ExecuteEvents.Execute(_currentDragObject, pointerData, ExecuteEvents.dragHandler);
+                        if (_currentDragObject.TryGetComponent<Slider>(out var dragSlider))
+                        {
+                            EmitSliderHapticIfStepped(dragSlider);
+                        }
                     }
                 }
             }
@@ -533,6 +554,7 @@ namespace ThePlanetVRafter.UI
                         pointerData.pressPosition = pointerData.position;
                         pointerData.clickCount = 1;
                         ExecuteEvents.Execute(clickHandler, pointerData, ExecuteEvents.pointerClickHandler);
+                        VRHaptics.PulseUiRightClick(_node);
                         pointerData.button = PointerEventData.InputButton.Left;
                     }
                 }
@@ -548,6 +570,7 @@ namespace ThePlanetVRafter.UI
                 _activeStickSlider = hoveredSlider;
                 _sliderStickHeld = false;
                 _sliderRepeatTimer = 0f;
+                _lastSliderHapticValue = hoveredSlider != null ? hoveredSlider.value : 0f;
             }
 
             if (hoveredSlider == null)
@@ -597,10 +620,13 @@ namespace ThePlanetVRafter.UI
                 float delta = scaledX * range * 0.22f * Time.unscaledDeltaTime;
                 hoveredSlider.value = Mathf.Clamp(hoveredSlider.value + delta, hoveredSlider.minValue, hoveredSlider.maxValue);
             }
+
+            EmitSliderHapticIfStepped(hoveredSlider);
         }
 
         private void ReleaseHoverAndPress()
         {
+            _lastHapticHoverTarget = null;
             _wasGripPressed = false;
             _gripUsedAsModifier = false;
             _gripPressedHover = null;
@@ -808,6 +834,37 @@ namespace ThePlanetVRafter.UI
         {
             HasValidHit = false;
             LastHitCanvas = null;
+        }
+
+        private static GameObject? ResolveInteractiveHoverTarget(GameObject? rawHover)
+        {
+            if (rawHover == null)
+                return null;
+
+            GameObject? target = ExecuteEvents.GetEventHandler<IPointerClickHandler>(rawHover)
+                              ?? ExecuteEvents.GetEventHandler<IPointerDownHandler>(rawHover);
+
+            if (target == null)
+                return null;
+
+            if (target.TryGetComponent<Selectable>(out var sel) && !sel.IsInteractable())
+                return null;
+
+            return target;
+        }
+
+        private void EmitSliderHapticIfStepped(Slider slider)
+        {
+            float range = slider.maxValue - slider.minValue;
+            if (range <= 0f)
+                return;
+
+            float threshold = slider.wholeNumbers ? 0.5f : Mathf.Max(range * 0.035f, 0.0001f);
+            if (Mathf.Abs(slider.value - _lastSliderHapticValue) >= threshold)
+            {
+                _lastSliderHapticValue = slider.value;
+                VRHaptics.PulseUiSliderTick(_node);
+            }
         }
     }
 }

@@ -125,6 +125,11 @@ namespace ThePlanetVRafter.Config {
         public static ConfigEntry<float> VehicleSeatHeightOffset { get; private set; } = null!;
         public static ConfigEntry<float> VehicleSeatForwardOffset { get; private set; } = null!;
 
+        // --- Haptics ---
+        public static ConfigEntry<bool> EnableHaptics { get; private set; } = null!;
+        public static ConfigEntry<float> HapticsIntensity { get; private set; } = null!;
+        public static ConfigEntry<bool> EnableUiHaptics { get; private set; } = null!;
+
         // --- Gameplay & Controls ---
         public static ConfigEntry<bool> HoldToMine { get; private set; } = null!;
         public static ConfigEntry<Handedness> DominantHand { get; private set; } = null!;
@@ -466,6 +471,34 @@ namespace ThePlanetVRafter.Config {
                 new ConfigDescription("Forward/back seating offset inside the Nomad Rover cabin (meters).",
                     new AcceptableValueRange<float>(-0.4f, 0.4f),
                     new VRUiOption("Vehicles", "Rover Seat Forward", 175, step: 0.02f, format: "{0:+0.00;-0.00;0.00} m"))
+            );
+
+            // 10. Haptics
+            EnableHaptics = config.Bind(
+                "Haptics",
+                "EnableHaptics",
+                true,
+                new ConfigDescription("Master toggle for OpenXR controller haptic feedback.",
+                    null,
+                    new VRUiOption("VR Haptics", "Enable Haptics", 250))
+            );
+
+            HapticsIntensity = config.Bind(
+                "Haptics",
+                "HapticsIntensity",
+                1.0f,
+                new ConfigDescription("Global haptic feedback strength multiplier.",
+                    new AcceptableValueRange<float>(0.1f, 1.5f),
+                    new VRUiOption("VR Haptics", "Haptics Intensity", 260, step: 0.05f, format: "{0:0}%", displayMultiplier: 100f))
+            );
+
+            EnableUiHaptics = config.Bind(
+                "Haptics",
+                "EnableUiHaptics",
+                true,
+                new ConfigDescription("Enables crisp micro-clicks when hovering and clicking UI buttons, inventory slots, sliders, and virtual keyboard keys.",
+                    null,
+                    new VRUiOption("VR Haptics", "UI Hover & Click Haptics", 270))
             );
         }
     }

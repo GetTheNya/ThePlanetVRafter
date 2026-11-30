@@ -74,6 +74,14 @@ namespace ThePlanetVRafter.VR
         private float _cockpitYawOffset;
         private Quaternion _smoothedTilt = Quaternion.identity;
 
+        private float _airborneTime;
+        private bool _wasGrounded = true;
+        private Rigidbody? _vehicleRb;
+        private Vector3 _prevVehicleVelocity;
+        private bool _hasPrevVehicleVelocity;
+        private float _lastImpactHapticTime;
+        private float _ignoreImpactUntil;
+
         // Continuous VR driving inputs (set by VRInputManager each frame)
         private float _vrThrottle;
         private float _vrBrake;
@@ -219,6 +227,10 @@ namespace ThePlanetVRafter.VR
             _activeControl = control;
             _fpsTransform = s_FpsRef != null ? s_FpsRef(control) : null;
             _vehicleTarget = s_TargetRef != null ? s_TargetRef(control) : control.GetComponentInParent<VehicleController>();
+            _vehicleRb = _vehicleTarget != null ? _vehicleTarget.GetComponent<Rigidbody>() : null;
+            _hasPrevVehicleVelocity = false;
+            _prevVehicleVelocity = Vector3.zero;
+            _ignoreImpactUntil = Time.unscaledTime + 0.25f;
             _shareData = s_ShareDataRef != null ? s_ShareDataRef(control) : null;
             _thirdPersonView = player.GetPlayerThirdPersonView();
             _cockpitYawOffset = 0f;
@@ -240,6 +252,10 @@ namespace ThePlanetVRafter.VR
             CalibrateDriverPose(alignYaw: true);
             UpdateRigInCockpit();
 
+            _airborneTime = 0f;
+            _wasGrounded = true;
+            VRHaptics.PulseVehicleAction(0.24f, 0.045f);
+
             _log?.LogInfo($"[VRVehicleController] Entered Nomad Rover VR cockpit (fps={(_fpsTransform != null ? _fpsTransform.name : "null")}, hiddenRenderers={_hiddenFullModelRenderers.Count}).");
         }
 
@@ -249,10 +265,14 @@ namespace ThePlanetVRafter.VR
 
             RestoreLocalFullModelRenderers();
             ClearDrivingInputsInternal();
+            VRHaptics.SetVehicleRumble(0f, false);
 
             _activeControl = null;
             _fpsTransform = null;
             _vehicleTarget = null;
+            _vehicleRb = null;
+            _hasPrevVehicleVelocity = false;
+            _prevVehicleVelocity = Vector3.zero;
             _shareData = null;
             _thirdPersonView = null;
             _cockpitYawOffset = 0f;
@@ -260,6 +280,7 @@ namespace ThePlanetVRafter.VR
 
             if (wasActive)
             {
+                VRHaptics.PulseVehicleAction(0.18f, 0.035f);
                 _log?.LogInfo("[VRVehicleController] Exited Nomad Rover VR cockpit.");
                 if (recenterPlayer)
                 {
@@ -341,6 +362,63 @@ namespace ThePlanetVRafter.VR
             }
         }
 
+        private void FixedUpdate()
+        {
+            if (VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized)
+                return;
+
+            if (_activeControl == null || _vehicleRb == null || !_activeControl.enabled)
+            {
+                _hasPrevVehicleVelocity = false;
+                return;
+            }
+
+            if (VRInputManager.IsUiMode || _vehicleRb.isKinematic || Time.timeScale <= 0f)
+            {
+                _hasPrevVehicleVelocity = false;
+                return;
+            }
+
+            Vector3 currentVel = _vehicleRb.linearVelocity;
+            if (!_hasPrevVehicleVelocity)
+            {
+                _prevVehicleVelocity = currentVel;
+                _hasPrevVehicleVelocity = true;
+                return;
+            }
+
+            Vector3 deltaV = currentVel - _prevVehicleVelocity;
+            _prevVehicleVelocity = currentVel;
+
+            float now = Time.unscaledTime;
+            if (now < _ignoreImpactUntil || now - _lastImpactHapticTime < 0.18f)
+                return;
+
+            float dt = Time.fixedDeltaTime;
+            float horizJolt = Mathf.Sqrt(deltaV.x * deltaV.x + deltaV.z * deltaV.z);
+            float vertJolt = Mathf.Abs(deltaV.y);
+
+            float horizThreshold = Mathf.Max(1.35f, 35f * dt);
+            float vertThreshold = Mathf.Max(2.2f, 45f * dt);
+
+            float peakJolt = 0f;
+            if (horizJolt >= horizThreshold)
+            {
+                peakJolt = horizJolt;
+            }
+            if (vertJolt >= vertThreshold && vertJolt > peakJolt)
+            {
+                peakJolt = vertJolt;
+            }
+
+            if (peakJolt > 0f)
+            {
+                float intensity = Mathf.InverseLerp(1.35f, 11.0f, peakJolt);
+                VRHaptics.PulseVehicleImpact(intensity);
+                _lastImpactHapticTime = now;
+            }
+        }
+
         private void LateUpdate()
         {
             if (VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized)
@@ -365,6 +443,7 @@ namespace ThePlanetVRafter.VR
             }
 
             UpdateRigInCockpit();
+            UpdateVehicleHaptics();
         }
 
         private void UpdateRigInCockpit()
@@ -479,6 +558,7 @@ namespace ThePlanetVRafter.VR
             }
 
             VRGameContext.GetActivePlayer()?.GetMultitool()?.SwitchOffLight();
+            VRHaptics.PulseVehicleAction(0.16f, 0.022f);
         }
 
         public static void TriggerResetVehicle()
@@ -486,7 +566,51 @@ namespace ThePlanetVRafter.VR
             if (_instance == null || !IsDriving || _instance._activeControl == null)
                 return;
 
+            _instance._hasPrevVehicleVelocity = false;
+            _instance._ignoreImpactUntil = Time.unscaledTime + 0.35f;
             s_ResetVehicle?.Invoke(_instance._activeControl);
+            VRHaptics.PulseVehicleAction(0.32f, 0.06f);
+        }
+
+        private void UpdateVehicleHaptics()
+        {
+            if (_vehicleTarget == null)
+            {
+                VRHaptics.SetVehicleRumble(0f, false);
+                return;
+            }
+
+            bool anyGrounded = false;
+            var wheels = _vehicleTarget.wheelData;
+            if (wheels != null)
+            {
+                for (int i = 0; i < wheels.Length; i++)
+                {
+                    if (wheels[i].grounded)
+                    {
+                        anyGrounded = true;
+                        break;
+                    }
+                }
+            }
+
+            if (anyGrounded)
+            {
+                if (!_wasGrounded && _airborneTime > 0.22f && Time.unscaledTime - _lastImpactHapticTime >= 0.18f)
+                {
+                    VRHaptics.PulseVehicleLanding(Mathf.Clamp01(_airborneTime * 1.1f));
+                    _lastImpactHapticTime = Time.unscaledTime;
+                }
+                _airborneTime = 0f;
+            }
+            else
+            {
+                _airborneTime += Time.deltaTime;
+            }
+            _wasGrounded = anyGrounded;
+
+            float speedNorm = Mathf.Clamp01(Mathf.Abs(_vehicleTarget.speed) / 20f);
+            VRHaptics.SetVehicleRumble(speedNorm, anyGrounded);
         }
 
         public static bool TryComputeVrThrottleAndBrake(ActionTakeControl control, out float throttleInput, out float brakeInput)

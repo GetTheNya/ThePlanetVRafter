@@ -80,18 +80,43 @@ namespace ThePlanetVRafter.Patches
 
     /// <summary>
     /// Blocks PlayerCameraShake in VR so asteroid impacts never shake the HMD
-    /// or throw NullReferenceException inside StopShaking().
+    /// or throw NullReferenceException inside StopShaking(), converting the shake
+    /// intensity into dual-hand seismic VR haptics instead.
     /// </summary>
     [HarmonyPatch(typeof(PlayerCameraShake))]
     public static class PlayerCameraShakePatch
     {
         [HarmonyPatch("SetShaking")]
         [HarmonyPrefix]
-        public static bool SetShaking_Prefix() => !(Plugin.IsVrEnabled && VRManager.IsInitialized);
+        public static bool SetShaking_Prefix(PlayerCameraShake __instance, float shakeValue, float decreaseValue)
+        {
+            if (Plugin.IsVrEnabled && VRManager.IsInitialized)
+            {
+                var activePlayer = VRGameContext.GetActivePlayer();
+                if (activePlayer != null && __instance != null && __instance.gameObject == activePlayer.gameObject)
+                {
+                    VRHaptics.NotifyCameraShake(shakeValue, decreaseValue);
+                }
+                return false;
+            }
+            return true;
+        }
 
         [HarmonyPatch("StopShaking")]
         [HarmonyPrefix]
-        public static bool StopShaking_Prefix() => !(Plugin.IsVrEnabled && VRManager.IsInitialized);
+        public static bool StopShaking_Prefix(PlayerCameraShake __instance)
+        {
+            if (Plugin.IsVrEnabled && VRManager.IsInitialized)
+            {
+                var activePlayer = VRGameContext.GetActivePlayer();
+                if (activePlayer != null && __instance != null && __instance.gameObject == activePlayer.gameObject)
+                {
+                    VRHaptics.StopCameraShake();
+                }
+                return false;
+            }
+            return true;
+        }
     }
 
     /// <summary>

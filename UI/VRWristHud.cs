@@ -478,6 +478,7 @@ namespace ThePlanetVRafter.UI
 
             // Glance activation check (tight cone so lowering wrist or looking forward hides it)
             bool wantVisible = !VRConfig.WristHudGlanceOnly.Value;
+            bool wasGlanceOpen = _glanceOpen;
             if (!wantVisible && cam != null && _watchRect != null)
             {
                 Vector3 watchPos = _watchRect.position;
@@ -503,6 +504,10 @@ namespace ThePlanetVRafter.UI
                         if (facingDot > 0.62f && gazeDot > 0.78f && dist < 0.68f)
                             _glanceOpen = true;
                     }
+                }
+                if (_glanceOpen && !wasGlanceOpen)
+                {
+                    VRHaptics.PulseWatchWake();
                 }
                 wantVisible = _glanceOpen;
             }
@@ -627,6 +632,7 @@ namespace ThePlanetVRafter.UI
                 if (Mathf.Abs(dx) > 55f && now - _lastGestureTime > 0.35f)
                 {
                     SetActivePage(_activePage == 0 ? 1 : 0);
+                    VRHaptics.PulseWatchTap();
                     _lastGestureTime = now;
                     _tipSwipeTracking = false;
                 }
@@ -641,6 +647,7 @@ namespace ThePlanetVRafter.UI
 
         private void ExecuteWatchButton(int index)
         {
+            VRHaptics.PulseWatchTap();
             switch (index)
             {
                 case 0:

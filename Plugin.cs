@@ -96,6 +96,7 @@ namespace ThePlanetVRafter
             VRUIManager.Initialize(Logger);
             VRCameraController.Initialize(Logger);
             VRControllerManager.Initialize(Logger);
+            VRHaptics.Initialize(Logger);
             VRMultitoolController.Initialize(Logger);
             VRWristHud.Initialize(Logger);
             VRVirtualKeyboard.Initialize(Logger);
@@ -121,6 +122,7 @@ namespace ThePlanetVRafter
             VRVirtualKeyboard.Shutdown();
             VRWristHud.Shutdown();
             VRMultitoolController.Shutdown();
+            VRHaptics.Shutdown();
             VRControllerManager.Shutdown();
             VRLaserPointer.Shutdown();
             VRUIManager.Shutdown();

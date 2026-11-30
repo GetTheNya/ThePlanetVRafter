@@ -26,6 +26,7 @@ namespace ThePlanetVRafter.VR
 
         private bool _isAiming;
         private bool _hasValidTarget;
+        private bool _prevHasValidTarget;
         private Vector3 _validLandingPoint;
 
         private LineRenderer? _arcLine;
@@ -99,6 +100,7 @@ namespace ThePlanetVRafter.VR
 
             _instance._isAiming = true;
             _instance._hasValidTarget = false;
+            _instance._prevHasValidTarget = false;
             _instance.EnsureReticlesSpawned();
         }
 
@@ -109,6 +111,7 @@ namespace ThePlanetVRafter.VR
 
             _instance._isAiming = false;
             _instance._hasValidTarget = false;
+            _instance._prevHasValidTarget = false;
             _instance.HideVisuals();
         }
 
@@ -122,6 +125,7 @@ namespace ThePlanetVRafter.VR
 
             _instance._isAiming = false;
             _instance._hasValidTarget = false;
+            _instance._prevHasValidTarget = false;
             _instance.HideVisuals();
 
             if (shouldTeleport)
@@ -357,6 +361,11 @@ namespace ThePlanetVRafter.VR
             }
 
             _hasValidTarget = isValid;
+            if (isValid && !_prevHasValidTarget)
+            {
+                VRHaptics.PulseTeleportLock();
+            }
+            _prevHasValidTarget = isValid;
             if (isValid)
             {
                 _validLandingPoint = hitInfo.point;
@@ -531,6 +540,8 @@ namespace ThePlanetVRafter.VR
             {
                 fallDamage.ResetLastGroundPlace();
             }
+
+            VRHaptics.PulseTeleportExecute();
         }
 
         private static Quaternion ComputeValidReticleRotation(Vector3 hitNormal)

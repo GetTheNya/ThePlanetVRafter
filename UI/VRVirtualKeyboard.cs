@@ -480,6 +480,8 @@ namespace ThePlanetVRafter.UI
             if (!_isVisible || _targetField == null)
                 return;
 
+            VRHaptics.PulseKeyboardKey(VRControllerManager.ActiveUiLaserNode);
+
             if (def.Kind == KeyKind.Close)
             {
                 Close(deactivateField: true);

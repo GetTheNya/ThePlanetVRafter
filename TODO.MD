@@ -7,7 +7,7 @@
 | **3. 6DOF Gameplay & Multitool** | Detached multitool, hand raycasting, 6DOF building, hand flashlight | Core Complete (Physicality Pending) |
 | **4. VR UI & In-Game Settings** | Diegetic wrist HUD, native VR options tab, inventory ergonomics | Wrist HUD, Options, Ergonomics & Hand-Off Done |
 | **5. Game-Specific Mechanics** | Rover vehicle, jetpack flight, swimming, ladders, multiplayer sync | Rover, Jetpack Flight & Swimming Done |
-| **6. Comfort, Haptics & Performance** | Room-scale anti-clip, seated/standing mode, vignette, haptics, SPI | Not Started |
+| **6. Comfort, Haptics & Performance** | Room-scale anti-clip, seated/standing mode, vignette, haptics, SPI | OpenXR Haptics Done |
 
 ---
 
@@ -138,9 +138,9 @@
   - [ ] Soft peripheral darkening during fast sprint, sharp turns, jetpack flight, and rover driving.
   - [ ] Optional instantaneous micro-fade (Blink) on teleportation.
 * **OpenXR Haptic Feedback**:
-  - [ ] Haptic click on UI button hover, laser press, and teleport destination lock.
-  - [ ] Continuous rumble during mineral mining and deconstruction cutting.
-  - [ ] Heavy haptic jolt on nearby meteor strikes or health damage; heartbeat vibration when oxygen is critical.
+  - [x] Haptic click on UI button hover, laser press, virtual keyboard keys, wrist watch glance/tap, laser hand-off, and teleport destination lock/execute (`VRHaptics`, `VRLaserPointer`, `VRVirtualKeyboard`, `VRWristHud`, `VRControllerManager`, `VRTeleportController`).
+  - [x] Continuous textured rumble during mineral mining, deconstruction cutting, jetpack thrust, and Nomad Rover driving/suspension impacts (`VRHaptics`, `HapticsPatches`, `VRVehicleController`).
+  - [x] Heavy haptic jolt on nearby meteor/camera shake, health damage, fall impact, and death; physiological lub-dub heartbeat vibration when oxygen is critical, plus VR Haptics settings (`PlayerCameraShakePatch`, `HapticsPatches`, `VRConfig`).
 * **High-FPS Performance Optimization**:
   - [ ] **Single-Pass Instanced (SPI) Stereo Evaluation**: Investigate transitioning from MultiPass to SPI to halve CPU draw calls in complex bases.
   - [ ] **Event-Driven UI Optimization**: Replace periodic 400+ canvas searches in `VRUIManager` with Harmony event hooks on `UiWindow` instantiation and destruction.
