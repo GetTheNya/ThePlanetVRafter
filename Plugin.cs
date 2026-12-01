@@ -10,13 +10,6 @@ using ThePlanetVRafter.VR;
 
 namespace ThePlanetVRafter
 {
-    public static class MyPluginInfo
-    {
-        public const string PLUGIN_GUID = "com.getthenya.theplanetvrafter";
-        public const string PLUGIN_NAME = "The Planet VRafter";
-        public const string PLUGIN_VERSION = "0.1.0";
-    }
-
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
     public class Plugin : BaseUnityPlugin
     {
@@ -102,6 +95,8 @@ namespace ThePlanetVRafter
             VRWristHud.Initialize(Logger);
             VRVirtualKeyboard.Initialize(Logger);
             VRSetupWizard.Initialize(Logger);
+            VRUpdateChecker.Initialize(Logger);
+            VRMainMenuBadge.Initialize(Logger);
             VRTeleportController.Initialize(Logger);
             VRVehicleController.Initialize(Logger);
             VRInputManager.Initialize(Logger);
@@ -121,6 +116,8 @@ namespace ThePlanetVRafter
             VRVehicleController.Shutdown();
             Patches.PlayerMovableDirectionPatch.Shutdown();
             VRTeleportController.Shutdown();
+            VRMainMenuBadge.Shutdown();
+            VRUpdateChecker.Shutdown();
             VRSetupWizard.Shutdown();
             VRVirtualKeyboard.Shutdown();
             VRWristHud.Shutdown();

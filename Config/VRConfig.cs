@@ -87,6 +87,7 @@ namespace ThePlanetVRafter.Config {
         public static ConfigEntry<float> StartupDelay { get; private set; } = null!;
         public static ConfigEntry<OpenXRSettings.RenderMode> RenderMode { get; private set; } = null!;
         public static ConfigEntry<int> CompletedSetupVersion { get; private set; } = null!;
+        public static ConfigEntry<bool> CheckForUpdates { get; private set; } = null!;
 
         // --- Menus & Windows UI ---
         public static ConfigEntry<float> MenuDistance { get; private set; } = null!;
@@ -182,6 +183,15 @@ namespace ThePlanetVRafter.Config {
                 "CompletedSetupVersion",
                 0,
                 new ConfigDescription("Internal version of the completed first-time VR Quick Setup wizard. Set to 0 to show it again on next launch.")
+            );
+
+            CheckForUpdates = config.Bind(
+                "General",
+                "CheckForUpdates",
+                true,
+                new ConfigDescription("Checks GitHub once on game startup for newer stable releases of The Planet VRafter.",
+                    null,
+                    new VRUiOption("VR Mod & Updates", "Check for Updates on Startup", 400))
             );
 
             // 2. Menus & Windows UI

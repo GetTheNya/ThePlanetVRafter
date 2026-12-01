@@ -112,6 +112,13 @@ namespace ThePlanetVRafter.Core
             }
         }
 
+        public static bool IsBundleLoaded(string bundleName)
+        {
+            return !string.IsNullOrEmpty(bundleName) &&
+                   s_Bundles.TryGetValue(bundleName, out var entry) &&
+                   entry.Bundle != null;
+        }
+
         public static GameObject? LoadPrefab(string bundleName, string prefabName, bool unloadObjectsOnShutdown = true)
         {
             if (string.IsNullOrEmpty(bundleName) || string.IsNullOrEmpty(prefabName))

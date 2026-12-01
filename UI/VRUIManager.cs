@@ -186,6 +186,7 @@ namespace ThePlanetVRafter.UI
             }
 
             VRSetupWizard.Recenter();
+            VRMainMenuBadge.Recenter();
         }
     }
 }

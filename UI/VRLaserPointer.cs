@@ -290,6 +290,23 @@ namespace ThePlanetVRafter.UI
                         ref fallbackClosestDist,
                         ref fallbackHitWorld);
                 }
+
+                if (VRMainMenuBadge.IsVisible && VRMainMenuBadge.ActiveCanvas != null)
+                {
+                    EvaluateCanvasHit(
+                        ray,
+                        VRMainMenuBadge.ActiveCanvas,
+                        VRMainMenuBadge.ActiveRectTransform,
+                        VRMainMenuBadge.ActiveRaycaster,
+                        probePointerData,
+                        hasActiveContent: true,
+                        ref hitCanvas,
+                        ref closestDist,
+                        ref bestHitWorld,
+                        ref fallbackHitCanvas,
+                        ref fallbackClosestDist,
+                        ref fallbackHitWorld);
+                }
             }
 
             if (hitCanvas == null && fallbackHitCanvas != null)

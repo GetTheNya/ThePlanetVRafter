@@ -8,6 +8,16 @@
     <Nullable>enable</Nullable>
     <GameDir Condition="'$(GameDir)' == ''">D:\Games\The Planet Crafter</GameDir>
     <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(GameDir)\Planet Crafter_Data\Managed</GameManagedDir>
+
+    <!-- Version & GitHub repo (auto-populated from GitHub Actions tag push or -p:Version=...) -->
+    <ModDefaultVersion>0.1.0</ModDefaultVersion>
+    <ModGitHubRepo Condition="'$(ModGitHubRepo)' == '' And '$(GITHUB_REPOSITORY)' != ''">$(GITHUB_REPOSITORY)</ModGitHubRepo>
+    <ModGitHubRepo Condition="'$(ModGitHubRepo)' == ''">GetTheNya/ThePlanetVRafter</ModGitHubRepo>
+    <ModVersion Condition="'$(ModVersion)' == '' And '$(Version)' != ''">$(Version)</ModVersion>
+    <ModVersion Condition="'$(ModVersion)' == '' And '$(GITHUB_REF_TYPE)' == 'tag' And '$(GITHUB_REF_NAME)' != '' And $(GITHUB_REF_NAME.StartsWith('v'))">$(GITHUB_REF_NAME.Substring(1))</ModVersion>
+    <ModVersion Condition="'$(ModVersion)' == '' And '$(GITHUB_REF_TYPE)' == 'tag' And '$(GITHUB_REF_NAME)' != ''">$(GITHUB_REF_NAME)</ModVersion>
+    <ModVersion Condition="'$(ModVersion)' == ''">$(ModDefaultVersion)</ModVersion>
+    <Version>$(ModVersion)</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -63,6 +73,10 @@
       <HintPath>$(GameManagedDir)\UnityEngine.VideoModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.UnityWebRequestModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.UnityWebRequestModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="Unity.InputSystem">
       <HintPath>$(GameManagedDir)\Unity.InputSystem.dll</HintPath>
       <Private>false</Private>
@@ -109,5 +123,29 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+
+  <Target Name="GeneratePluginInfo" BeforeTargets="BeforeCompile;CoreCompile">
+    <PropertyGroup>
+      <_GeneratedPluginInfoFile>$(IntermediateOutputPath)MyPluginInfo.g.cs</_GeneratedPluginInfoFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PluginInfoLines Include="// &lt;auto-generated /&gt;" />
+      <_PluginInfoLines Include="namespace ThePlanetVRafter" />
+      <_PluginInfoLines Include="{" />
+      <_PluginInfoLines Include="    public static class MyPluginInfo" />
+      <_PluginInfoLines Include="    {" />
+      <_PluginInfoLines Include="        public const string PLUGIN_GUID = &quot;com.getthenya.theplanetvrafter&quot;%3B" />
+      <_PluginInfoLines Include="        public const string PLUGIN_NAME = &quot;The Planet VRafter&quot;%3B" />
+      <_PluginInfoLines Include="        public const string PLUGIN_VERSION = &quot;$(ModVersion)&quot;%3B" />
+      <_PluginInfoLines Include="        public const string GITHUB_REPO = &quot;$(ModGitHubRepo)&quot;%3B" />
+      <_PluginInfoLines Include="    }" />
+      <_PluginInfoLines Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_GeneratedPluginInfoFile)" Lines="@(_PluginInfoLines)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_GeneratedPluginInfoFile)" />
+      <FileWrites Include="$(_GeneratedPluginInfoFile)" />
+    </ItemGroup>
+  </Target>
 
 </Project>

@@ -42,9 +42,17 @@ namespace ThePlanetVRafter.UI
         private readonly List<Action> _syncCallbacks = new List<Action>(24);
         private bool _hasUnsavedSliderChanges;
         private float _nextSaveTime;
+        private TMP_Text? _updateStatusLabel;
+        private TMP_Text? _updateBtnLabel;
+        private TMP_Text? _githubBtnLabel;
 
         private const float SliderSaveDebounceSeconds = 0.4f;
         private const float RowHeight = 96f;
+#if DEBUG
+        private const string BuildFlavorTag = " [DEBUG]";
+#else
+        private const string BuildFlavorTag = "";
+#endif
 
         public static void EnsureInjected(OptionsPanel? panel)
         {
@@ -71,11 +79,14 @@ namespace ThePlanetVRafter.UI
 
         private void OnEnable()
         {
+            VRUpdateChecker.OnStatusChanged += RefreshUpdateRow;
             SyncAllControlsFromConfig();
+            RefreshUpdateRow();
         }
 
         private void OnDisable()
         {
+            VRUpdateChecker.OnStatusChanged -= RefreshUpdateRow;
             FlushConfigSave();
         }
 
@@ -226,6 +237,9 @@ namespace ThePlanetVRafter.UI
                         });
                 }
             }
+
+            // 4.5. Version, Manual Update Check & GitHub link
+            AddUpdateRows(content, dropdownTemplate ?? sliderTemplate ?? toggleTemplate, buttonTemplate);
 
             // 5. Footer note pointing power users to the .cfg file
             AddConfigFooterNote(content, headerTemplate);
@@ -543,6 +557,22 @@ namespace ThePlanetVRafter.UI
             string buttonText,
             Action onClick)
         {
+            AddActionButtonRow(content, rowTemplate, buttonTemplate, rowLabel, buttonText, onClick, out _, out _);
+        }
+
+        private void AddActionButtonRow(
+            Transform content,
+            GameObject? rowTemplate,
+            GameObject buttonTemplate,
+            string rowLabel,
+            string buttonText,
+            Action onClick,
+            out TMP_Text? labelOut,
+            out TMP_Text? buttonTextOut)
+        {
+            labelOut = null;
+            buttonTextOut = null;
+
             if (rowTemplate == null)
                 return;
 
@@ -557,6 +587,7 @@ namespace ThePlanetVRafter.UI
             {
                 label.text = rowLabel;
             }
+            labelOut = label;
 
             Transform buttonParent = oldControl != null && oldControl.transform.parent != null
                 ? oldControl.transform.parent
@@ -599,12 +630,63 @@ namespace ThePlanetVRafter.UI
             {
                 btnTxt.text = buttonText;
             }
+            buttonTextOut = btnTxt;
 
             if (actionBtnGo.TryGetComponent<Button>(out var btn))
             {
                 btn.interactable = true;
                 btn.onClick = new Button.ButtonClickedEvent();
                 btn.onClick.AddListener(() => onClick());
+            }
+        }
+
+        private void AddUpdateRows(Transform content, GameObject? rowTemplate, GameObject buttonTemplate)
+        {
+            if (rowTemplate == null)
+                return;
+
+            // Row 1: Current version + status + Check Now button
+            AddActionButtonRow(
+                content,
+                rowTemplate,
+                buttonTemplate,
+                $"Version v{MyPluginInfo.PLUGIN_VERSION}",
+                "Check Now",
+                VRUpdateChecker.CheckNow,
+                out _updateStatusLabel,
+                out _updateBtnLabel);
+
+            // Row 2: Open GitHub Releases page
+            AddActionButtonRow(
+                content,
+                rowTemplate,
+                buttonTemplate,
+                "GitHub Releases",
+                "Open Page",
+                VRUpdateChecker.OpenReleasesPage,
+                out _,
+                out _githubBtnLabel);
+
+            RefreshUpdateRow();
+        }
+
+        private void RefreshUpdateRow()
+        {
+            if (_updateStatusLabel != null)
+            {
+                _updateStatusLabel.text = $"Version v{MyPluginInfo.PLUGIN_VERSION}{BuildFlavorTag}  ({VRUpdateChecker.StatusSummary})";
+            }
+
+            if (_updateBtnLabel != null)
+            {
+                _updateBtnLabel.text = VRUpdateChecker.State == UpdateCheckState.Checking ? "Checking..." : "Check Now";
+            }
+
+            if (_githubBtnLabel != null)
+            {
+                _githubBtnLabel.text = VRUpdateChecker.State == UpdateCheckState.UpdateAvailable
+                    ? $"Get v{VRUpdateChecker.LatestVersion}"
+                    : "Open Page";
             }
         }
 
