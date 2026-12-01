@@ -209,6 +209,12 @@ namespace ThePlanetVRafter.VR
             _instance?.Enqueue(NodeToHand(node), 0.016f, 0.20f, 0.04f, 0f, EnvelopeShape.EaseOut, isUi: true);
         }
 
+        public static void PulseTestDemo()
+        {
+            if (!CanPlayHaptics()) return;
+            _instance?.Enqueue(HapticHand.Both, 0.14f, 0.58f, 0.12f, 0f, EnvelopeShape.TwoStageLock, isUi: true);
+        }
+
         // =====================================================================
         // PUBLIC API: WRIST WATCH & TELEPORT
         // =====================================================================

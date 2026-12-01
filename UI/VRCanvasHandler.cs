@@ -31,6 +31,7 @@ namespace ThePlanetVRafter.UI
         private Vector3 _anchorRigLocalForward = Vector3.forward;
         private bool _hudWasHidden;
         private bool _hiddenByMod;
+        private bool _hiddenByWizard;
         private int _lastHierarchyCount = -1;
         private float _nextSanitizeTime;
         private int _initialSanitizeFrames;
@@ -229,6 +230,21 @@ namespace ThePlanetVRafter.UI
                 SyncOverlayShadersIfHierarchyChanged();
                 PlaceFacingCamera(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
                 return;
+            }
+
+            if (VRSetupWizard.IsOpen)
+            {
+                if (_canvas.enabled)
+                {
+                    _canvas.enabled = false;
+                    _hiddenByWizard = true;
+                }
+                return;
+            }
+            else if (_hiddenByWizard)
+            {
+                _canvas.enabled = true;
+                _hiddenByWizard = false;
             }
 
             if (IsTooltipCanvas)

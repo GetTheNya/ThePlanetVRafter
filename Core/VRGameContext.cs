@@ -78,6 +78,9 @@ namespace ThePlanetVRafter.Core
 
         public static bool IsAnyWindowOrMenuOpen()
         {
+            if (VRSetupWizard.IsOpen)
+                return true;
+
             if (VRUIManager.IsIntroScene)
                 return true;
 

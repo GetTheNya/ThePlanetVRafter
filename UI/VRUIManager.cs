@@ -184,6 +184,8 @@ namespace ThePlanetVRafter.UI
                     handler.Recenter();
                 }
             }
+
+            VRSetupWizard.Recenter();
         }
     }
 }

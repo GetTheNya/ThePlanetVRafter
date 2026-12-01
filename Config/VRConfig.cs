@@ -86,6 +86,7 @@ namespace ThePlanetVRafter.Config {
         public static ConfigEntry<bool> RequireVrFlag { get; private set; } = null!;
         public static ConfigEntry<float> StartupDelay { get; private set; } = null!;
         public static ConfigEntry<OpenXRSettings.RenderMode> RenderMode { get; private set; } = null!;
+        public static ConfigEntry<int> CompletedSetupVersion { get; private set; } = null!;
 
         // --- Menus & Windows UI ---
         public static ConfigEntry<float> MenuDistance { get; private set; } = null!;
@@ -174,6 +175,13 @@ namespace ThePlanetVRafter.Config {
                 "RenderMode",
                 OpenXRSettings.RenderMode.MultiPass,
                 new ConfigDescription("Stereoscopic OpenXR rendering mode. MultiPass (required for flat game URP injection) or SinglePassInstanced.")
+            );
+
+            CompletedSetupVersion = config.Bind(
+                "General",
+                "CompletedSetupVersion",
+                0,
+                new ConfigDescription("Internal version of the completed first-time VR Quick Setup wizard. Set to 0 to show it again on next launch.")
             );
 
             // 2. Menus & Windows UI

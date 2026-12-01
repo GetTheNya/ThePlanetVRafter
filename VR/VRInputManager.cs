@@ -346,6 +346,19 @@ namespace ThePlanetVRafter.VR
 
         private void HandleMenuButtons(bool buttonB, bool buttonX, bool leftMenu)
         {
+            if (UI.VRSetupWizard.IsOpen)
+            {
+                if (buttonB && !_prevButtonB)
+                {
+                    UI.VRSetupWizard.HandleBackButton();
+                }
+                else if (leftMenu && !_prevLeftMenu)
+                {
+                    UI.VRSetupWizard.HandleMenuButton();
+                }
+                return;
+            }
+
             if (UI.VRUIManager.IsIntroScene)
                 return;
 

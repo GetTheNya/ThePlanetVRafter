@@ -164,6 +164,14 @@ namespace ThePlanetVRafter.UI
             _vrScrollRect = _vrScrollViewGo.GetComponent<ScrollRect>();
 
             // 4. Populate VR options from VRConfig SSOT tags
+            AddActionButtonRow(
+                content,
+                dropdownTemplate ?? sliderTemplate ?? toggleTemplate,
+                buttonTemplate,
+                "VR Quick Setup Wizard",
+                "Launch",
+                () => VRSetupWizard.Open(isFirstRun: false, onClosed: SyncAllControlsFromConfig));
+
             var options = CollectTaggedOptions();
             string? currentCategory = null;
             bool recenterAdded = false;
@@ -213,7 +221,7 @@ namespace ThePlanetVRafter.UI
                         "Calibrate",
                         () =>
                         {
-                            VRCameraController.CalibratePlayerHeight();
+                            VRCameraController.CalibratePlayerHeight(out _, out _);
                             SyncAllControlsFromConfig();
                         });
                 }

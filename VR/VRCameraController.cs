@@ -143,15 +143,18 @@ namespace ThePlanetVRafter.VR
             _instance._appliedPlayerHeight = newHeight;
         }
 
-        public static void CalibratePlayerHeight()
+        public static bool CalibratePlayerHeight(out float calibratedMeters, out bool measuredFromFloor)
         {
+            calibratedMeters = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight;
+            measuredFromFloor = false;
+
             var inst = _instance;
             if (inst == null)
-                return;
+                return false;
 
             Camera? cam = inst._playerCamera != null ? inst._playerCamera : inst._currentMenuCam;
             if (cam == null)
-                return;
+                return false;
 
             if (cam.TryGetComponent<VRHeadTracker>(out var tracker))
             {
@@ -174,37 +177,39 @@ namespace ThePlanetVRafter.VR
                         VRConfig.PlayerHeight.Value = measured;
                     }
 
+                    calibratedMeters = measured;
+                    measuredFromFloor = true;
                     _log?.LogInfo($"[VRCameraController] Auto-calibrated Standing PlayerHeight = {measured:F2} m (HMD eye Y = {hmdLocalY:F2} m).");
                 }
                 else
                 {
                     _log?.LogWarning($"[VRCameraController] Floor calibration skipped: HMD eye Y ({hmdLocalY:F2} m) is too low.");
+                    return false;
                 }
             }
             else
             {
-                _log?.LogInfo($"[VRCameraController] Calibrated Seated eye level to PlayerHeight = {(VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight):F2} m.");
+                _log?.LogInfo($"[VRCameraController] Calibrated Seated eye level to PlayerHeight = {calibratedMeters:F2} m.");
             }
 
-            // Re-align vertical height immediately without rotating the open Options menu away from the user
             Transform? rig = ActiveRig;
             if (rig != null && rig.name == "VRCameraRig" && !VRVehicleController.IsDriving)
             {
-                float height = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight;
-                float configuredEyeHeight = height - EyeToCrownOffset;
-
+                float configuredEyeHeight = calibratedMeters - EyeToCrownOffset;
                 Vector3 lp = rig.localPosition;
                 lp.y = VRManager.IsFloorOriginActive
                     ? (inst._playerFeetLocalY + (inst._vanillaEyeHeight - configuredEyeHeight))
                     : (inst._playerFeetLocalY + configuredEyeHeight - hmdLocalY);
 
                 rig.localPosition = lp;
-                inst._appliedPlayerHeight = height;
+                inst._appliedPlayerHeight = calibratedMeters;
             }
             else if (VRVehicleController.IsDriving)
             {
                 VRVehicleController.RecenterDriver(alignYaw: false);
             }
+
+            return true;
         }
 
         private void OnNativeTrackingOriginUpdated()

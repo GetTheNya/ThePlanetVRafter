@@ -230,39 +230,13 @@ namespace ThePlanetVRafter.UI
             EventSystem? currentEs = EventSystem.current;
             PointerEventData? probePointerData = currentEs != null ? GetOrCreateProbePointerData(currentEs) : null;
 
-            var handlers = VRUIManager.Handlers;
-            if (handlers.Count > 0)
-            {
-                for (int i = 0; i < handlers.Count; i++)
-                {
-                    var handler = handlers[i];
-                    if (handler == null) continue;
-                    var canvas = handler.Canvas;
-                    if (canvas == null || handler.IsTooltipCanvas || (handler.IsHud && !VRUIManager.IsIntroScene)) continue;
-
-                    EvaluateCanvasHit(
-                        ray,
-                        canvas,
-                        handler.RectTransform,
-                        handler.Raycaster,
-                        probePointerData,
-                        handler.HasActiveContent(),
-                        ref hitCanvas,
-                        ref closestDist,
-                        ref bestHitWorld,
-                        ref fallbackHitCanvas,
-                        ref fallbackClosestDist,
-                        ref fallbackHitWorld);
-                }
-            }
-
-            if (VRVirtualKeyboard.IsVisible && VRVirtualKeyboard.ActiveCanvas != null)
+            if (VRSetupWizard.IsOpen && VRSetupWizard.ActiveCanvas != null)
             {
                 EvaluateCanvasHit(
                     ray,
-                    VRVirtualKeyboard.ActiveCanvas,
-                    VRVirtualKeyboard.ActiveRectTransform,
-                    VRVirtualKeyboard.ActiveRaycaster,
+                    VRSetupWizard.ActiveCanvas,
+                    VRSetupWizard.ActiveRectTransform,
+                    VRSetupWizard.ActiveRaycaster,
                     probePointerData,
                     hasActiveContent: true,
                     ref hitCanvas,
@@ -271,6 +245,51 @@ namespace ThePlanetVRafter.UI
                     ref fallbackHitCanvas,
                     ref fallbackClosestDist,
                     ref fallbackHitWorld);
+            }
+            else
+            {
+                var handlers = VRUIManager.Handlers;
+                if (handlers.Count > 0)
+                {
+                    for (int i = 0; i < handlers.Count; i++)
+                    {
+                        var handler = handlers[i];
+                        if (handler == null) continue;
+                        var canvas = handler.Canvas;
+                        if (canvas == null || handler.IsTooltipCanvas || (handler.IsHud && !VRUIManager.IsIntroScene)) continue;
+
+                        EvaluateCanvasHit(
+                            ray,
+                            canvas,
+                            handler.RectTransform,
+                            handler.Raycaster,
+                            probePointerData,
+                            handler.HasActiveContent(),
+                            ref hitCanvas,
+                            ref closestDist,
+                            ref bestHitWorld,
+                            ref fallbackHitCanvas,
+                            ref fallbackClosestDist,
+                            ref fallbackHitWorld);
+                    }
+                }
+
+                if (VRVirtualKeyboard.IsVisible && VRVirtualKeyboard.ActiveCanvas != null)
+                {
+                    EvaluateCanvasHit(
+                        ray,
+                        VRVirtualKeyboard.ActiveCanvas,
+                        VRVirtualKeyboard.ActiveRectTransform,
+                        VRVirtualKeyboard.ActiveRaycaster,
+                        probePointerData,
+                        hasActiveContent: true,
+                        ref hitCanvas,
+                        ref closestDist,
+                        ref bestHitWorld,
+                        ref fallbackHitCanvas,
+                        ref fallbackClosestDist,
+                        ref fallbackHitWorld);
+                }
             }
 
             if (hitCanvas == null && fallbackHitCanvas != null)
