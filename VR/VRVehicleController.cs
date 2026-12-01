@@ -28,6 +28,8 @@ namespace ThePlanetVRafter.VR
 
         public static bool IsDriving => _instance != null && _instance._activeControl != null && _instance._activeControl.enabled;
         public static ActionTakeControl? ActiveControl => _instance?._activeControl;
+        public static float CurrentSpeed => (_instance != null && _instance._vehicleTarget != null) ? Mathf.Abs(_instance._vehicleTarget.speed) : 0f;
+        public static Transform? ActiveVehicleRoot => (_instance != null && _instance._vehicleTarget != null) ? _instance._vehicleTarget.transform : null;
 
         // ActionTakeControl reflection caches (Zero-GC)
         private static AccessTools.FieldRef<ActionTakeControl, Transform>? s_FpsRef;

@@ -150,6 +150,7 @@ namespace ThePlanetVRafter.Patches
         private static float s_SmoothedPitch;
         private static bool s_WasSwimming;
         private static float s_WaterEntryVelY;
+        public static float LastArtificialHorizSpeed { get; private set; }
 
         static PlayerMovableDirectionPatch()
         {
@@ -186,6 +187,7 @@ namespace ThePlanetVRafter.Patches
             s_SmoothedPitch = 0f;
             s_WasSwimming = false;
             s_WaterEntryVelY = 0f;
+            LastArtificialHorizSpeed = 0f;
         }
 
         public static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
@@ -226,6 +228,12 @@ namespace ThePlanetVRafter.Patches
             if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || __instance == null)
                 return;
 
+            var activePlayer = VRGameContext.GetActivePlayer();
+            if (activePlayer != null && __instance.gameObject != activePlayer.gameObject)
+                return;
+
+            LastArtificialHorizSpeed = 0f;
+
             // Smooth buoyancy deceleration on water entry instead of an abrupt 1-frame hard stop
             bool swimming = __instance.isSwimming;
             if (swimming && !s_WasSwimming && s_FallRef != null)
@@ -248,14 +256,24 @@ namespace ThePlanetVRafter.Patches
             if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || __instance == null)
                 return;
 
-            if (__instance.isSwimming && Mathf.Abs(s_WaterEntryVelY) > 0.05f && s_ControllerRef != null)
+            var activePlayer = VRGameContext.GetActivePlayer();
+            if (activePlayer != null && __instance.gameObject != activePlayer.gameObject)
+                return;
+
+            if (s_ControllerRef != null)
             {
                 CharacterController cc = s_ControllerRef(__instance);
                 if (cc != null && cc.enabled)
                 {
-                    float dt = Time.deltaTime;
-                    cc.Move(new Vector3(0f, s_WaterEntryVelY * dt, 0f));
-                    s_WaterEntryVelY = Mathf.Lerp(s_WaterEntryVelY, 0f, 1f - Mathf.Exp(-9.5f * dt));
+                    Vector3 v = cc.velocity;
+                    LastArtificialHorizSpeed = Mathf.Sqrt(v.x * v.x + v.z * v.z);
+
+                    if (__instance.isSwimming && Mathf.Abs(s_WaterEntryVelY) > 0.05f)
+                    {
+                        float dt = Time.deltaTime;
+                        cc.Move(new Vector3(0f, s_WaterEntryVelY * dt, 0f));
+                        s_WaterEntryVelY = Mathf.Lerp(s_WaterEntryVelY, 0f, 1f - Mathf.Exp(-9.5f * dt));
+                    }
                 }
                 else
                 {

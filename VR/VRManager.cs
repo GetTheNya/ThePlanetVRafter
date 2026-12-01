@@ -24,11 +24,21 @@ namespace ThePlanetVRafter.VR
         public static bool IsQuitting { get; private set; }
         public static XRDisplaySubsystem? DisplaySubsystem { get; private set; }
         public static XRInputSubsystem? InputSubsystem { get; private set; }
+        private static float s_SuppressOriginEventUntil;
+        public static bool IsFloorOriginActive { get; private set; }
 
         public static event Action? OnTrackingOriginUpdated;
 
         private static void HandleTrackingOriginUpdated(XRInputSubsystem subsystem)
         {
+            if (subsystem != null)
+            {
+                IsFloorOriginActive = subsystem.GetTrackingOriginMode() == TrackingOriginModeFlags.Floor;
+            }
+
+            if (Time.unscaledTime < s_SuppressOriginEventUntil)
+                return;
+
             OnTrackingOriginUpdated?.Invoke();
         }
 
@@ -146,17 +156,7 @@ namespace ThePlanetVRafter.VR
                     }
                     log.LogInfo($"XR Input Subsystem: {InputSubsystem.subsystemDescriptor?.id} (running: {InputSubsystem.running})");
 
-                    // Set tracking origin to Device (eye-level) to avoid double-counting floor offset with player rig
-                    bool modeSet = InputSubsystem.TrySetTrackingOriginMode(TrackingOriginModeFlags.Device);
-                    var actualMode = InputSubsystem.GetTrackingOriginMode();
-                    if (modeSet)
-                    {
-                        log.LogInfo($"[VRManager] TrackingOriginMode successfully set to Device (eye-level). Actual mode: {actualMode}");
-                    }
-                    else
-                    {
-                        log.LogWarning($"[VRManager] Failed to set TrackingOriginMode to Device; runtime active mode: {actualMode}. Supported: {InputSubsystem.GetSupportedTrackingOriginModes()}");
-                    }
+                    ApplyTrackingOriginMode(log);
                 }
 
                 IsShuttingDown = false;
@@ -203,6 +203,40 @@ namespace ThePlanetVRafter.VR
                 // Subsystems may be shutting down or in transition natively; swallow to prevent exit crash
                 log?.LogDebug($"[VRManager] Subsystem check skipped: {ex.Message}");
             }
+        }
+
+        public static bool ApplyTrackingOriginMode(ManualLogSource? log = null)
+        {
+            var input = InputSubsystem;
+            if (input == null)
+            {
+                IsFloorOriginActive = false;
+                return false;
+            }
+
+            PlayMode desiredPlayMode = VRConfig.PlayStyle != null ? VRConfig.PlayStyle.Value : PlayMode.Seated;
+            TrackingOriginModeFlags desired = desiredPlayMode == PlayMode.Standing
+                ? TrackingOriginModeFlags.Floor
+                : TrackingOriginModeFlags.Device;
+
+            // Suppress the runtime's trackingOriginUpdated callback so programmatic switches from Options
+            // do not force a yaw-aligned recenter away from the open Settings menu.
+            s_SuppressOriginEventUntil = Time.unscaledTime + 0.35f;
+
+            bool modeSet = input.TrySetTrackingOriginMode(desired);
+            TrackingOriginModeFlags actual = input.GetTrackingOriginMode();
+            IsFloorOriginActive = actual == TrackingOriginModeFlags.Floor;
+
+            if (modeSet && actual == desired)
+            {
+                log?.LogInfo($"[VRManager] TrackingOriginMode set to {actual} ({desiredPlayMode}).");
+            }
+            else
+            {
+                log?.LogWarning($"[VRManager] Requested TrackingOriginMode={desired} ({desiredPlayMode}), runtime active={actual}. Supported: {input.GetSupportedTrackingOriginModes()}");
+            }
+
+            return modeSet;
         }
 
         public static void Shutdown(ManualLogSource log)
@@ -281,6 +315,7 @@ namespace ThePlanetVRafter.VR
                 }
                 IsInitialized = false;
                 _subsystemsRunning = false;
+                IsFloorOriginActive = false;
                 DisplaySubsystem = null;
                 InputSubsystem = null;
             }

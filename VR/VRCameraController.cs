@@ -25,7 +25,21 @@ namespace ThePlanetVRafter.VR
         private static VRCameraController? _instance;
         private static bool _isQuitting;
 
+        private const float EyeToCrownOffset = 0.12f;
+        private const float MinPlayerHeight = 1.00f;
+        private const float MaxPlayerHeight = 2.20f;
+        private const float DefaultPlayerHeight = 1.75f;
+
         private Vector3 _playerBaseEyeLocalPos = new Vector3(0f, 1.6f, 0f);
+        private float _playerFeetLocalY;
+        private float _vanillaEyeHeight = 1.63f;
+        private float _appliedPlayerHeight = DefaultPlayerHeight;
+
+        // Cached references for Zero-GC room-scale capsule sync
+        private PlayerMainController? _roomScalePlayer;
+        private CharacterController? _roomScaleCc;
+        private PlayerCanAct? _roomScaleCanAct;
+        private PlayerThirdPersonView? _roomScaleTpv;
         private Camera? _playerCamera;
 
         private Vector3 _menuBaseWorldPos;
@@ -98,6 +112,99 @@ namespace ThePlanetVRafter.VR
             _instance._pendingRecenterFrames = Mathf.Max(_instance._pendingRecenterFrames, delayFrames);
             _instance._pendingRecenterAlignYaw |= alignYaw;
             _instance._pendingRecenterUi |= recenterUi;
+        }
+
+        public static void ApplyLivePlayerHeight()
+        {
+            if (_instance == null)
+                return;
+
+            Transform? rig = ActiveRig;
+            if (rig == null || rig.name != "VRCameraRig" || VRVehicleController.IsDriving)
+                return;
+
+            float newHeight = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight;
+            float delta = newHeight - _instance._appliedPlayerHeight;
+            if (Mathf.Abs(delta) < 0.0001f)
+                return;
+
+            Vector3 lp = rig.localPosition;
+            if (VRManager.IsFloorOriginActive)
+            {
+                float configuredEyeHeight = newHeight - EyeToCrownOffset;
+                lp.y = _instance._playerFeetLocalY + (_instance._vanillaEyeHeight - configuredEyeHeight);
+            }
+            else
+            {
+                lp.y += delta;
+            }
+
+            rig.localPosition = lp;
+            _instance._appliedPlayerHeight = newHeight;
+        }
+
+        public static void CalibratePlayerHeight()
+        {
+            var inst = _instance;
+            if (inst == null)
+                return;
+
+            Camera? cam = inst._playerCamera != null ? inst._playerCamera : inst._currentMenuCam;
+            if (cam == null)
+                return;
+
+            if (cam.TryGetComponent<VRHeadTracker>(out var tracker))
+            {
+                tracker.UpdatePose();
+            }
+
+            float hmdLocalY = cam.transform.localPosition.y;
+
+            if (VRManager.IsFloorOriginActive)
+            {
+                if (hmdLocalY > 0.4f)
+                {
+                    float measured = Mathf.Clamp(
+                        Mathf.Round((hmdLocalY + EyeToCrownOffset) * 100f) / 100f,
+                        MinPlayerHeight,
+                        MaxPlayerHeight);
+
+                    if (VRConfig.PlayerHeight != null)
+                    {
+                        VRConfig.PlayerHeight.Value = measured;
+                    }
+
+                    _log?.LogInfo($"[VRCameraController] Auto-calibrated Standing PlayerHeight = {measured:F2} m (HMD eye Y = {hmdLocalY:F2} m).");
+                }
+                else
+                {
+                    _log?.LogWarning($"[VRCameraController] Floor calibration skipped: HMD eye Y ({hmdLocalY:F2} m) is too low.");
+                }
+            }
+            else
+            {
+                _log?.LogInfo($"[VRCameraController] Calibrated Seated eye level to PlayerHeight = {(VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight):F2} m.");
+            }
+
+            // Re-align vertical height immediately without rotating the open Options menu away from the user
+            Transform? rig = ActiveRig;
+            if (rig != null && rig.name == "VRCameraRig" && !VRVehicleController.IsDriving)
+            {
+                float height = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight;
+                float configuredEyeHeight = height - EyeToCrownOffset;
+
+                Vector3 lp = rig.localPosition;
+                lp.y = VRManager.IsFloorOriginActive
+                    ? (inst._playerFeetLocalY + (inst._vanillaEyeHeight - configuredEyeHeight))
+                    : (inst._playerFeetLocalY + configuredEyeHeight - hmdLocalY);
+
+                rig.localPosition = lp;
+                inst._appliedPlayerHeight = height;
+            }
+            else if (VRVehicleController.IsDriving)
+            {
+                VRVehicleController.RecenterDriver(alignYaw: false);
+            }
         }
 
         private void OnNativeTrackingOriginUpdated()
@@ -214,6 +321,11 @@ namespace ThePlanetVRafter.VR
             _currentLookable = null;
             _currentMenuCam = null;
             _playerCamera = null;
+            _roomScalePlayer = null;
+            _roomScaleCc = null;
+            _roomScaleCanAct = null;
+            _roomScaleTpv = null;
+            _appliedPlayerHeight = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight;
             _pendingRecenterFrames = 0;
             _lastLookableSearchTime = float.NegativeInfinity;
             VRGameContext.ClearCachedCamera();
@@ -332,6 +444,20 @@ namespace ThePlanetVRafter.VR
             Transform? originalParent = camTransform.parent;
             Vector3 originalLocalPos = camTransform.localPosition;
             _playerBaseEyeLocalPos = originalLocalPos;
+            if (lookable.TryGetComponent<CharacterController>(out var cc))
+            {
+                Vector3 feetWorld = cc.transform.TransformPoint(
+                    new Vector3(cc.center.x, cc.center.y - cc.height * 0.5f, cc.center.z));
+                _playerFeetLocalY = originalParent != null
+                    ? originalParent.InverseTransformPoint(feetWorld).y
+                    : (originalLocalPos.y - 1.6f);
+            }
+            else
+            {
+                _playerFeetLocalY = originalLocalPos.y - 1.6f;
+            }
+            _vanillaEyeHeight = Mathf.Clamp(_playerBaseEyeLocalPos.y - _playerFeetLocalY, 1.0f, 2.0f);
+            _appliedPlayerHeight = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight;
             _playerCamera = cam;
 
             // Create VRCameraRig GameObject as new parent for the Camera
@@ -427,6 +553,7 @@ namespace ThePlanetVRafter.VR
             SetActiveRig(menuRig.transform);
 
             _log?.LogInfo($"[VRCameraController] Menu camera '{cam.name}' wrapped in VRMenuRig with active VRHeadTracker.");
+            ScheduleRecenter(alignYaw: false, recenterUi: true, delayFrames: 2);
         }
 
         private void EnsureHeadTracker(Camera cam)
@@ -465,19 +592,22 @@ namespace ThePlanetVRafter.VR
 
         private void LateUpdate()
         {
-            if (_pendingRecenterFrames <= 0)
-                return;
-
-            _pendingRecenterFrames--;
             if (_pendingRecenterFrames > 0)
+            {
+                _pendingRecenterFrames--;
+                if (_pendingRecenterFrames == 0)
+                {
+                    bool alignYaw = _pendingRecenterAlignYaw;
+                    bool recenterUi = _pendingRecenterUi;
+                    _pendingRecenterAlignYaw = false;
+                    _pendingRecenterUi = false;
+
+                    ApplyRecenterNow(alignYaw, recenterUi);
+                }
                 return;
+            }
 
-            bool alignYaw = _pendingRecenterAlignYaw;
-            bool recenterUi = _pendingRecenterUi;
-            _pendingRecenterAlignYaw = false;
-            _pendingRecenterUi = false;
-
-            ApplyRecenterNow(alignYaw, recenterUi);
+            UpdateRoomScaleCapsuleSync();
         }
 
         private void ApplyRecenterNow(bool alignYaw, bool recenterUi)
@@ -493,6 +623,7 @@ namespace ThePlanetVRafter.VR
                 {
                     VRUIManager.RecenterAll();
                 }
+                VRComfortOverlay.NotifyTeleported();
                 return;
             }
 
@@ -506,15 +637,36 @@ namespace ThePlanetVRafter.VR
 
                 Vector3 hmdLocalPos = _playerCamera.transform.localPosition;
                 float hmdYaw = _playerCamera.transform.localEulerAngles.y;
+                float playerHeight = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight;
+                float configuredEyeHeight = playerHeight - EyeToCrownOffset;
 
                 Quaternion rigRot = alignYaw
                     ? Quaternion.Euler(0f, -hmdYaw, 0f)
                     : rig.localRotation;
 
+                Vector3 rotatedHmd = rigRot * hmdLocalPos;
                 rig.localRotation = rigRot;
-                rig.localPosition = _playerBaseEyeLocalPos - (rigRot * hmdLocalPos);
 
-                _log?.LogInfo($"[VRCameraController] Recentered VRCameraRig (alignYaw={alignYaw}, hmdLocalPos={hmdLocalPos}, hmdYaw={hmdYaw:F1}).");
+                if (VRManager.IsFloorOriginActive)
+                {
+                    // Standing (Floor): align calibrated standing eye height to the game's canonical eye height
+                    rig.localPosition = new Vector3(
+                        _playerBaseEyeLocalPos.x - rotatedHmd.x,
+                        _playerFeetLocalY + (_vanillaEyeHeight - configuredEyeHeight),
+                        _playerBaseEyeLocalPos.z - rotatedHmd.z);
+                }
+                else
+                {
+                    // Seated (Device): place seated eye level at configured PlayerHeight above in-game feet
+                    rig.localPosition = new Vector3(
+                        _playerBaseEyeLocalPos.x - rotatedHmd.x,
+                        _playerFeetLocalY + configuredEyeHeight - rotatedHmd.y,
+                        _playerBaseEyeLocalPos.z - rotatedHmd.z);
+                }
+
+                _appliedPlayerHeight = playerHeight;
+
+                _log?.LogInfo($"[VRCameraController] Recentered VRCameraRig (floor={VRManager.IsFloorOriginActive}, alignYaw={alignYaw}, height={playerHeight:F2}m, vanillaEye={_vanillaEyeHeight:F2}m, hmdLocalPos={hmdLocalPos}, hmdYaw={hmdYaw:F1}).");
             }
             // Menu rig
             else if (_currentMenuCam != null && rig.name == "VRMenuRig")
@@ -540,6 +692,88 @@ namespace ThePlanetVRafter.VR
             if (recenterUi)
             {
                 VRUIManager.RecenterAll();
+            }
+
+            VRComfortOverlay.NotifyTeleported();
+        }
+
+        private void UpdateRoomScaleCapsuleSync()
+        {
+            if (VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized)
+                return;
+
+            if (_currentLookable == null || _playerCamera == null)
+                return;
+
+            Transform? rig = ActiveRig;
+            if (rig == null || rig.name != "VRCameraRig")
+                return;
+
+            if (VRVehicleController.IsDriving ||
+                VRTeleportController.IsAiming ||
+                VRGameContext.IsAnyWindowOrMenuOpen())
+            {
+                return;
+            }
+
+            var player = VRGameContext.GetActivePlayer();
+            if (player == null)
+                return;
+
+            if (player != _roomScalePlayer)
+            {
+                _roomScalePlayer = player;
+                _roomScaleCc = player.GetComponent<CharacterController>();
+                _roomScaleCanAct = player.GetComponent<PlayerCanAct>();
+                _roomScaleTpv = player.GetPlayerThirdPersonView();
+            }
+
+            if (_roomScaleCc == null || !_roomScaleCc.enabled)
+                return;
+
+            if (_roomScaleCanAct != null && !_roomScaleCanAct.GetCanMove())
+                return;
+
+            if (_roomScaleTpv != null && _roomScaleTpv.GetIsActive())
+                return;
+
+            if (_playerCamera.TryGetComponent<VRHeadTracker>(out var tracker))
+            {
+                tracker.UpdatePose();
+            }
+
+            Vector3 ccCenterWorld = player.transform.TransformPoint(_roomScaleCc.center);
+            Vector3 hmdWorld = _playerCamera.transform.position;
+
+            float dx = hmdWorld.x - ccCenterWorld.x;
+            float dz = hmdWorld.z - ccCenterWorld.z;
+            float distSq = dx * dx + dz * dz;
+
+            // Ignore micro head tremor (< 1.5 cm)
+            if (distSq <= 0.000225f)
+                return;
+
+            Vector3 step = new Vector3(dx, 0f, dz);
+            const float maxStepPerFrame = 0.25f;
+            if (distSq > maxStepPerFrame * maxStepPerFrame)
+            {
+                step *= maxStepPerFrame / Mathf.Sqrt(distSq);
+            }
+
+            bool wasGrounded = _roomScaleCc.isGrounded;
+            Vector3 posBefore = player.transform.position;
+
+            // Keep CharacterController.isGrounded intact during horizontal room-scale steps on ground
+            _roomScaleCc.Move(new Vector3(step.x, wasGrounded ? -0.02f : 0f, step.z));
+
+            Vector3 actualMoved = player.transform.position - posBefore;
+            float movedX = actualMoved.x;
+            float movedZ = actualMoved.z;
+
+            if (movedX * movedX + movedZ * movedZ > 0.0000001f)
+            {
+                Vector3 rigPos = rig.position;
+                rig.position = new Vector3(rigPos.x - movedX, rigPos.y, rigPos.z - movedZ);
             }
         }
     }

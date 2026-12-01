@@ -7,7 +7,7 @@
 | **3. 6DOF Gameplay & Multitool** | Detached multitool, hand raycasting, 6DOF building, hand flashlight | Core Complete (Physicality Pending) |
 | **4. VR UI & In-Game Settings** | Diegetic wrist HUD, native VR options tab, inventory ergonomics | Wrist HUD, Options, Ergonomics & Hand-Off Done |
 | **5. Game-Specific Mechanics** | Rover vehicle, jetpack flight, swimming, ladders, multiplayer sync | Rover, Jetpack Flight & Swimming Done |
-| **6. Comfort, Haptics & Performance** | Room-scale anti-clip, seated/standing mode, vignette, haptics, SPI | OpenXR Haptics Done |
+| **6. Comfort, Haptics & Performance** | Room-scale anti-clip, seated/standing mode, vignette, haptics, SPI | Comfort & OpenXR Haptics Done (Perf Pending) |
 
 ---
 
@@ -96,7 +96,7 @@
 * **Native "VR" Settings Tab in Options Window**:
   - [x] Inject dedicated "VR" tab into `OptionsPanel` (`VROptionsTab` + `OptionsPanelPatch`) beside Graphics and Gameplay settings.
   - [x] Expose core VR settings without editing `.cfg` (Recenter button, Locomotion mode, Turn style & snap/smooth speed, Dominant hand, Flashlight mount, UI distance & scale, Wrist HUD & Glance toggles, VR Post-Processing / Beautify / Vignette toggles).
-  - [ ] Remaining settings: Standing / Seated mode toggle, Height calibration, and dynamic comfort vignette intensity slider.
+  - [x] Comfort & View settings: Standing / Seated mode toggle, Player Height slider + auto-calibration button, dynamic comfort vignette intensity slider, and teleport blink toggle.
 * **Inventory Ergonomics & Tooltip Positioning**:
   - [x] One-click quick-transfer shortcut (Grip + Trigger via `PlayerInputDispatcher.IsPressingAccessibilityKey`) replacing keyboard `Ctrl+Click` / `Shift+Click`, plus clean Grip click for Right-Click item consumption.
   - [x] Tooltip positioning (`CanvasGroupInfosDisplayer`, `CanvasPlanetInfosDisplayer`): Dynamically anchor tooltips next to laser pointer cursor in the active window's plane without clipping outside screen bounds (`UIErgonomicsPatches`, `VRCanvasHandler.AlignTooltipToCanvas`).
@@ -129,14 +129,13 @@
 ## Stage 6: VR Comfort, Haptics & Performance Optimization
 
 * **Height Calibration & Seated Play**:
-  - [ ] Dynamic switching between `TrackingOriginMode.Floor` (standing) and `Device` (seated).
-  - [ ] Seated artificial crouch toggle on thumbstick click (C3).
+  - [x] Dynamic switching between `TrackingOriginModeFlags.Floor` (standing) and `Device` (seated), plus live `PlayerHeight` calibration and auto-measurement (`VRManager`, `VRCameraController`, `VROptionsTab`).
 * **Room-Scale Collision & Anti-Clipping**:
-  - [ ] Synchronize real-world room-scale walking with in-game `CharacterController` capsule.
-  - [ ] **Geometry Occlusion Guard**: Fade screen smoothly to black with a "Push Back" boundary warning if the player's physical head penetrates base walls or terrain geometry.
+  - [x] Synchronize real-world room-scale walking with in-game `CharacterController` capsule (`VRCameraController.UpdateRoomScaleCapsuleSync`).
+  - [x] **Geometry Occlusion Guard**: Fade screen smoothly to black with a "STEP BACK" boundary warning if the player's physical head penetrates base walls or terrain geometry (`VRComfortOverlay`).
 * **Comfort Vignette (Dynamic FOV Reduction) & Blink Transitions**:
-  - [ ] Soft peripheral darkening during fast sprint, sharp turns, jetpack flight, and rover driving.
-  - [ ] Optional instantaneous micro-fade (Blink) on teleportation.
+  - [x] Soft peripheral darkening during fast sprint, smooth turns, jetpack flight, and rover driving (`VRComfortOverlay`, `PlayerMovableDirectionPatch.LastArtificialHorizSpeed`).
+  - [x] Optional instantaneous micro-fade (Blink) on teleportation (`VRComfortOverlay`, `VRTeleportController`).
 * **OpenXR Haptic Feedback**:
   - [x] Haptic click on UI button hover, laser press, virtual keyboard keys, wrist watch glance/tap, laser hand-off, and teleport destination lock/execute (`VRHaptics`, `VRLaserPointer`, `VRVirtualKeyboard`, `VRWristHud`, `VRControllerManager`, `VRTeleportController`).
   - [x] Continuous textured rumble during mineral mining, deconstruction cutting, jetpack thrust, and Nomad Rover driving/suspension impacts (`VRHaptics`, `HapticsPatches`, `VRVehicleController`).

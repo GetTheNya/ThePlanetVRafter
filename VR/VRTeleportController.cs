@@ -4,6 +4,7 @@ using HarmonyLib;
 using SpaceCraft;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using ThePlanetVRafter.Config;
 using ThePlanetVRafter.Core;
 
 namespace ThePlanetVRafter.VR
@@ -130,8 +131,18 @@ namespace ThePlanetVRafter.VR
 
             if (shouldTeleport)
             {
+                if (VRConfig.TeleportBlink != null && VRConfig.TeleportBlink.Value &&
+                    VRComfortOverlay.TryRequestTeleportBlink(targetPoint))
+                {
+                    return;
+                }
                 _instance.TeleportPlayerTo(targetPoint);
             }
+        }
+
+        internal static void CommitTeleportTo(Vector3 groundPoint)
+        {
+            _instance?.TeleportPlayerTo(groundPoint);
         }
 
         private void InitInternal()
@@ -542,6 +553,7 @@ namespace ThePlanetVRafter.VR
             }
 
             VRHaptics.PulseTeleportExecute();
+            VRComfortOverlay.NotifyTeleported();
         }
 
         private static Quaternion ComputeValidReticleRotation(Vector3 hitNormal)

@@ -41,6 +41,11 @@ namespace ThePlanetVRafter.Config {
         Soft,
         Off
     }
+
+    public enum PlayMode {
+        Seated,
+        Standing
+    }
     
     /// <summary>
     /// SSOT tag placed in BepInEx ConfigDescription.Tags to expose an entry
@@ -85,6 +90,8 @@ namespace ThePlanetVRafter.Config {
         // --- Menus & Windows UI ---
         public static ConfigEntry<float> MenuDistance { get; private set; } = null!;
         public static ConfigEntry<float> MenuScale { get; private set; } = null!;
+        public static ConfigEntry<PlayMode> PlayStyle { get; private set; } = null!;
+        public static ConfigEntry<float> PlayerHeight { get; private set; } = null!;
 
         // --- In-Game HUD ---
         public static ConfigEntry<bool> EnableWristHud { get; private set; } = null!;
@@ -129,6 +136,10 @@ namespace ThePlanetVRafter.Config {
         public static ConfigEntry<bool> EnableHaptics { get; private set; } = null!;
         public static ConfigEntry<float> HapticsIntensity { get; private set; } = null!;
         public static ConfigEntry<bool> EnableUiHaptics { get; private set; } = null!;
+
+        // --- Comfort ---
+        public static ConfigEntry<float> ComfortVignetteIntensity { get; private set; } = null!;
+        public static ConfigEntry<bool> TeleportBlink { get; private set; } = null!;
 
         // --- Gameplay & Controls ---
         public static ConfigEntry<bool> HoldToMine { get; private set; } = null!;
@@ -182,6 +193,24 @@ namespace ThePlanetVRafter.Config {
                 new ConfigDescription("Scale factor for 3D menus and windows (0.001 = ~1.92m wide for 1080p).",
                     new AcceptableValueRange<float>(0.0006f, 0.002f),
                     new VRUiOption("VR UI & View", "Menu Scale", 220, step: 0.00005f, format: "{0:0.00}x", displayMultiplier: 1000f))
+            );
+
+            PlayStyle = config.Bind(
+                "Comfort",
+                "PlayMode",
+                PlayMode.Seated,
+                new ConfigDescription("VR tracking origin mode: Seated (Device eye-level origin) or Standing (Floor origin with 1:1 real-world height).",
+                    null,
+                    new VRUiOption("VR UI & View", "Play Mode", 201))
+            );
+
+            PlayerHeight = config.Bind(
+                "Comfort",
+                "PlayerHeight",
+                1.75f,
+                new ConfigDescription("Your height in meters. Used to calibrate floor height in Standing mode and virtual eye height in Seated mode. Press Calibrate while standing straight to measure automatically.",
+                    new AcceptableValueRange<float>(1.00f, 2.20f),
+                    new VRUiOption("VR UI & View", "Player Height", 202, step: 0.01f, format: "{0:0.00} m"))
             );
 
             // 3. In-Game HUD
@@ -499,6 +528,25 @@ namespace ThePlanetVRafter.Config {
                 new ConfigDescription("Enables crisp micro-clicks when hovering and clicking UI buttons, inventory slots, sliders, and virtual keyboard keys.",
                     null,
                     new VRUiOption("VR Haptics", "UI Hover & Click Haptics", 270))
+            );
+
+            // 11. Comfort
+            ComfortVignetteIntensity = config.Bind(
+                "Comfort",
+                "VignetteIntensity",
+                0.35f,
+                new ConfigDescription("Dynamic peripheral darkening during fast movement, smooth turning, jetpack flight, and rover driving (0% disables it).",
+                    new AcceptableValueRange<float>(0.0f, 1.0f),
+                    new VRUiOption("VR Comfort", "Comfort Vignette", 230, step: 0.05f, format: "{0:0}%", displayMultiplier: 100f))
+            );
+
+            TeleportBlink = config.Bind(
+                "Comfort",
+                "TeleportBlink",
+                true,
+                new ConfigDescription("Applies a brief blink fade during teleportation for visual comfort.",
+                    null,
+                    new VRUiOption("VR Comfort", "Teleport Blink Fade", 235))
             );
         }
     }

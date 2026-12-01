@@ -202,6 +202,21 @@ namespace ThePlanetVRafter.UI
                 {
                     AddFloatSliderRow(content, sliderTemplate, opt);
                 }
+
+                if (opt.Entry == VRConfig.PlayerHeight)
+                {
+                    AddActionButtonRow(
+                        content,
+                        dropdownTemplate ?? sliderTemplate ?? toggleTemplate,
+                        buttonTemplate,
+                        "Calibrate Height",
+                        "Calibrate",
+                        () =>
+                        {
+                            VRCameraController.CalibratePlayerHeight();
+                            SyncAllControlsFromConfig();
+                        });
+                }
             }
 
             // 5. Footer note pointing power users to the .cfg file
@@ -630,6 +645,15 @@ namespace ThePlanetVRafter.UI
             if (entry == VRConfig.EnableBeautify || entry == VRConfig.DisableGameVignette)
             {
                 VRPostProcessFixup.ApplyLiveSettings();
+            }
+            else if (entry == VRConfig.PlayStyle)
+            {
+                VRManager.ApplyTrackingOriginMode(Plugin.Logger);
+                VRCameraController.ScheduleRecenter(alignYaw: false, recenterUi: true, delayFrames: 2);
+            }
+            else if (entry == VRConfig.PlayerHeight)
+            {
+                VRCameraController.ApplyLivePlayerHeight();
             }
         }
 

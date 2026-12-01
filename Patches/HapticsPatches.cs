@@ -74,6 +74,7 @@ namespace ThePlanetVRafter.Patches
             if (IsLocalPlayerComponent(__instance))
             {
                 VRHaptics.SetJetpackActive(_isJetpacking);
+                VRComfortOverlay.SetJetpackActive(_isJetpacking);
             }
         }
 

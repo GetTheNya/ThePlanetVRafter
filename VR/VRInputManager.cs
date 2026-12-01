@@ -31,6 +31,7 @@ namespace ThePlanetVRafter.VR
 
         public static VRInputState CurrentState { get; private set; } = VRInputState.UI_Menu;
         public static bool IsUiMode => CurrentState == VRInputState.UI_Menu;
+        public static float ActiveSmoothTurnRatio { get; private set; }
 
         // Cached zero-GC delegates & FieldRefs for locomotion, audio, and co-op sync
         private static Action<PlayerMovable, Vector2>? s_InputOnMove;
@@ -195,6 +196,8 @@ namespace ThePlanetVRafter.VR
         {
             if (VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized)
                 return;
+
+            ActiveSmoothTurnRatio = 0f;
 
             // 1. Read OpenXR controller inputs via shared VRControllerInput
             InputDevice leftDev = VRControllerManager.LeftDevice;
@@ -533,7 +536,8 @@ namespace ThePlanetVRafter.VR
             }
 
             float norm = VRControllerInput.ApplyAxialDeadzone(stickX, VRControllerInput.GetStickDeadzone());
-            return Mathf.Abs(norm) > 0f ? norm * VRConfig.SmoothTurnSpeed.Value * Time.deltaTime : 0f;
+            ActiveSmoothTurnRatio = Mathf.Abs(norm);
+            return ActiveSmoothTurnRatio > 0f ? norm * VRConfig.SmoothTurnSpeed.Value * Time.deltaTime : 0f;
         }
 
         private void HandleGameplayTurning(float stickX)
