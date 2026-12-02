@@ -1,6 +1,5 @@
 using BepInEx.Configuration;
 using UnityEngine;
-using UnityEngine.XR.OpenXR;
 
 namespace ThePlanetVRafter.Config {
     public enum LocomotionOrientation {
@@ -85,7 +84,6 @@ namespace ThePlanetVRafter.Config {
         // --- General & Initialization ---
         public static ConfigEntry<bool> RequireVrFlag { get; private set; } = null!;
         public static ConfigEntry<float> StartupDelay { get; private set; } = null!;
-        public static ConfigEntry<OpenXRSettings.RenderMode> RenderMode { get; private set; } = null!;
         public static ConfigEntry<int> CompletedSetupVersion { get; private set; } = null!;
         public static ConfigEntry<bool> CheckForUpdates { get; private set; } = null!;
 
@@ -169,13 +167,6 @@ namespace ThePlanetVRafter.Config {
                 1.5f,
                 new ConfigDescription("Seconds to wait on game launch for graphics device to settle before initializing VR.",
                     new AcceptableValueRange<float>(0.5f, 5.0f))
-            );
-
-            RenderMode = config.Bind(
-                "General",
-                "RenderMode",
-                OpenXRSettings.RenderMode.MultiPass,
-                new ConfigDescription("Stereoscopic OpenXR rendering mode. MultiPass (required for flat game URP injection) or SinglePassInstanced.")
             );
 
             CompletedSetupVersion = config.Bind(

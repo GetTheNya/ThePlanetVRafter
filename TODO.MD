@@ -141,6 +141,5 @@
   - [x] Continuous textured rumble during mineral mining, deconstruction cutting, jetpack thrust, and Nomad Rover driving/suspension impacts (`VRHaptics`, `HapticsPatches`, `VRVehicleController`).
   - [x] Heavy haptic jolt on nearby meteor/camera shake, health damage, fall impact, and death; physiological lub-dub heartbeat vibration when oxygen is critical, plus VR Haptics settings (`PlayerCameraShakePatch`, `HapticsPatches`, `VRConfig`).
 * **High-FPS Performance Optimization**:
-  - [ ] **Single-Pass Instanced (SPI) Stereo Evaluation**: Investigate transitioning from MultiPass to SPI to halve CPU draw calls in complex bases.
-  - [ ] **Event-Driven UI Optimization**: Replace periodic 400+ canvas searches in `VRUIManager` with Harmony event hooks on `UiWindow` instantiation and destruction.
+  - [x] **Event-Driven UI Optimization**: Replace periodic 400+ canvas searches in `VRUIManager` with Harmony event hooks on `UiWindow` instantiation and destruction.
   - [ ] **Zero-GC Profiling**: Enforce zero-allocation loops in `onBeforeRender`, `Update`, and `LateUpdate`; pool teleport arc rendering meshes; provide VR-specific visual presets.

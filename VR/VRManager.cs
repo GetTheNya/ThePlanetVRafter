@@ -70,8 +70,8 @@ namespace ThePlanetVRafter.VR
                 _openXrLoader = ScriptableObject.CreateInstance<OpenXRLoader>();
                 _openXrLoader.hideFlags = HideFlags.HideAndDontSave;
 
-                OpenXRSettings.Instance.renderMode = VRConfig.RenderMode.Value;
-                log.LogInfo($"Configured OpenXR RenderMode: {VRConfig.RenderMode.Value}");
+                OpenXRSettings.Instance.renderMode = OpenXRSettings.RenderMode.MultiPass;
+                log.LogInfo($"Configured OpenXR RenderMode: {OpenXRSettings.Instance.renderMode}");
 
                 // Register standard Unity OpenXR interaction profiles
                 // for native 6DOF controller pose & button tracking across all OpenXR runtimes (VDXR, Oculus, SteamVR)
