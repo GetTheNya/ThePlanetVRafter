@@ -252,6 +252,13 @@ namespace ThePlanetVRafter.UI
             if (IsExternalToolCanvas(canvas))
                 return false;
 
+            if (canvas.renderMode == RenderMode.ScreenSpaceCamera &&
+                 canvas.worldCamera != null &&
+                 canvas.worldCamera.stereoTargetEye == StereoTargetEyeMask.None)
+            {
+                return false;
+            }
+
             if (canvas.TryGetComponent<VRCanvasHandler>(out _))
                 return false;
 
