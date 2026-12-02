@@ -41,6 +41,10 @@ A full 6DOF VR mod for **The Planet Crafter**, built on OpenXR and BepInEx 5.
    Run **`Run_PlanetCrafter_VR.bat`** in your game folder, or add `-vr` to the game's Steam Launch Options.
    - Launching the game normally without `-vr` starts standard flatscreen mode.
 
+### Updating
+
+Download the latest `ThePlanetVRafter-vX.Y.Z.zip` from the [Releases](../../releases) page and extract it directly into your **The Planet Crafter** game folder again, overwriting existing files when prompted.
+
 ### Uninstalling
 
 Run **`Uninstall_ThePlanetVRafter.bat`** inside your game folder to remove the mod files and restore standard flatscreen settings.
