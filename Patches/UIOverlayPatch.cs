@@ -2,7 +2,11 @@ using System;
 using HarmonyLib;
 using SpaceCraft;
 using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using ThePlanetVRafter.UI;
+using ThePlanetVRafter.VR;
 
 namespace ThePlanetVRafter.Patches
 {
@@ -58,9 +62,41 @@ namespace ThePlanetVRafter.Patches
         [HarmonyPostfix]
         public static void UiWindow_OnOpen_Postfix(UiWindow __instance)
         {
-            if (__instance != null)
+            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || __instance == null)
+                return;
+
+            VRUIManager.RegisterCanvasFromObject(__instance.gameObject);
+            VRCanvasHandler.ApplyOverlayShaderToHierarchy(__instance.gameObject);
+        }
+
+        [HarmonyPatch(typeof(CanvasScaler), "OnEnable")]
+        [HarmonyPostfix]
+        public static void CanvasScaler_OnEnable_Postfix(CanvasScaler __instance)
+        {
+            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || __instance == null)
+                return;
+
+            if (__instance.TryGetComponent<Canvas>(out var canvas) &&
+                canvas.isRootCanvas &&
+                canvas.renderMode != RenderMode.WorldSpace)
             {
-                VRCanvasHandler.ApplyOverlayShaderToHierarchy(__instance.gameObject);
+                VRUIManager.EnqueueCanvasCandidate(canvas);
+            }
+        }
+
+        [HarmonyPatch(typeof(BaseRaycaster), "OnEnable")]
+        [HarmonyPostfix]
+        public static void BaseRaycaster_OnEnable_Postfix(BaseRaycaster __instance)
+        {
+            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || __instance == null)
+                return;
+
+            if (__instance is GraphicRaycaster &&
+                __instance.TryGetComponent<Canvas>(out var canvas) &&
+                canvas.isRootCanvas &&
+                canvas.renderMode != RenderMode.WorldSpace)
+            {
+                VRUIManager.EnqueueCanvasCandidate(canvas);
             }
         }
     }

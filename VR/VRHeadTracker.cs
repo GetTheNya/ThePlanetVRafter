@@ -17,6 +17,7 @@ namespace ThePlanetVRafter.VR
     {
         private ManualLogSource? _log;
         private InputDevice _headDevice;
+        private float _nextAcquireTime;
         private bool _hasLoggedTracking;
         private int _failedFrames;
 
@@ -33,6 +34,7 @@ namespace ThePlanetVRafter.VR
             Application.onBeforeRender += OnBeforeRender;
             InputDevices.deviceConnected += OnDeviceConnected;
             AcquireDevice();
+            _nextAcquireTime = Time.unscaledTime + 0.5f;
         }
 
         private void OnDisable()
@@ -67,8 +69,9 @@ namespace ThePlanetVRafter.VR
 
         private void Update()
         {
-            if (!_headDevice.isValid)
+            if (!_headDevice.isValid && Time.unscaledTime >= _nextAcquireTime)
             {
+                _nextAcquireTime = Time.unscaledTime + 0.5f;
                 AcquireDevice();
             }
 

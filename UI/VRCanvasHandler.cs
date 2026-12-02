@@ -211,6 +211,11 @@ namespace ThePlanetVRafter.UI
             _anchorAttachedRig = null;
         }
 
+        private void OnDestroy()
+        {
+            VRUIManager.UnregisterHandler(this);
+        }
+
         private void LateUpdate()
         {
             if (_canvas == null)
@@ -412,7 +417,7 @@ namespace ThePlanetVRafter.UI
             for (int i = 0; i < s_RectList.Count; i++)
             {
                 var rt = s_RectList[i];
-                if (rt == null || rt == rootRect || rt.gameObject.name == "VRVirtualCursor")
+                if (rt == null || rt == rootRect || rt.TryGetComponent<VRVirtualCursor>(out _))
                     continue;
 
                 bool fixedThis = false;

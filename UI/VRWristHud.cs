@@ -160,6 +160,22 @@ namespace ThePlanetVRafter.UI
         private string _lastCoordsStr = string.Empty;
         private float _lastO2Ratio = 1f;
         private bool _lastO2Infinite;
+        private int _lastO2Displayed = int.MinValue;
+        private int _lastWaterDisplayed = int.MinValue;
+        private int _lastHealthDisplayed = int.MinValue;
+        private int _lastToxicDisplayed = int.MinValue;
+        private int _lastLowO2Pct = -1;
+        private string _lastTiStr = string.Empty;
+        private TerraformStage? _lastStageCur;
+        private TerraformStage? _lastStageNext;
+        private int _lastStagePctTenths = int.MinValue;
+
+        private BaseHudHandler? _cachedBaseHud;
+        private CanvasCompass? _cachedCompass;
+        private WorldUnitsHandler? _cachedWuh;
+        private TerraformStagesHandler? _cachedTsh;
+        private GridLayoutGroup? _cachedTutorialGrid;
+        private GridLayoutGroup? _cachedPinsGrid;
 
         // Non-destructive CanvasGroup list for suppressed vanilla HUD sub-objects
         private readonly List<CanvasGroup> _vanillaSuppressedGroups = new List<CanvasGroup>(12);
@@ -311,6 +327,21 @@ namespace ThePlanetVRafter.UI
                 _lastPinsStr = string.Empty;
                 _lastCoordsStr = string.Empty;
                 _lastCompassDeg = int.MinValue;
+                _lastO2Displayed = int.MinValue;
+                _lastWaterDisplayed = int.MinValue;
+                _lastHealthDisplayed = int.MinValue;
+                _lastToxicDisplayed = int.MinValue;
+                _lastLowO2Pct = -1;
+                _lastTiStr = string.Empty;
+                _lastStageCur = null;
+                _lastStageNext = null;
+                _lastStagePctTenths = int.MinValue;
+                _cachedBaseHud = null;
+                _cachedCompass = null;
+                _cachedWuh = null;
+                _cachedTsh = null;
+                _cachedTutorialGrid = null;
+                _cachedPinsGrid = null;
                 _isInteractingWithWatch = false;
                 VRMultitoolController.RequestHolster = false;
             }
@@ -386,12 +417,21 @@ namespace ThePlanetVRafter.UI
                 _lastPinsStr = string.Empty;
                 _lastCoordsStr = string.Empty;
                 _lastCompassDeg = int.MinValue;
+                _lastO2Displayed = int.MinValue;
+                _lastWaterDisplayed = int.MinValue;
+                _lastHealthDisplayed = int.MinValue;
+                _lastToxicDisplayed = int.MinValue;
+                _lastTiStr = string.Empty;
+                _lastStageCur = null;
+                _lastStageNext = null;
+                _lastStagePctTenths = int.MinValue;
             }
 
             if (_visorRoot == null)
             {
                 BuildVisorHierarchy();
                 _fontApplied = false;
+                _lastLowO2Pct = -1;
             }
 
             if (_fingerTipGo == null)
@@ -723,7 +763,13 @@ namespace ThePlanetVRafter.UI
 
                 _o2Fill.fillAmount = ratio;
                 _o2Fill.color = (!inf && ratio < 0.2f) ? ColWarn : ColO2;
-                _o2Text.text = inf ? "∞" : Mathf.CeilToInt(val).ToString();
+
+                int dispVal = inf ? -1 : Mathf.Max(0, Mathf.CeilToInt(val));
+                if (dispVal != _lastO2Displayed)
+                {
+                    _lastO2Displayed = dispVal;
+                    _o2Text.text = inf ? "∞" : dispVal.ToString();
+                }
             }
 
             // 2. Water / Thirst
@@ -737,7 +783,13 @@ namespace ThePlanetVRafter.UI
 
                 _waterFill.fillAmount = ratio;
                 _waterFill.color = (!inf && ratio < 0.2f) ? ColWarn : ColWater;
-                _waterText.text = inf ? "∞" : Mathf.CeilToInt(val).ToString();
+
+                int dispVal = inf ? -1 : Mathf.Max(0, Mathf.CeilToInt(val));
+                if (dispVal != _lastWaterDisplayed)
+                {
+                    _lastWaterDisplayed = dispVal;
+                    _waterText.text = inf ? "∞" : dispVal.ToString();
+                }
             }
 
             // 3. Health
@@ -751,7 +803,13 @@ namespace ThePlanetVRafter.UI
 
                 _healthFill.fillAmount = ratio;
                 _healthFill.color = (!inf && ratio < 0.3f) ? ColWarn : ColHealth;
-                _healthText.text = inf ? "∞" : Mathf.CeilToInt(val).ToString();
+
+                int dispVal = inf ? -1 : Mathf.Max(0, Mathf.CeilToInt(val));
+                if (dispVal != _lastHealthDisplayed)
+                {
+                    _lastHealthDisplayed = dispVal;
+                    _healthText.text = inf ? "∞" : dispVal.ToString();
+                }
             }
 
             // 4. Toxic (shown only when active/non-zero)
@@ -768,15 +826,21 @@ namespace ThePlanetVRafter.UI
                     float val = toxSlider.value;
                     float max = Mathf.Max(1f, toxSlider.maxValue);
                     _toxicFill.fillAmount = Mathf.Clamp01(val / max);
-                    _toxicText.text = $"TOX {Mathf.RoundToInt(val)}";
+
+                    int dispVal = Mathf.RoundToInt(val);
+                    if (dispVal != _lastToxicDisplayed)
+                    {
+                        _lastToxicDisplayed = dispVal;
+                        _toxicText.text = $"TOX {dispVal}";
+                    }
                 }
             }
 
             // 5. Compass (respects vanilla Compass microchip unlock via CanvasCompass)
             if (_compassText != null)
             {
-                var compassMgr = Managers.GetManager<CanvasCompass>();
-                bool hasCompass = compassMgr != null && compassMgr.compass != null && compassMgr.compass.gameObject.activeInHierarchy;
+                if (_cachedCompass == null) _cachedCompass = Managers.GetManager<CanvasCompass>();
+                bool hasCompass = _cachedCompass != null && _cachedCompass.compass != null && _cachedCompass.compass.gameObject.activeInHierarchy;
                 if (hasCompass)
                 {
                     Camera? cam = VRGameContext.GetActiveCamera();
@@ -801,9 +865,9 @@ namespace ThePlanetVRafter.UI
             // 6. Coordinates (reads BaseHudHandler.textPositionDecoration so wreck/instance names work natively)
             if (_coordsText != null)
             {
-                var hud = Managers.GetManager<BaseHudHandler>();
-                string coords = (hud != null && hud.textPositionDecoration != null)
-                    ? hud.textPositionDecoration.text
+                if (_cachedBaseHud == null) _cachedBaseHud = Managers.GetManager<BaseHudHandler>();
+                string coords = (_cachedBaseHud != null && _cachedBaseHud.textPositionDecoration != null)
+                    ? _cachedBaseHud.textPositionDecoration.text
                     : string.Empty;
 
                 if (string.IsNullOrEmpty(coords))
@@ -824,39 +888,53 @@ namespace ThePlanetVRafter.UI
             }
 
             // 7. Terraformation Index & World Units
-            var wuh = Managers.GetManager<WorldUnitsHandler>();
-            if (wuh != null && wuh.AreUnitsInited())
+            if (_cachedWuh == null) _cachedWuh = Managers.GetManager<WorldUnitsHandler>();
+            if (_cachedWuh != null && _cachedWuh.AreUnitsInited())
             {
-                var tiUnit = wuh.GetUnit(DataConfig.WorldUnitType.Terraformation);
+                var tiUnit = _cachedWuh.GetUnit(DataConfig.WorldUnitType.Terraformation);
                 string tiStr = tiUnit != null ? tiUnit.GetValueString() : "0 Ti";
 
-                if (_tiFooterText != null) _tiFooterText.text = tiStr;
+                if (!string.Equals(tiStr, _lastTiStr, StringComparison.Ordinal))
+                {
+                    _lastTiStr = tiStr;
+                    if (_tiFooterText != null) _tiFooterText.text = tiStr;
+                    if (_tiBigText != null) _tiBigText.text = tiStr;
+                }
+
                 if (_activePage == 1)
                 {
-                    if (_tiBigText != null) _tiBigText.text = tiStr;
+                    UpdateUnitCell(_unitO2Text, "O2", _cachedWuh.GetUnit(DataConfig.WorldUnitType.Oxygen));
+                    UpdateUnitCell(_unitHeatText, "HEAT", _cachedWuh.GetUnit(DataConfig.WorldUnitType.Heat));
+                    UpdateUnitCell(_unitPressText, "PRES", _cachedWuh.GetUnit(DataConfig.WorldUnitType.Pressure));
+                    UpdateUnitCell(_unitBioText, "BIO", _cachedWuh.GetUnit(DataConfig.WorldUnitType.Biomass));
 
-                    UpdateUnitCell(_unitO2Text, "O2", wuh.GetUnit(DataConfig.WorldUnitType.Oxygen));
-                    UpdateUnitCell(_unitHeatText, "HEAT", wuh.GetUnit(DataConfig.WorldUnitType.Heat));
-                    UpdateUnitCell(_unitPressText, "PRES", wuh.GetUnit(DataConfig.WorldUnitType.Pressure));
-                    UpdateUnitCell(_unitBioText, "BIO", wuh.GetUnit(DataConfig.WorldUnitType.Biomass));
-
-                    var tsh = Managers.GetManager<TerraformStagesHandler>();
-                    if (tsh != null)
+                    if (_cachedTsh == null) _cachedTsh = Managers.GetManager<TerraformStagesHandler>();
+                    if (_cachedTsh != null)
                     {
-                        var cur = tsh.GetCurrentGlobalStage();
-                        var next = tsh.GetNextGlobalStage();
-                        double pct = tsh.GetNextGlobalStageCompletion();
+                        var cur = _cachedTsh.GetCurrentGlobalStage();
+                        var next = _cachedTsh.GetNextGlobalStage();
+                        double pct = _cachedTsh.GetNextGlobalStageCompletion();
 
-                        if (_stageNameText != null)
-                            _stageNameText.text = cur != null ? Readable.GetTerraformStageName(cur) : "Terraformation";
+                        if (cur != _lastStageCur)
+                        {
+                            _lastStageCur = cur;
+                            if (_stageNameText != null)
+                                _stageNameText.text = cur != null ? Readable.GetTerraformStageName(cur) : "Terraformation";
+                        }
 
                         if (_stageProgressFill != null)
                             _stageProgressFill.fillAmount = Mathf.Clamp01((float)(pct / 100.0));
 
-                        if (_stageProgressText != null)
+                        int pctTenths = next != null ? Mathf.RoundToInt((float)(pct * 10.0)) : -1;
+                        if (next != _lastStageNext || pctTenths != _lastStagePctTenths)
                         {
-                            string nextName = next != null ? Readable.GetTerraformStageName(next) : "MAX";
-                            _stageProgressText.text = next != null ? $"{pct:0.0}%  →  {nextName}" : "100%  COMPLETE";
+                            _lastStageNext = next;
+                            _lastStagePctTenths = pctTenths;
+                            if (_stageProgressText != null)
+                            {
+                                string nextName = next != null ? Readable.GetTerraformStageName(next) : "MAX";
+                                _stageProgressText.text = next != null ? $"{pct:0.0}%  →  {nextName}" : "100%  COMPLETE";
+                            }
                         }
                     }
                 }
@@ -877,8 +955,20 @@ namespace ThePlanetVRafter.UI
 
         private void PollTasksAndPins()
         {
-            string tasksText = ReadInformationDisplayers(Managers.GetManager<TutorialHandler>()?.transform, maxItems: 5);
-            string pinsText = ReadInformationDisplayers(Managers.GetManager<CanvasPinedRecipes>()?.transform, maxItems: 4);
+            if (_cachedTutorialGrid == null)
+            {
+                var th = Managers.GetManager<TutorialHandler>();
+                if (th != null) _cachedTutorialGrid = th.GetComponentInChildren<GridLayoutGroup>(true);
+            }
+
+            if (_cachedPinsGrid == null)
+            {
+                var pins = Managers.GetManager<CanvasPinedRecipes>();
+                if (pins != null) _cachedPinsGrid = pins.GetComponentInChildren<GridLayoutGroup>(true);
+            }
+
+            string tasksText = ReadInformationDisplayers(_cachedTutorialGrid, maxItems: 5);
+            string pinsText = ReadInformationDisplayers(_cachedPinsGrid, maxItems: 4);
 
             bool hasTasks = tasksText.Length > 0;
             bool hasPins = pinsText.Length > 0;
@@ -902,12 +992,8 @@ namespace ThePlanetVRafter.UI
             }
         }
 
-        private string ReadInformationDisplayers(Transform? root, int maxItems)
+        private string ReadInformationDisplayers(GridLayoutGroup? grid, int maxItems)
         {
-            if (root == null)
-                return string.Empty;
-
-            var grid = root.GetComponentInChildren<GridLayoutGroup>(true);
             if (grid == null)
                 return string.Empty;
 
@@ -1019,7 +1105,12 @@ namespace ThePlanetVRafter.UI
                     _lowO2Group.alpha = pulse;
                     if (_lowO2Text != null)
                     {
-                        _lowO2Text.text = $"LOW OXYGEN  {Mathf.CeilToInt(_lastO2Ratio * 100f)}%";
+                        int pct = Mathf.CeilToInt(_lastO2Ratio * 100f);
+                        if (pct != _lastLowO2Pct)
+                        {
+                            _lastLowO2Pct = pct;
+                            _lowO2Text.text = $"LOW OXYGEN  {pct}%";
+                        }
                     }
                 }
             }
@@ -1451,9 +1542,9 @@ namespace ThePlanetVRafter.UI
 
         private void TryApplyGameFont()
         {
-            var hud = Managers.GetManager<BaseHudHandler>();
-            TMP_FontAsset? targetFont = hud != null && hud.textPositionDecoration != null
-                ? hud.textPositionDecoration.font
+            if (_cachedBaseHud == null) _cachedBaseHud = Managers.GetManager<BaseHudHandler>();
+            TMP_FontAsset? targetFont = _cachedBaseHud != null && _cachedBaseHud.textPositionDecoration != null
+                ? _cachedBaseHud.textPositionDecoration.font
                 : null;
 
             if (targetFont == null)

@@ -89,6 +89,7 @@ namespace ThePlanetVRafter.VR
         private XRNode _activeUiLaserNode = XRNode.RightHand;
         private Handedness _lastDominantHand = Handedness.Right;
         private bool _prevInactiveTrigger;
+        private float _nextDeviceAcquireTime;
 
         public static XRNode ActiveUiLaserNode => _instance != null ? _instance._activeUiLaserNode : DominantNode;
 
@@ -142,7 +143,7 @@ namespace ThePlanetVRafter.VR
             InputDevices.deviceDisconnected += OnDeviceDisconnected;
             VRCameraController.OnRigChanged += OnRigChanged;
 
-            AcquireAllDevices();
+            AcquireAllDevices(force: true);
             SetupTrackingHierarchy();
             SpawnControllers();
 
@@ -409,7 +410,7 @@ namespace ThePlanetVRafter.VR
             if ((device.characteristics & InputDeviceCharacteristics.Controller) != 0)
             {
                 _log?.LogInfo($"[VRControllerManager] Controller device connected: '{device.name}' (characteristics: {device.characteristics})");
-                AcquireAllDevices();
+                AcquireAllDevices(force: true);
             }
         }
 
@@ -428,8 +429,25 @@ namespace ThePlanetVRafter.VR
             }
         }
 
-        private void AcquireAllDevices()
+        private void AcquireAllDevices(bool force = false)
         {
+            bool anyMissing = false;
+            for (int i = 0; i < _hands.Length; i++)
+            {
+                if (!_hands[i].Device.isValid)
+                {
+                    anyMissing = true;
+                    break;
+                }
+            }
+
+            if (!anyMissing)
+                return;
+
+            if (!force && Time.unscaledTime < _nextDeviceAcquireTime)
+                return;
+
+            _nextDeviceAcquireTime = Time.unscaledTime + 0.5f;
             for (int i = 0; i < _hands.Length; i++)
             {
                 VRControllerInput.AcquireDevice(_hands[i].Node, ref _hands[i].Device);

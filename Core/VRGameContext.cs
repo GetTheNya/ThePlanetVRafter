@@ -15,6 +15,11 @@ namespace ThePlanetVRafter.Core
         private static readonly Camera[] s_CameraBuffer = new Camera[16];
         private static readonly List<Collider> s_ColliderBuffer = new List<Collider>(8);
 
+        private static PlayersManager? s_CachedPlayersManager;
+        private static WindowsHandler? s_CachedWindowsHandler;
+        private static PlayerMainController? s_CachedDispatcherPlayer;
+        private static PlayerInputDispatcher? s_CachedDispatcher;
+
         public static Camera? ActiveCamera { get; private set; }
 
         public static Camera? GetActiveCamera()
@@ -62,18 +67,38 @@ namespace ThePlanetVRafter.Core
         {
             ActiveCamera = null;
             Array.Clear(s_CameraBuffer, 0, s_CameraBuffer.Length);
+            s_CachedPlayersManager = null;
+            s_CachedWindowsHandler = null;
+            s_CachedDispatcherPlayer = null;
+            s_CachedDispatcher = null;
         }
 
         public static PlayerMainController? GetActivePlayer()
         {
-            var pm = Managers.GetManager<PlayersManager>();
-            return pm != null ? pm.GetActivePlayerController() : null;
+            if (s_CachedPlayersManager == null)
+            {
+                s_CachedPlayersManager = Managers.GetManager<PlayersManager>();
+            }
+            return s_CachedPlayersManager != null ? s_CachedPlayersManager.GetActivePlayerController() : null;
         }
 
         public static PlayerInputDispatcher? GetActiveDispatcher()
         {
             var player = GetActivePlayer();
-            return player != null ? player.GetComponent<PlayerInputDispatcher>() : null;
+            if (player == null)
+            {
+                s_CachedDispatcherPlayer = null;
+                s_CachedDispatcher = null;
+                return null;
+            }
+
+            if (player != s_CachedDispatcherPlayer || s_CachedDispatcher == null)
+            {
+                s_CachedDispatcherPlayer = player;
+                s_CachedDispatcher = player.GetComponent<PlayerInputDispatcher>();
+            }
+
+            return s_CachedDispatcher;
         }
 
         public static bool IsAnyWindowOrMenuOpen()
@@ -84,8 +109,12 @@ namespace ThePlanetVRafter.Core
             if (VRUIManager.IsIntroScene)
                 return true;
 
-            var windowsHandler = Managers.GetManager<WindowsHandler>();
-            if (windowsHandler != null && windowsHandler.GetHasUiOpen())
+            if (s_CachedWindowsHandler == null)
+            {
+                s_CachedWindowsHandler = Managers.GetManager<WindowsHandler>();
+            }
+
+            if (s_CachedWindowsHandler != null && s_CachedWindowsHandler.GetHasUiOpen())
                 return true;
 
             if (Cursor.lockState != CursorLockMode.Locked || Cursor.visible)

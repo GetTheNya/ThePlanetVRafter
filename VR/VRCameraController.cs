@@ -41,6 +41,7 @@ namespace ThePlanetVRafter.VR
         private PlayerCanAct? _roomScaleCanAct;
         private PlayerThirdPersonView? _roomScaleTpv;
         private Camera? _playerCamera;
+        private Transform? _playerRigTransform;
 
         private Vector3 _menuBaseWorldPos;
         private float _menuBaseWorldYaw;
@@ -120,7 +121,7 @@ namespace ThePlanetVRafter.VR
                 return;
 
             Transform? rig = ActiveRig;
-            if (rig == null || rig.name != "VRCameraRig" || VRVehicleController.IsDriving)
+            if (rig == null || rig != _instance._playerRigTransform || VRVehicleController.IsDriving)
                 return;
 
             float newHeight = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight;
@@ -193,7 +194,7 @@ namespace ThePlanetVRafter.VR
             }
 
             Transform? rig = ActiveRig;
-            if (rig != null && rig.name == "VRCameraRig" && !VRVehicleController.IsDriving)
+            if (rig != null && rig == inst._playerRigTransform && !VRVehicleController.IsDriving)
             {
                 float configuredEyeHeight = calibratedMeters - EyeToCrownOffset;
                 Vector3 lp = rig.localPosition;
@@ -326,6 +327,7 @@ namespace ThePlanetVRafter.VR
             _currentLookable = null;
             _currentMenuCam = null;
             _playerCamera = null;
+            _playerRigTransform = null;
             _roomScalePlayer = null;
             _roomScaleCc = null;
             _roomScaleCanAct = null;
@@ -346,7 +348,7 @@ namespace ThePlanetVRafter.VR
             VRGameContext.UpdateActiveCamera();
 
             // 1. In Gameplay: Rig player camera if PlayerLookable exists (skip full-scene searches in Intro/Menu)
-            if (!VRUIManager.IsIntroScene && (_currentLookable == null || _currentLookable.m_Camera == null || _currentLookable.m_Camera.name != "VRCameraRig"))
+            if (!VRUIManager.IsIntroScene && (_currentLookable == null || _currentLookable.m_Camera == null || _currentLookable.m_Camera != _playerRigTransform))
             {
                 CheckAndSetupPlayerCamera();
             }
@@ -410,7 +412,7 @@ namespace ThePlanetVRafter.VR
                 return;
 
             // If already rigged to this lookable, nothing to do
-            if (lookable == _currentLookable && lookable.m_Camera != null && lookable.m_Camera.name == "VRCameraRig")
+            if (lookable == _currentLookable && lookable.m_Camera != null && lookable.m_Camera == _playerRigTransform)
                 return;
 
             SetupPlayerRig(lookable);
@@ -439,6 +441,7 @@ namespace ThePlanetVRafter.VR
                 lookable.m_Camera = camTransform.parent;
                 _playerCamera = cam;
                 _currentLookable = lookable;
+                _playerRigTransform = camTransform.parent;
                 SetActiveRig(camTransform.parent);
                 EnsureHeadTracker(cam);
                 return;
@@ -500,6 +503,7 @@ namespace ThePlanetVRafter.VR
             }
 
             _currentLookable = lookable;
+            _playerRigTransform = rigGo.transform;
             SetActiveRig(rigGo.transform);
 
             _log?.LogInfo("[VRCameraController] VRCameraRig successfully created! Player controller now drives rig, child Camera drives 6DOF HMD pose.");
@@ -633,7 +637,7 @@ namespace ThePlanetVRafter.VR
             }
 
             // Gameplay rig
-            if (_currentLookable != null && _playerCamera != null && rig.name == "VRCameraRig")
+            if (_currentLookable != null && _playerCamera != null && rig == _playerRigTransform)
             {
                 if (_playerCamera.TryGetComponent<VRHeadTracker>(out var tracker))
                 {
@@ -711,7 +715,7 @@ namespace ThePlanetVRafter.VR
                 return;
 
             Transform? rig = ActiveRig;
-            if (rig == null || rig.name != "VRCameraRig")
+            if (rig == null || rig != _playerRigTransform)
                 return;
 
             if (VRVehicleController.IsDriving ||

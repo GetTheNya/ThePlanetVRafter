@@ -62,16 +62,50 @@ namespace ThePlanetVRafter.UI
         {
             _controller?.RecenterAll();
         }
+
+        public static void EnqueueCanvasCandidate(Canvas? canvas)
+        {
+            if (_controller != null)
+            {
+                _controller.EnqueueCanvasCandidate(canvas);
+            }
+        }
+
+        public static void RegisterCanvasFromObject(GameObject? go)
+        {
+            if (_controller == null || go == null)
+                return;
+
+            var parentCanvas = go.GetComponentInParent<Canvas>(true);
+            if (parentCanvas != null)
+            {
+                _controller.TryRegisterCanvas(parentCanvas.rootCanvas);
+            }
+        }
+
+        internal static void UnregisterHandler(VRCanvasHandler handler)
+        {
+            if (_controller != null)
+            {
+                _controller.UnregisterHandler(handler);
+            }
+        }
     }
 
     /// <summary>
-    /// Persistent MonoBehaviour coordinating Canvas discovery and recentering.
+    /// Persistent MonoBehaviour coordinating event-driven Canvas discovery and recentering.
+    /// Scans once on scene load (+1 post-load catch-up) and registers dynamically created
+    /// ScreenSpace canvases via Harmony hooks without periodic full-scene searches.
     /// </summary>
+    [DefaultExecutionOrder(-10)]
     public class VRUIController : MonoBehaviour
     {
+        private static readonly WaitForSecondsRealtime s_PostLoadDelay = new WaitForSecondsRealtime(1.0f);
+
         private ManualLogSource? _log;
-        private readonly List<VRCanvasHandler> _handlers = new List<VRCanvasHandler>();
-        private bool _lastWindowOpenState;
+        private readonly List<VRCanvasHandler> _handlers = new List<VRCanvasHandler>(32);
+        private readonly List<Canvas> _pendingCandidates = new List<Canvas>(16);
+        private Coroutine? _postLoadScanRoutine;
 
         public List<VRCanvasHandler> Handlers => _handlers;
 
@@ -83,12 +117,20 @@ namespace ThePlanetVRafter.UI
             string activeScene = SceneManager.GetActiveScene().name;
             VRUIManager.SetCurrentScene(activeScene);
 
-            StartCoroutine(ScanCanvasesRoutine());
+            ScanCanvases();
+            SchedulePostLoadScan();
         }
 
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            if (_postLoadScanRoutine != null)
+            {
+                StopCoroutine(_postLoadScanRoutine);
+                _postLoadScanRoutine = null;
+            }
+            _pendingCandidates.Clear();
+            _handlers.Clear();
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -96,40 +138,74 @@ namespace ThePlanetVRafter.UI
             if (mode == LoadSceneMode.Single)
             {
                 VRUIManager.SetCurrentScene(scene.name);
+                _pendingCandidates.Clear();
             }
             else
             {
                 VRUIManager.SetCurrentScene(SceneManager.GetActiveScene().name);
             }
 
-            _handlers.RemoveAll(h => h == null);
+            PruneDestroyedHandlers();
             VRCanvasHandler.CleanupDestroyedMaterials();
             ScanCanvases();
+            SchedulePostLoadScan();
         }
 
-        private IEnumerator ScanCanvasesRoutine()
+        private void SchedulePostLoadScan()
         {
-            var wait = new WaitForSecondsRealtime(8.0f);
-            while (true)
+            if (_postLoadScanRoutine != null)
+            {
+                StopCoroutine(_postLoadScanRoutine);
+            }
+            _postLoadScanRoutine = StartCoroutine(PostLoadCatchupScan());
+        }
+
+        private IEnumerator PostLoadCatchupScan()
+        {
+            yield return s_PostLoadDelay;
+            _postLoadScanRoutine = null;
+            if (!VRManager.IsShuttingDown && !VRManager.IsQuitting)
             {
                 ScanCanvases();
-                yield return wait;
             }
         }
 
+        public void EnqueueCanvasCandidate(Canvas? canvas)
+        {
+            if (canvas == null)
+                return;
+
+            // Deferred to LateUpdate so newly constructed mod WorldSpace canvases finish setting renderMode first
+            for (int i = 0; i < _pendingCandidates.Count; i++)
+            {
+                if (_pendingCandidates[i] == canvas)
+                    return;
+            }
+            _pendingCandidates.Add(canvas);
+        }
+
+        public void UnregisterHandler(VRCanvasHandler handler)
+        {
+            _handlers.Remove(handler);
+        }
+
+        private void PruneDestroyedHandlers()
+        {
+            for (int i = _handlers.Count - 1; i >= 0; i--)
+            {
+                if (_handlers[i] == null)
+                {
+                    _handlers.RemoveAt(i);
+                }
+            }
+        }
+
+#if DEBUG
         private void Update()
         {
             if (VRManager.IsShuttingDown || VRManager.IsQuitting)
                 return;
 
-            bool isWindowOpen = VRGameContext.IsAnyWindowOrMenuOpen();
-            if (isWindowOpen && !_lastWindowOpenState)
-            {
-                ScanCanvases();
-            }
-            _lastWindowOpenState = isWindowOpen;
-
-#if DEBUG
             var kb = UnityEngine.InputSystem.Keyboard.current;
             if (kb != null)
             {
@@ -143,42 +219,85 @@ namespace ThePlanetVRafter.UI
                     Diagnostics.SceneDiagnostics.DumpScene(SceneManager.GetActiveScene(), _log);
                 }
             }
+        }
 #endif
+
+        private void LateUpdate()
+        {
+            if (_pendingCandidates.Count == 0)
+                return;
+
+            if (VRManager.IsShuttingDown || VRManager.IsQuitting)
+            {
+                _pendingCandidates.Clear();
+                return;
+            }
+
+            for (int i = 0; i < _pendingCandidates.Count; i++)
+            {
+                var c = _pendingCandidates[i];
+                if (c != null)
+                {
+                    TryRegisterCanvas(c.rootCanvas);
+                }
+            }
+            _pendingCandidates.Clear();
+        }
+
+        public bool TryRegisterCanvas(Canvas? canvas)
+        {
+            if (canvas == null || !canvas.isRootCanvas)
+                return false;
+
+            if (IsExternalToolCanvas(canvas))
+                return false;
+
+            if (canvas.TryGetComponent<VRCanvasHandler>(out _))
+                return false;
+
+            if (canvas.renderMode == RenderMode.WorldSpace)
+                return false;
+
+            // Skip canvases drawing to textures (diegetic 3D monitors in base)
+            if (canvas.worldCamera != null && canvas.worldCamera.targetTexture != null)
+                return false;
+
+            _log?.LogInfo($"Converting Canvas to VR WorldSpace: '{canvas.gameObject.name}'");
+            var handler = canvas.gameObject.AddComponent<VRCanvasHandler>();
+            handler.Initialize(canvas);
+            _handlers.Add(handler);
+            return true;
+        }
+
+        private static bool IsExternalToolCanvas(Canvas canvas)
+        {
+            if ((canvas.gameObject.hideFlags & HideFlags.HideInHierarchy) != 0)
+                return true;
+
+            string name = canvas.gameObject.name;
+            return name.IndexOf("UniverseLib", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("UnityExplorer", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("Sinai", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("BepInEx", System.StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         public void ScanCanvases()
         {
             var canvases = Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-            foreach (var canvas in canvases)
+            for (int i = 0; i < canvases.Length; i++)
             {
-                if (canvas == null || !canvas.isRootCanvas)
-                    continue;
-
-                // Ignore already processed canvases
-                if (canvas.TryGetComponent<VRCanvasHandler>(out _))
-                    continue;
-
-                if (canvas.renderMode == RenderMode.WorldSpace)
-                    continue;
-
-                // Skip canvases drawing to textures (diegetic 3D monitors in base)
-                if (canvas.worldCamera != null && canvas.worldCamera.targetTexture != null)
-                    continue;
-
-                _log?.LogInfo($"Converting Canvas to VR WorldSpace: '{canvas.gameObject.name}'");
-                var handler = canvas.gameObject.AddComponent<VRCanvasHandler>();
-                handler.Initialize(canvas);
-                _handlers.Add(handler);
+                TryRegisterCanvas(canvases[i]);
             }
 
-            _handlers.RemoveAll(h => h == null);
+            PruneDestroyedHandlers();
         }
 
         public void RecenterAll()
         {
             _log?.LogInfo("Recentering all VR UI canvases...");
-            foreach (var handler in _handlers)
+            for (int i = 0; i < _handlers.Count; i++)
             {
+                var handler = _handlers[i];
                 if (handler != null)
                 {
                     handler.Recenter();

@@ -24,6 +24,7 @@ namespace ThePlanetVRafter.UI
         private static Material? _laserMaterial;
         private XRNode _node = XRNode.RightHand;
         private InputDevice _device;
+        private float _nextDeviceAcquireTime;
         private bool _wasTriggerPressed;
         private bool _isDragging;
         private GameObject? _currentPressedObject;
@@ -143,6 +144,7 @@ namespace ThePlanetVRafter.UI
         {
             Application.onBeforeRender += OnBeforeRender;
             VRControllerInput.AcquireDevice(_node, ref _device);
+            _nextDeviceAcquireTime = Time.unscaledTime + 0.5f;
         }
 
         private void OnDisable()
@@ -200,8 +202,9 @@ namespace ThePlanetVRafter.UI
 
             _currentOrigin = origin;
 
-            if (!_device.isValid)
+            if (!_device.isValid && Time.unscaledTime >= _nextDeviceAcquireTime)
             {
+                _nextDeviceAcquireTime = Time.unscaledTime + 0.5f;
                 VRControllerInput.AcquireDevice(_node, ref _device);
             }
 
