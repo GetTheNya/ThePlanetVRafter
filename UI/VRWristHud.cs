@@ -8,6 +8,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
+using UnityEngine.XR;
 using ThePlanetVRafter.Config;
 using ThePlanetVRafter.Core;
 using ThePlanetVRafter.VR;
@@ -35,6 +36,7 @@ namespace ThePlanetVRafter.UI
         private static Sprite? s_RingSprite;
         private static Sprite? s_PanelSprite;
         private static Sprite? s_WhiteSprite;
+        private static Sprite? s_TouchReticleSprite;
         private static Material? s_HoloUiMaterial;
         private static Material? s_VisorUiMaterial;
         private static Material? s_CuffMaterial;
@@ -116,6 +118,23 @@ namespace ThePlanetVRafter.UI
         private GameObject? _pinsSection;
         private bool _wingEnabled = true;
         private bool _wingHasContent;
+
+        // Canonical Right-wrist watch pose (mirrored by offSign = -1 for Left wrist, +1 for Right wrist)
+        private static readonly Vector3 WatchRootCanonicalPos = new Vector3(0.0131f, 0.0613f, -0.0690f);
+        private static readonly Vector3 WatchRootCanonicalEuler = new Vector3(42.53f, 0.21f, -88.77f);
+
+        // Dial-facing gaze thresholds (hysteresis prevents flicker at the edge)
+        private const float GazeDialDotOpen = 0.62f;   // watch dial (+Y) facing eye (~52° cone)
+        private const float GazeDialDotClose = 0.45f;  // (~63° cone)
+        private const float GazeLookDotOpen = 0.76f;   // player looking at watch (~40° cone)
+        private const float GazeLookDotClose = 0.62f;  // (~52° cone)
+        private const float GazeMaxDistance = 0.75f;
+
+        // Projected touch-hint reticle on WatchCanvas
+        private const float ReticleAppearDistance = 0.18f;
+        private const float ReticleTouchDistance = 0.022f;
+        private RectTransform? _touchReticleRt;
+        private Image? _touchReticleImg;
 
         // Fingertip pointer & gesture state
         private GameObject? _fingerTipGo;
@@ -350,6 +369,8 @@ namespace ThePlanetVRafter.UI
         private void DestroyVisuals()
         {
             if (_watchRoot != null) { Destroy(_watchRoot.gameObject); _watchRoot = null; }
+            _touchReticleRt = null;
+            _touchReticleImg = null;
             if (_visorRoot != null) { Destroy(_visorRoot.gameObject); _visorRoot = null; }
             if (_fingerTipGo != null) { Destroy(_fingerTipGo); _fingerTipGo = null; }
             DestroyMat(ref _watchFontMaterial);
@@ -361,6 +382,7 @@ namespace ThePlanetVRafter.UI
             DestroySpriteWithTexture(ref s_RingSprite);
             DestroySpriteWithTexture(ref s_PanelSprite);
             DestroySpriteWithTexture(ref s_WhiteSprite);
+            DestroySpriteWithTexture(ref s_TouchReticleSprite);
             DestroyMat(ref s_HoloUiMaterial);
             DestroyMat(ref s_VisorUiMaterial);
             DestroyMat(ref s_CuffMaterial);
@@ -390,6 +412,11 @@ namespace ThePlanetVRafter.UI
 
         private void LateUpdate()
         {
+#if DEBUG
+            if (Diagnostics.VROffsetCalibrator.IsActive)
+                return;
+#endif
+
             if (VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized)
                 return;
 
@@ -496,17 +523,37 @@ namespace ThePlanetVRafter.UI
 
             // Mirror wrist layout cleanly for Right-handed (Left wrist) vs Left-handed (Right wrist)
             float offSign = -VRControllerManager.DominantHandSign;
-            _watchRoot.localPosition = new Vector3(0f, -0.022f, -0.088f);
-            _watchRoot.localRotation = Quaternion.Euler(45f, 0f, 0f);
-
-            // Place holographic panel cleanly above the cuff bezel facing the eyes
-            _holoRoot.localPosition = new Vector3(-offSign * 0.048f, 0.072f, 0.015f);
-            _holoRoot.localRotation = Quaternion.Euler(52f, offSign * 22f, -offSign * 14f);
-
-            if (_wingRect != null)
+#if DEBUG
+            if (Diagnostics.VROffsetCalibrator.TryGetWatchOverride(out Vector3 calWatchPos, out Quaternion calWatchRot, out float calWatchScale))
             {
-                _wingRect.localPosition = new Vector3(-offSign * 0.162f, 0.0f, 0.014f);
-                _wingRect.localRotation = Quaternion.Euler(0f, offSign * 18f, 0f);
+                _watchRoot.localPosition = calWatchPos;
+                _watchRoot.localRotation = calWatchRot;
+                _watchRoot.localScale = Vector3.one * calWatchScale;
+            }
+            else
+#endif
+            {
+                // 1. Calibrated watch cuff on back of wrist (+Y = EmitterBezel dial normal)
+                _watchRoot.localPosition = new Vector3(
+                    offSign * WatchRootCanonicalPos.x,
+                    WatchRootCanonicalPos.y,
+                    WatchRootCanonicalPos.z);
+                _watchRoot.localRotation = Quaternion.Euler(
+                    WatchRootCanonicalEuler.x,
+                    offSign * WatchRootCanonicalEuler.y,
+                    offSign * WatchRootCanonicalEuler.z);
+            }
+
+            // 2. Hologram floats directly out of the watch dial (+Y) and stays upright for the viewer:
+            //    Canvas -Z faces viewer (+Y of watchRoot), Canvas +Y points toward pinky side (offSign * +X)
+            _holoRoot.localPosition = new Vector3(offSign * 0.036f, 0.072f, 0.010f);
+            _holoRoot.localRotation = Quaternion.LookRotation(Vector3.down, new Vector3(offSign, 0f, 0f)) * Quaternion.Euler(10f, 0f, 0f);
+
+            // 3. WingCanvas curves slightly inward toward the player's eyes
+            if (_wingCanvas != null)
+            {
+                _wingCanvas.transform.localPosition = new Vector3(-offSign * 0.162f, 0f, -0.014f);
+                _wingCanvas.transform.localRotation = Quaternion.Euler(0f, -offSign * 16f, 0f);
             }
 
             Camera? cam = VRGameContext.GetActiveCamera();
@@ -516,35 +563,12 @@ namespace ThePlanetVRafter.UI
                 if (_wingCanvas != null) _wingCanvas.worldCamera = cam;
             }
 
-            // Glance activation check (tight cone so lowering wrist or looking forward hides it)
+            // Glance activation check (strict dial-facing cone with hysteresis)
             bool wantVisible = !VRConfig.WristHudGlanceOnly.Value;
             bool wasGlanceOpen = _glanceOpen;
-            if (!wantVisible && cam != null && _watchRect != null)
+            if (!wantVisible && cam != null)
             {
-                Vector3 watchPos = _watchRect.position;
-                Vector3 toEye = cam.transform.position - watchPos;
-                float dist = toEye.magnitude;
-                if (dist > 0.01f)
-                {
-                    Vector3 toEyeDir = toEye / dist;
-                    float facingDot = Vector3.Dot(-_watchRect.forward, toEyeDir);
-                    float gazeDot = Vector3.Dot(cam.transform.forward, -toEyeDir);
-
-                    if (_isInteractingWithWatch && gazeDot > 0.55f)
-                    {
-                        _glanceOpen = true;
-                    }
-                    else if (_glanceOpen)
-                    {
-                        if (facingDot < 0.42f || gazeDot < 0.65f || dist > 0.78f)
-                            _glanceOpen = false;
-                    }
-                    else
-                    {
-                        if (facingDot > 0.62f && gazeDot > 0.78f && dist < 0.68f)
-                            _glanceOpen = true;
-                    }
-                }
+                _glanceOpen = IsLookingAtWatchDial(cam, _glanceOpen);
                 if (_glanceOpen && !wasGlanceOpen)
                 {
                     VRHaptics.PulseWatchWake();
@@ -582,6 +606,26 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        private bool IsLookingAtWatchDial(Camera cam, bool currentlyOpen)
+        {
+            if (_watchRoot == null)
+                return false;
+
+            Vector3 toEye = cam.transform.position - _watchRoot.position;
+            float dist = toEye.magnitude;
+            if (dist < 0.05f || dist > GazeMaxDistance)
+                return false;
+
+            Vector3 toEyeDir = toEye / dist;
+            // _watchRoot.up is the calibrated EmitterBezel normal (the green ray)
+            float dialFacingEye = Vector3.Dot(_watchRoot.up, toEyeDir);
+            float eyeLookingAtDial = Vector3.Dot(cam.transform.forward, -toEyeDir);
+
+            float dialMin = currentlyOpen ? GazeDialDotClose : GazeDialDotOpen;
+            float lookMin = currentlyOpen ? GazeLookDotClose : GazeLookDotOpen;
+            return dialFacingEye >= dialMin && eyeLookingAtDial >= lookMin;
+        }
+
         private void UpdateProximityInteraction(bool uiOpen, bool teleportAiming)
         {
             Transform? domHand = VRControllerManager.DominantControllerTransform;
@@ -595,13 +639,25 @@ namespace ThePlanetVRafter.UI
                 _prevDomTrigger = VRControllerInput.ReadTriggerPressed(VRControllerManager.DominantNode, VRControllerManager.DominantDevice);
                 SetHoveredButton(-1);
                 SetFingerTipActive(false);
+                if (_touchReticleRt != null && _touchReticleRt.gameObject.activeSelf)
+                    _touchReticleRt.gameObject.SetActive(false);
                 VRMultitoolController.RequestHolster = false;
                 return;
             }
 
-            // Compute virtual index fingertip position on dominant hand
-            float domSign = VRControllerManager.DominantHandSign;
-            Vector3 tipWorld = domHand.TransformPoint(new Vector3(-domSign * 0.012f, 0.015f, 0.075f));
+            // Compute shared index fingertip position on dominant hand
+            XRNode domNode = VRControllerManager.IsLeftHanded ? XRNode.LeftHand : XRNode.RightHand;
+            bool glovesActive = VRHandGloves.IsActiveForNode(domNode);
+
+            Vector3 tipWorld;
+            if (!VRHandGloves.TryGetFingerTipWorldPos(domHand, domNode, out tipWorld))
+            {
+                float domSign = VRControllerManager.DominantHandSign;
+                tipWorld = domHand.TransformPoint(new Vector3(-domSign * 0.012f, 0.015f, 0.075f));
+            }
+
+            UpdateTouchReticle(tipWorld);
+
             float distToWatch = Vector3.Distance(tipWorld, _watchRect.position);
 
             float threshold = _isInteractingWithWatch ? HolsterExitDist : HolsterEnterDist;
@@ -621,8 +677,9 @@ namespace ThePlanetVRafter.UI
                 return;
             }
 
-            SetFingerTipActive(true);
-            if (_fingerTipGo != null)
+            bool showAirDot = !glovesActive && _visibilityAlpha > 0.25f;
+            SetFingerTipActive(showAirDot);
+            if (showAirDot && _fingerTipGo != null)
             {
                 _fingerTipGo.transform.position = tipWorld;
             }
@@ -1360,6 +1417,8 @@ namespace ThePlanetVRafter.UI
             _unitPressText = CreateUnitCellBox(_pageTerra.transform, "UnitPress", 0f, 0f, 0.48f, 0.46f, new Color(0.75f, 0.62f, 1f, 1f));
             _unitBioText = CreateUnitCellBox(_pageTerra.transform, "UnitBio", 0.52f, 0f, 1f, 0.46f, ColHealth);
 
+            BuildTouchHintVisuals(watchGo.transform);
+
             // 4. Holographic Side Wing (Tasks & Pinned Recipes)
             var wingGo = new GameObject("WingCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
             wingGo.transform.SetParent(_holoRoot, false);
@@ -1457,6 +1516,111 @@ namespace ThePlanetVRafter.UI
                 tipRenderer.sortingOrder = 100;
             }
             _fingerTipGo.SetActive(false);
+        }
+
+        private void BuildTouchHintVisuals(Transform watchCanvasTransform)
+        {
+            // Soft holographic touch cursor projected onto the watch screen surface
+            if (s_TouchReticleSprite == null)
+                s_TouchReticleSprite = CreateRingSprite(64);
+
+            var retGo = new GameObject("TouchReticle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            retGo.transform.SetParent(watchCanvasTransform, false);
+            _touchReticleRt = retGo.GetComponent<RectTransform>();
+            _touchReticleRt.anchorMin = new Vector2(0.5f, 0.5f);
+            _touchReticleRt.anchorMax = new Vector2(0.5f, 0.5f);
+            _touchReticleRt.pivot = new Vector2(0.5f, 0.5f);
+            _touchReticleRt.sizeDelta = new Vector2(24f, 24f);
+            _touchReticleImg = retGo.GetComponent<Image>();
+            _touchReticleImg.sprite = s_TouchReticleSprite;
+            _touchReticleImg.color = new Color(0.35f, 0.95f, 1f, 0f);
+            _touchReticleImg.raycastTarget = false;
+            if (s_HoloUiMaterial != null) _touchReticleImg.material = s_HoloUiMaterial;
+            retGo.SetActive(false);
+        }
+
+        private static Sprite CreateRingSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+            float half = (size - 1) * 0.5f;
+            float outerR = half - 1f;
+            float innerR = outerR * 0.62f;
+            var pixels = new Color[size * size];
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float d = Mathf.Sqrt((x - half) * (x - half) + (y - half) * (y - half));
+                    float a = 0f;
+                    if (d <= outerR && d >= innerR)
+                    {
+                        float edgeOut = Mathf.Clamp01((outerR - d) * 1.2f);
+                        float edgeIn = Mathf.Clamp01((d - innerR) * 1.2f);
+                        a = Mathf.Min(edgeOut, edgeIn);
+                    }
+                    else if (d < innerR * 0.35f)
+                    {
+                        a = 0.85f; // tiny center dot
+                    }
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+
+            tex.SetPixels(pixels);
+            tex.Apply(false, false);
+            var sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sp.hideFlags = HideFlags.HideAndDontSave;
+            return sp;
+        }
+
+        private void UpdateTouchReticle(Vector3 fingerWorldPos)
+        {
+            if (_touchReticleRt == null || _touchReticleImg == null || _watchCanvas == null)
+                return;
+
+            if (_visibilityAlpha < 0.35f)
+            {
+                if (_touchReticleRt.gameObject.activeSelf)
+                    _touchReticleRt.gameObject.SetActive(false);
+                return;
+            }
+
+            var canvasRt = _watchCanvas.GetComponent<RectTransform>();
+            Vector3 local = canvasRt.InverseTransformPoint(fingerWorldPos);
+            float scale = Mathf.Max(0.0001f, canvasRt.lossyScale.z);
+            float distMeters = Mathf.Abs(local.z) * scale;
+
+            Rect rect = canvasRt.rect;
+            const float pad = 40f;
+            bool withinBounds =
+                distMeters <= ReticleAppearDistance &&
+                local.x >= rect.xMin - pad && local.x <= rect.xMax + pad &&
+                local.y >= rect.yMin - pad && local.y <= rect.yMax + pad;
+
+            if (!withinBounds)
+            {
+                if (_touchReticleRt.gameObject.activeSelf)
+                    _touchReticleRt.gameObject.SetActive(false);
+                return;
+            }
+
+            if (!_touchReticleRt.gameObject.activeSelf)
+                _touchReticleRt.gameObject.SetActive(true);
+
+            // t = 0 far (18 cm), t = 1 touching screen (<= 2.2 cm)
+            float t = 1f - Mathf.InverseLerp(ReticleTouchDistance, ReticleAppearDistance, distMeters);
+            float pxSize = Mathf.Lerp(32f, 13f, t);
+
+            _touchReticleRt.anchoredPosition3D = new Vector3(
+                Mathf.Clamp(local.x, rect.xMin, rect.xMax),
+                Mathf.Clamp(local.y, rect.yMin, rect.yMax),
+                -1.5f);
+            _touchReticleRt.sizeDelta = new Vector2(pxSize, pxSize);
+            _touchReticleImg.color = Color.Lerp(
+                new Color(0.28f, 0.88f, 1f, 0.32f),
+                new Color(0.92f, 1f, 1f, 0.98f),
+                t);
         }
 
         private (RectTransform, Image) CreateHeaderTab(Transform parent, string name, string label, float leftX, float width)

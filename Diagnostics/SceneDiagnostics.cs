@@ -1,3 +1,4 @@
+#if DEBUG
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.Video;
@@ -7,7 +8,6 @@ using ThePlanetVRafter.UI;
 
 namespace ThePlanetVRafter.Diagnostics
 {
-#if DEBUG
     public static class SceneDiagnostics
     {
         public static void DumpScene(Scene scene, ManualLogSource log)
@@ -200,5 +200,5 @@ namespace ThePlanetVRafter.Diagnostics
             log.LogInfo("===================================================================");
         }
     }
-#endif
 }
+#endif

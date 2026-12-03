@@ -499,9 +499,17 @@ namespace ThePlanetVRafter.VR
                     hand.Target.localRotation = gotRot ? rot : RestRotation;
                 }
 
-                bool showVisual = hand.Node == offhand
-                    ? (menuOpen || VRTeleportController.IsAiming)
-                    : menuOpen;
+                bool showVisual = !VRHandGloves.IsActiveForNode(hand.Node) &&
+                    (hand.Node == offhand
+                        ? (menuOpen || VRTeleportController.IsAiming)
+                        : menuOpen);
+
+#if DEBUG
+                if (Diagnostics.VROffsetCalibrator.ForceShowControllers)
+                {
+                    showVisual = true;
+                }
+#endif
 
                 if (hand.Visual != null)
                 {

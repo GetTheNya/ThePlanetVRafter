@@ -314,6 +314,16 @@ namespace ThePlanetVRafter.VR
             EnsureRaycastMaskForPlayer(player.gameObject.layer);
 
             Vector3 startPos = origin.position;
+            Vector3 forward = origin.forward;
+            Transform? offhandTransform = VRControllerManager.OffhandControllerTransform;
+            UnityEngine.XR.XRNode offNode = VRControllerManager.IsLeftHanded
+                ? UnityEngine.XR.XRNode.RightHand
+                : UnityEngine.XR.XRNode.LeftHand;
+            if (VRHandGloves.TryGetPointerRay(offhandTransform, offNode, out Vector3 gloveOrig, out Vector3 gloveDir))
+            {
+                startPos = gloveOrig;
+                forward = gloveDir;
+            }
 
             // Block teleport if player leaned their head or reached controller through a wall/glass
             Camera? cam = VRGameContext.GetActiveCamera();
@@ -335,7 +345,7 @@ namespace ThePlanetVRafter.VR
                 }
             }
 
-            Vector3 velocity = origin.forward * ArcLaunchSpeed;
+            Vector3 velocity = forward * ArcLaunchSpeed;
             Vector3 gravityVec = new Vector3(0f, ArcGravity, 0f);
 
             s_ArcPoints[0] = startPos;

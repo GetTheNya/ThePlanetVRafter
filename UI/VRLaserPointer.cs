@@ -218,8 +218,14 @@ namespace ThePlanetVRafter.UI
 
             _line.enabled = true;
 
-            Ray ray = new Ray(origin.position, origin.forward);
             Vector3 startPos = origin.position;
+            Vector3 rayDir = origin.forward;
+            if (VRHandGloves.TryGetPointerRay(transform, _node, out Vector3 gloveOrig, out Vector3 gloveDir))
+            {
+                startPos = gloveOrig;
+                rayDir = gloveDir;
+            }
+            Ray ray = new Ray(startPos, rayDir);
             float hitDistance = 2.5f;
 
             Canvas? hitCanvas = null;
@@ -350,7 +356,7 @@ namespace ThePlanetVRafter.UI
 
             _lastHitDistance = hitDistance;
             _line.SetPosition(0, startPos);
-            _line.SetPosition(1, startPos + origin.forward * hitDistance);
+            _line.SetPosition(1, startPos + rayDir * hitDistance);
         }
 
         private static void EvaluateCanvasHit(
@@ -415,7 +421,13 @@ namespace ThePlanetVRafter.UI
                 return;
 
             Vector3 startPos = _currentOrigin.position;
-            Vector3 endPos = startPos + _currentOrigin.forward * _lastHitDistance;
+            Vector3 rayDir = _currentOrigin.forward;
+            if (VRHandGloves.TryGetPointerRay(transform, _node, out Vector3 gloveOrig, out Vector3 gloveDir))
+            {
+                startPos = gloveOrig;
+                rayDir = gloveDir;
+            }
+            Vector3 endPos = startPos + rayDir * _lastHitDistance;
             _line.SetPosition(0, startPos);
             _line.SetPosition(1, endPos);
         }

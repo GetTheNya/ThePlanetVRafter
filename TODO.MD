@@ -4,7 +4,7 @@
 | :--- | :--- | :--- |
 | **1. Visual Foundation & Stability** | Shaders, multi-pass stereo, world effects, weather, render targets | ~75% Complete |
 | **2. Full VR Input & Locomotion (MVP)** | Auto-recenter, smooth locomotion, teleportation, turning, action bindings | Complete |
-| **3. 6DOF Gameplay & Multitool** | Detached multitool, hand raycasting, 6DOF building, hand flashlight | Core Complete (Physicality Pending) |
+| **3. 6DOF Gameplay & Multitool** | Detached multitool, hand raycasting, 6DOF building, hand flashlight | Core Complete (Consumable Gestures Optional) |
 | **4. VR UI & In-Game Settings** | Diegetic wrist HUD, native VR options tab, inventory ergonomics | Wrist HUD, Options, Ergonomics & Hand-Off Done |
 | **5. Game-Specific Mechanics** | Rover vehicle, jetpack flight, swimming, ladders, multiplayer sync | Rover, Jetpack Flight & Swimming Done |
 | **6. Comfort, Haptics & Performance** | Room-scale anti-clip, seated/standing mode, vignette, haptics, SPI | Comfort & OpenXR Haptics Done (Perf Pending) |
@@ -82,7 +82,7 @@
 * **Dominant Hand (Lefty Mode)**:
   - [x] Full ambidextrous mirroring for multitool, laser pointer, wrist watch, and controller stick/button assignments.
 * **Optional Physicality (Bonus Immersion)**:
-  - [ ] Render 6DOF astronaut suit glove models in gameplay.
+  - [x] Render 6DOF astronaut suit glove models in gameplay (`VRHandGloves`, `ShowHandGloves`, vanilla multitool grip + procedural finger poses, finger-origin laser/teleport, and `VROffsetCalibrator` in DEBUG).
   - [ ] Direct gesture consumable usage (bringing water, food, or oxygen canisters to helmet visor).
 
 ---
@@ -91,7 +91,7 @@
 
 * **Diegetic Wrist-Mounted HUD**:
   - [x] Move flat gaze-locked gauges (Oxygen, Water, Health, Toxic, Coordinates, Compass, Terraformation Index/Stages/Units, Objectives, Pinned Recipes) to a diegetic holographic smartwatch terminal on the offhand wrist (`VRWristHud`, `VRCanvasHandler`).
-  - [x] Glance-activation: Display illuminates when the wrist is raised and rotated toward the player's face (`WristHudGlanceOnly`), with proximity multitool auto-holster and fingertip tap/swipe controls.
+  - [x] Glance-activation: Display illuminates when the wrist is raised and dial faces the player's eyes (`WristHudGlanceOnly`), with proximity multitool auto-holster, projected touch reticle, and fingertip tap/swipe controls.
   - [x] Peripheral micro-indicator: Subtle low-oxygen pulsing warning on visor edge when $O_2 < 15\%$, plus 5.5s objective update toasts (`WristHudPatches`).
 * **Native "VR" Settings Tab in Options Window**:
   - [x] Inject dedicated "VR" tab into `OptionsPanel` (`VROptionsTab` + `OptionsPanelPatch`) beside Graphics and Gameplay settings.

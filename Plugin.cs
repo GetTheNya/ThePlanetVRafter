@@ -92,6 +92,10 @@ namespace ThePlanetVRafter
             VRHaptics.Initialize(Logger);
             VRComfortOverlay.Initialize(Logger);
             VRMultitoolController.Initialize(Logger);
+            VRHandGloves.Initialize(Logger);
+#if DEBUG
+            Diagnostics.VROffsetCalibrator.Initialize(Logger);
+#endif
             VRWristHud.Initialize(Logger);
             VRVirtualKeyboard.Initialize(Logger);
             VRSetupWizard.Initialize(Logger);
@@ -123,6 +127,10 @@ namespace ThePlanetVRafter
             VRSetupWizard.Shutdown();
             VRVirtualKeyboard.Shutdown();
             VRWristHud.Shutdown();
+#if DEBUG
+            Diagnostics.VROffsetCalibrator.Shutdown();
+#endif
+            VRHandGloves.Shutdown();
             VRMultitoolController.Shutdown();
             VRComfortOverlay.Shutdown();
             VRHaptics.Shutdown();

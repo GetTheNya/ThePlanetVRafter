@@ -745,6 +745,10 @@ namespace ThePlanetVRafter.UI
             {
                 VRCameraController.ApplyLivePlayerHeight();
             }
+            else if (entry == VRConfig.ShowHandGloves)
+            {
+                VRHandGloves.ApplyLiveSetting();
+            }
         }
 
         private static void FindTemplates(

@@ -194,6 +194,11 @@ namespace ThePlanetVRafter.VR
 
         private void Update()
         {
+#if DEBUG
+            if (Diagnostics.VROffsetCalibrator.IsActive)
+                return;
+#endif
+
             if (VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized)
                 return;
 

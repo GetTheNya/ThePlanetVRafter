@@ -321,6 +321,15 @@ namespace ThePlanetVRafter.VR
                 }
             }
 
+#if DEBUG
+            bool calibrating = Diagnostics.VROffsetCalibrator.IsActive;
+            if (calibrating && !Diagnostics.VROffsetCalibrator.ShowMultitool)
+            {
+                HideAimDot();
+                return;
+            }
+#endif
+
             UpdatePivotAndVisibility();
             UpdateFlashlightMount();
             UpdateAimDot(activePlayer);
@@ -419,35 +428,66 @@ namespace ThePlanetVRafter.VR
                 _multitoolPivot.SetParent(dominantHand, false);
             }
 
-            float sign = VRControllerManager.DominantHandSign;
-            Vector3 posOff = VRConfig.MultitoolPositionOffset.Value;
-            Vector3 rotOff = VRConfig.MultitoolRotationOffset.Value;
+#if DEBUG
+            bool calibrating = Diagnostics.VROffsetCalibrator.IsActive;
+#else
+            const bool calibrating = false;
+#endif
+
             float scale = VRConfig.MultitoolScale.Value;
-
-            VRGameContext.ApplyMirroredLocalOffset(_multitoolPivot, posOff, rotOff, sign);
-
-            float targetHolster = RequestHolster ? 1f : 0f;
-            _holsterBlend = Mathf.MoveTowards(_holsterBlend, targetHolster, Time.unscaledDeltaTime * 7.5f);
-            float holsterEase = _holsterBlend * _holsterBlend * (3f - 2f * _holsterBlend);
-            float effectiveScale = scale * Mathf.Lerp(1f, 0.001f, holsterEase);
-
-            Vector3 targetScale = Vector3.one * effectiveScale;
-            if ((_boundMultitool.localScale - targetScale).sqrMagnitude > 0.000001f)
+#if DEBUG
+            if (Diagnostics.VROffsetCalibrator.TryGetMultitoolOverride(out Vector3 calPos, out Quaternion calRot, out float calScale))
             {
-                _boundMultitool.localScale = targetScale;
+                if (!calibrating)
+                {
+                    _multitoolPivot.localPosition = calPos;
+                    _multitoolPivot.localRotation = calRot;
+                }
+                scale = calScale;
+            }
+            else if (!calibrating)
+#else
+            if (!calibrating)
+#endif
+            {
+                float sign = VRControllerManager.DominantHandSign;
+                Vector3 posOff = VRConfig.MultitoolPositionOffset.Value;
+                Vector3 rotOff = VRConfig.MultitoolRotationOffset.Value;
+
+                VRGameContext.ApplyMirroredLocalOffset(_multitoolPivot, posOff, rotOff, sign);
+            }
+
+            if (!calibrating)
+            {
+                float targetHolster = RequestHolster ? 1f : 0f;
+                _holsterBlend = Mathf.MoveTowards(_holsterBlend, targetHolster, Time.unscaledDeltaTime * 7.5f);
+                float holsterEase = _holsterBlend * _holsterBlend * (3f - 2f * _holsterBlend);
+                float effectiveScale = scale * Mathf.Lerp(1f, 0.001f, holsterEase);
+
+                Vector3 targetScale = Vector3.one * effectiveScale;
+                if ((_boundMultitool.localScale - targetScale).sqrMagnitude > 0.000001f)
+                {
+                    _boundMultitool.localScale = targetScale;
+                }
             }
 
             if (_aimOrigin != null)
             {
-                _aimOrigin.localPosition = new Vector3(0f, 0.02f, 0.18f) * scale;
+#if DEBUG
+                float aimScale = calibrating ? Diagnostics.VROffsetCalibrator.CalibratedMultitoolScale : scale;
+#else
+                float aimScale = scale;
+#endif
+                _aimOrigin.localPosition = new Vector3(0f, 0.02f, 0.18f) * aimScale;
             }
 
             // Respect UI menus, vanilla F2 VisualsToggler (_fpBodyTransform), and proximity auto-holster
             bool bodyVisible = _fpBodyTransform == null || _fpBodyTransform.gameObject.activeSelf;
-            bool showMultitool = bodyVisible &&
-                                 !VRVehicleController.IsDriving &&
-                                 !VRGameContext.IsAnyWindowOrMenuOpen() &&
-                                 _holsterBlend < 0.96f;
+            bool showMultitool = calibrating ||
+                                 (bodyVisible &&
+                                  !VRVehicleController.IsDriving &&
+                                  !VRGameContext.IsAnyWindowOrMenuOpen() &&
+                                  _holsterBlend < 0.96f);
 
             if (_multitoolPivot.gameObject.activeSelf != showMultitool)
             {
@@ -500,6 +540,12 @@ namespace ThePlanetVRafter.VR
                     }
                     Quaternion rot = _multitoolPivot.localRotation;
                     float scale = VRConfig.MultitoolScale.Value;
+#if DEBUG
+                    if (Diagnostics.VROffsetCalibrator.TryGetMultitoolOverride(out _, out _, out float calScale))
+                    {
+                        scale = calScale;
+                    }
+#endif
                     _flashlightPivot.localPosition = _multitoolPivot.localPosition + rot * (new Vector3(0f, 0.04f, 0.16f) * scale);
                     _flashlightPivot.localRotation = rot;
                 }

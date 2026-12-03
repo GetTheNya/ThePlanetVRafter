@@ -92,6 +92,7 @@ namespace ThePlanetVRafter.Config {
         public static ConfigEntry<float> MenuScale { get; private set; } = null!;
         public static ConfigEntry<PlayMode> PlayStyle { get; private set; } = null!;
         public static ConfigEntry<float> PlayerHeight { get; private set; } = null!;
+        public static ConfigEntry<bool> ShowHandGloves { get; private set; } = null!;
 
         // --- In-Game HUD ---
         public static ConfigEntry<bool> EnableWristHud { get; private set; } = null!;
@@ -220,6 +221,15 @@ namespace ThePlanetVRafter.Config {
                 new ConfigDescription("Your height in meters. Used to calibrate floor height in Standing mode and virtual eye height in Seated mode. Press Calibrate while standing straight to measure automatically.",
                     new AcceptableValueRange<float>(1.00f, 2.20f),
                     new VRUiOption("VR UI & View", "Player Height", 202, step: 0.01f, format: "{0:0.00} m"))
+            );
+
+            ShowHandGloves = config.Bind(
+                "Comfort",
+                "ShowHandGloves",
+                true,
+                new ConfigDescription("Shows the astronaut's 3D gloves on your hands while in-game (hides Touch controller models during in-game menus and teleport).",
+                    null,
+                    new VRUiOption("VR UI & View", "Show Astronaut Gloves", 205))
             );
 
             // 3. In-Game HUD
@@ -464,21 +474,21 @@ namespace ThePlanetVRafter.Config {
             MultitoolPositionOffset = config.Bind(
                 "Controllers",
                 "MultitoolPositionOffset",
-                new Vector3(0f, 0.02f, 0.06f),
+                new Vector3(0.0134f, -0.0401f, 0.0426f),
                 new ConfigDescription("Local position offset for the detached multitool on the dominant controller (X is mirrored for Left hand).")
             );
 
             MultitoolRotationOffset = config.Bind(
                 "Controllers",
                 "MultitoolRotationOffset",
-                new Vector3(45f, 0f, 0f),
+                new Vector3(66.94f, 21.25f, 13.64f),
                 new ConfigDescription("Local Euler rotation offset for the detached multitool (Y and Z are mirrored for Left hand).")
             );
 
             MultitoolScale = config.Bind(
                 "Controllers",
                 "MultitoolScale",
-                0.8f,
+                0.906f,
                 new ConfigDescription("Uniform scale of the detached 6DOF multitool in VR.",
                     new AcceptableValueRange<float>(0.4f, 1.4f))
             );

@@ -1,3 +1,4 @@
+#if DEBUG
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -7,7 +8,6 @@ using UnityEngine.XR;
 
 namespace ThePlanetVRafter.Diagnostics
 {
-#if DEBUG
     public static class VRDeviceDiagnostics
     {
         private static bool s_HasLoggedDevices;
@@ -59,5 +59,5 @@ namespace ThePlanetVRafter.Diagnostics
             }
         }
     }
-#endif
 }
+#endif
