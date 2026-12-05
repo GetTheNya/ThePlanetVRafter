@@ -91,6 +91,7 @@ namespace ThePlanetVRafter
             VRControllerManager.Initialize(Logger);
             VRHaptics.Initialize(Logger);
             VRComfortOverlay.Initialize(Logger);
+            VRScreenFadeController.Initialize(Logger);
             VRMultitoolController.Initialize(Logger);
             VRHandGloves.Initialize(Logger);
 #if DEBUG
@@ -132,6 +133,8 @@ namespace ThePlanetVRafter
 #endif
             VRHandGloves.Shutdown();
             VRMultitoolController.Shutdown();
+            VRScreenFadeController.Shutdown();
+            Patches.VRBeaconPatch.Shutdown();
             VRComfortOverlay.Shutdown();
             VRHaptics.Shutdown();
             VRControllerManager.Shutdown();

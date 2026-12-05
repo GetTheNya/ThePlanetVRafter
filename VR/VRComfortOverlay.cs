@@ -24,6 +24,7 @@ namespace ThePlanetVRafter.VR
         private const float VignetteDepth = 1.6f;
         private const float VignetteOuterSkirtRadius = 6.5f;
 
+        private const int BackdropQueue = 4100;
         private const float BlinkFadeInTime = 0.055f;
         private const float BlinkFadeOutTime = 0.11f;
         private const float HeadProbeRadius = 0.065f;
@@ -52,10 +53,17 @@ namespace ThePlanetVRafter.VR
         private float _lastAppliedVignette = -1f;
         private float _lastAppliedIntensity = -1f;
 
-        // Full-screen blackout quad for Blink & Anti-Clipping (queue 4300, above controllers 4250)
+        // 360-degree blackout sphere for Blink, Anti-Clipping & Dying (queue 4300, above controllers 4250)
         private GameObject? _blackoutGo;
-        private Mesh? _quadMesh;
+        private Mesh? _sphereMesh;
         private Material? _blackoutMat;
+
+        // 360-degree scene backdrop sphere (queue 4100, below loading/video/ending UI at 4150)
+        private GameObject? _backdropGo;
+        private MeshRenderer? _backdropRenderer;
+        private Material? _backdropMat;
+        private Color _externalBackdropColor = Color.clear;
+        private Color _externalTopFadeColor = Color.clear;
 
         // "STEP BACK" warning text (queue 4320, above blackout)
         private GameObject? _warningGo;
@@ -125,6 +133,30 @@ namespace ThePlanetVRafter.VR
             }
         }
 
+        public static bool IsBackdropOpaque => _instance != null && _instance._externalBackdropColor.a >= 0.95f;
+
+        /// <summary>
+        /// Drives the 360-degree scene backdrop sphere (renderQueue 4100, below loading/video/ending UI at 4150).
+        /// </summary>
+        public static void SetBackdropFade(Color color)
+        {
+            if (_instance != null)
+            {
+                _instance._externalBackdropColor = color;
+            }
+        }
+
+        /// <summary>
+        /// Drives the top-most 360-degree fade sphere (renderQueue 4300, above everything — used for Dying overlay).
+        /// </summary>
+        public static void SetTopFade(Color color)
+        {
+            if (_instance != null)
+            {
+                _instance._externalTopFadeColor = color;
+            }
+        }
+
         public static void NotifyTeleported()
         {
             if (_instance != null)
@@ -186,6 +218,7 @@ namespace ThePlanetVRafter.VR
                 _blinkAlpha = 0f;
                 _blinkPhase = BlinkPhase.Idle;
                 _hasPendingTeleport = false;
+                _externalTopFadeColor = Color.clear;
                 _ignoreOcclusionUntil = Time.unscaledTime + 0.5f;
                 _warningFont = null;
                 if (_warningFontMat != null)
@@ -205,9 +238,10 @@ namespace ThePlanetVRafter.VR
                 _overlayRoot = null;
             }
             if (_vignetteMesh != null) { Destroy(_vignetteMesh); _vignetteMesh = null; }
-            if (_quadMesh != null) { Destroy(_quadMesh); _quadMesh = null; }
+            if (_sphereMesh != null) { Destroy(_sphereMesh); _sphereMesh = null; }
             if (_vignetteMat != null) { Destroy(_vignetteMat); _vignetteMat = null; }
             if (_blackoutMat != null) { Destroy(_blackoutMat); _blackoutMat = null; }
+            if (_backdropMat != null) { Destroy(_backdropMat); _backdropMat = null; }
             if (_warningFontMat != null) { Destroy(_warningFontMat); _warningFontMat = null; }
         }
 
@@ -471,7 +505,12 @@ namespace ThePlanetVRafter.VR
             if (_vignetteGo != null)
             {
                 float intensity = VRConfig.ComfortVignetteIntensity != null ? VRConfig.ComfortVignetteIntensity.Value : 0f;
-                bool showVig = _currentVignette > 0.002f && intensity > 0.005f && _blinkAlpha < 0.98f && _occlusionAlpha < 0.98f;
+                bool showVig = _currentVignette > 0.002f &&
+                               intensity > 0.005f &&
+                               _blinkAlpha < 0.98f &&
+                               _occlusionAlpha < 0.98f &&
+                               _externalTopFadeColor.a < 0.98f &&
+                               _externalBackdropColor.a < 0.98f;
                 if (_vignetteGo.activeSelf != showVig)
                 {
                     _vignetteGo.SetActive(showVig);
@@ -487,11 +526,31 @@ namespace ThePlanetVRafter.VR
                 }
             }
 
-            // 2. Blackout (max of Teleport Blink and Anti-Clipping)
+            // 2. Scene backdrop 360-degree sphere (CanvasLoading / BlackScreen / IntroVideo)
+            if (_backdropGo != null && _backdropMat != null)
+            {
+                float backA = Mathf.Clamp01(_externalBackdropColor.a);
+                bool showBack = backA > 0.002f;
+                if (_backdropGo.activeSelf != showBack)
+                {
+                    _backdropGo.SetActive(showBack);
+                }
+
+                if (showBack)
+                {
+                    Color c = _externalBackdropColor;
+                    c.a = backA;
+                    _backdropMat.SetColor(ColorID, c);
+                }
+            }
+
+            // 3. Top-most 360-degree blackout/tint sphere (Teleport Blink, Anti-Clipping & Dying overlay)
             float blackoutAlpha = Mathf.Max(_blinkAlpha, _occlusionAlpha);
+            float topA = Mathf.Clamp01(_externalTopFadeColor.a);
+            float combinedAlpha = Mathf.Max(blackoutAlpha, topA);
             if (_blackoutGo != null && _blackoutMat != null)
             {
-                bool showBlackout = blackoutAlpha > 0.002f;
+                bool showBlackout = combinedAlpha > 0.002f;
                 if (_blackoutGo.activeSelf != showBlackout)
                 {
                     _blackoutGo.SetActive(showBlackout);
@@ -499,7 +558,11 @@ namespace ThePlanetVRafter.VR
 
                 if (showBlackout)
                 {
-                    _blackoutMat.SetColor(ColorID, new Color(0f, 0f, 0f, blackoutAlpha));
+                    Color finalCol = topA > 0.002f
+                        ? Color.Lerp(_externalTopFadeColor, Color.black, blackoutAlpha)
+                        : Color.black;
+                    finalCol.a = combinedAlpha;
+                    _blackoutMat.SetColor(ColorID, finalCol);
                 }
             }
 
@@ -524,6 +587,7 @@ namespace ThePlanetVRafter.VR
         private void HideAll()
         {
             if (_vignetteGo != null && _vignetteGo.activeSelf) _vignetteGo.SetActive(false);
+            if (_backdropGo != null && _backdropGo.activeSelf) _backdropGo.SetActive(false);
             if (_blackoutGo != null && _blackoutGo.activeSelf) _blackoutGo.SetActive(false);
             if (_warningGo != null && _warningGo.activeSelf) _warningGo.SetActive(false);
         }
@@ -572,13 +636,14 @@ namespace ThePlanetVRafter.VR
             }
             _vignetteGo.SetActive(false);
 
-            // 2. Full-screen Blackout Quad (Teleport Blink & Occlusion Guard)
+            _sphereMesh = BuildInvertedSphereMesh(radius: 0.36f, lonSegments: 24, latSegments: 16);
+
+            // 2. Top-most 360-degree Blackout Sphere (Teleport Blink, Occlusion Guard & Dying Overlay)
             _blackoutGo = new GameObject("VRComfortBlackout", typeof(MeshFilter), typeof(MeshRenderer));
             _blackoutGo.transform.SetParent(_overlayRoot, false);
             _blackoutGo.layer = uiLayer;
 
-            _quadMesh = BuildFullscreenQuadMesh(depth: 0.45f, halfSize: 2.5f);
-            _blackoutGo.GetComponent<MeshFilter>().sharedMesh = _quadMesh;
+            _blackoutGo.GetComponent<MeshFilter>().sharedMesh = _sphereMesh;
 
             var blkRenderer = _blackoutGo.GetComponent<MeshRenderer>();
             blkRenderer.shadowCastingMode = ShadowCastingMode.Off;
@@ -599,6 +664,36 @@ namespace ThePlanetVRafter.VR
                 blkRenderer.sharedMaterial = _blackoutMat;
             }
             _blackoutGo.SetActive(false);
+
+            // 3. Scene Backdrop 360-degree Sphere (below Loading / BlackScreen logos / IntroVideo at 4150)
+            _backdropGo = new GameObject("VRComfortBackdrop360");
+            _backdropGo.transform.SetParent(_overlayRoot, false);
+            _backdropGo.transform.localPosition = Vector3.zero;
+            _backdropGo.transform.localRotation = Quaternion.identity;
+            _backdropGo.transform.localScale = Vector3.one * 1.12f; // radius ~0.40m, outside top blackout sphere
+            _backdropGo.layer = uiLayer;
+
+            var backdropMf = _backdropGo.AddComponent<MeshFilter>();
+            backdropMf.sharedMesh = _sphereMesh;
+            _backdropRenderer = _backdropGo.AddComponent<MeshRenderer>();
+            _backdropRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            _backdropRenderer.receiveShadows = false;
+            _backdropRenderer.sortingLayerID = 0;
+            _backdropRenderer.sortingOrder = 32100;
+
+            if (uiShader != null)
+            {
+                _backdropMat = new Material(uiShader)
+                {
+                    hideFlags = HideFlags.HideAndDontSave,
+                    renderQueue = BackdropQueue,
+                    mainTexture = Texture2D.whiteTexture
+                };
+                _backdropMat.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
+                _backdropMat.SetColor(ColorID, Color.clear);
+                _backdropRenderer.sharedMaterial = _backdropMat;
+            }
+            _backdropGo.SetActive(false);
 
             // 3. Anti-Clipping Warning Canvas
             _warningGo = new GameObject("VRPushBackWarning", typeof(RectTransform), typeof(Canvas));
@@ -735,23 +830,64 @@ namespace ThePlanetVRafter.VR
             }
         }
 
-        private static Mesh BuildFullscreenQuadMesh(float depth, float halfSize)
+        private static Mesh BuildInvertedSphereMesh(float radius, int lonSegments, int latSegments)
         {
             var mesh = new Mesh
             {
-                name = "VRComfortBlackoutQuad",
+                name = "VRInvertedSphere360",
                 hideFlags = HideFlags.HideAndDontSave
             };
 
-            mesh.vertices = new[]
+            int vertCount = (latSegments + 1) * (lonSegments + 1);
+            var verts = new Vector3[vertCount];
+            var uvs = new Vector2[vertCount];
+            var tris = new int[latSegments * lonSegments * 6];
+
+            int v = 0;
+            for (int lat = 0; lat <= latSegments; lat++)
             {
-                new Vector3(-halfSize, -halfSize, depth),
-                new Vector3( halfSize, -halfSize, depth),
-                new Vector3( halfSize,  halfSize, depth),
-                new Vector3(-halfSize,  halfSize, depth)
-            };
-            mesh.triangles = new[] { 0, 2, 1, 0, 3, 2 };
-            mesh.bounds = new Bounds(new Vector3(0f, 0f, depth), new Vector3(halfSize * 2f, halfSize * 2f, 1f));
+                float theta = Mathf.PI * lat / latSegments;
+                float sinT = Mathf.Sin(theta);
+                float cosT = Mathf.Cos(theta);
+
+                for (int lon = 0; lon <= lonSegments; lon++)
+                {
+                    float phi = 2f * Mathf.PI * lon / lonSegments;
+                    verts[v] = new Vector3(
+                        radius * sinT * Mathf.Cos(phi),
+                        radius * cosT,
+                        radius * sinT * Mathf.Sin(phi));
+                    uvs[v] = new Vector2((float)lon / lonSegments, 1f - (float)lat / latSegments);
+                    v++;
+                }
+            }
+
+            int t = 0;
+            int stride = lonSegments + 1;
+            for (int lat = 0; lat < latSegments; lat++)
+            {
+                for (int lon = 0; lon < lonSegments; lon++)
+                {
+                    int p00 = lat * stride + lon;
+                    int p10 = (lat + 1) * stride + lon;
+                    int p01 = p00 + 1;
+                    int p11 = p10 + 1;
+
+                    // Clockwise when viewed from inside the sphere
+                    tris[t++] = p00;
+                    tris[t++] = p10;
+                    tris[t++] = p01;
+
+                    tris[t++] = p10;
+                    tris[t++] = p11;
+                    tris[t++] = p01;
+                }
+            }
+
+            mesh.vertices = verts;
+            mesh.uv = uvs;
+            mesh.triangles = tris;
+            mesh.bounds = new Bounds(Vector3.zero, Vector3.one * (radius * 2.5f));
             return mesh;
         }
 

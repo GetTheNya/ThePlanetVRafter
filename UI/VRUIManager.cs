@@ -252,6 +252,23 @@ namespace ThePlanetVRafter.UI
             if (IsExternalToolCanvas(canvas))
                 return false;
 
+            // Handled as 3D VR billboards by VRBeaconPatch
+            if (canvas.GetComponentInParent<SpaceCraft.MachineBeaconUpdater>(true) != null)
+                return false;
+
+            // Handled as 360-degree VR loading room, dying overlay, or intro wake-up fade by VRScreenFadeController
+            if (canvas.TryGetComponent<SpaceCraft.CanvasLoading>(out _) ||
+                canvas.gameObject.name.IndexOf("CanvasLoading", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return false;
+
+            if (canvas.gameObject.name.Equals("CanvasPlayerView", System.StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (canvas.gameObject.name == "CanvasBlack" &&
+                canvas.transform.parent != null &&
+                canvas.transform.parent.name == "IntroVideo")
+                return false;
+
             if (canvas.renderMode == RenderMode.ScreenSpaceCamera &&
                  canvas.worldCamera != null &&
                  canvas.worldCamera.stereoTargetEye == StereoTargetEyeMask.None)

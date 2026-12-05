@@ -584,7 +584,7 @@ namespace ThePlanetVRafter.UI
                 EndPressAndDrag(pointerData, allowClick: true, currentHover);
             }
 
-            // Clean Active Grip click (without Trigger modifier) -> Right-Click (Consume item in inventory)
+            // Clean Active Grip click (without Trigger modifier) -> Right-Click (Consume item in inventory, Pin/Unpin recipe)
             if (activeGrip && !_wasGripPressed)
             {
                 _wasGripPressed = true;
@@ -598,7 +598,11 @@ namespace ThePlanetVRafter.UI
                 {
                     var clickHandler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(currentHover);
                     var startHandler = ExecuteEvents.GetEventHandler<IPointerClickHandler>(_gripPressedHover);
-                    if (clickHandler != null && clickHandler == startHandler)
+                    bool sameHandler = clickHandler != null && startHandler != null &&
+                        (clickHandler == startHandler ||
+                         clickHandler.transform.IsChildOf(startHandler.transform) ||
+                         startHandler.transform.IsChildOf(clickHandler.transform));
+                    if (sameHandler)
                     {
                         pointerData.button = PointerEventData.InputButton.Right;
                         pointerData.pointerPressRaycast = pointerData.pointerCurrentRaycast;

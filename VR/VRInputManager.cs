@@ -681,7 +681,7 @@ namespace ThePlanetVRafter.VR
                 }
                 _rotateToolReady = true;
             }
-            else
+            else if (!UI.VRWristHud.IsHoveringScrollableWing)
             {
                 int rotateDir = VRControllerInput.TryTriggerDetent(rightStickY, ref _rotateToolReady);
                 if (rotateDir != 0)

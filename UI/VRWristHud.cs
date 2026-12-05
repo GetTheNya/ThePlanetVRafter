@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using BepInEx.Logging;
+using HarmonyLib;
 using SpaceCraft;
 using TMPro;
 using UnityEngine;
@@ -31,11 +31,13 @@ namespace ThePlanetVRafter.UI
         private static VRWristHud? _instance;
 
         public static bool IsInteractingWithWatch => _instance != null && _instance._isInteractingWithWatch;
+        public static bool IsHoveringScrollableWing => _instance != null && _instance._isHoveringScrollableWing;
 
         // Shared procedural sprites & materials
         private static Sprite? s_RingSprite;
         private static Sprite? s_PanelSprite;
         private static Sprite? s_WhiteSprite;
+        private static Sprite? s_ArrowSprite;
         private static Sprite? s_TouchReticleSprite;
         private static Material? s_HoloUiMaterial;
         private static Material? s_VisorUiMaterial;
@@ -112,12 +114,33 @@ namespace ThePlanetVRafter.UI
         private TMP_Text? _unitBioText;
 
         // Wing widgets
-        private TMP_Text? _tasksBodyText;
-        private TMP_Text? _pinsBodyText;
+        private RectTransform? _wingViewportRt;
+        private RectTransform? _wingContentRt;
+        private GameObject? _wingScrollRail;
+        private RectTransform? _wingScrollTrackRt;
+        private RectTransform? _wingScrollThumbRt;
+        private RectTransform? _btnWingUpRect;
+        private Image? _btnWingUpImg;
+        private RectTransform? _btnWingDownRect;
+        private Image? _btnWingDownImg;
         private GameObject? _tasksSection;
+        private Transform? _tasksRowsRoot;
         private GameObject? _pinsSection;
+        private Transform? _pinsRowsRoot;
         private bool _wingEnabled = true;
         private bool _wingHasContent;
+        private bool _wingLayoutDirty;
+        private float _wingViewportHeight = 240f;
+        private float _wingContentHeight;
+        private float _wingScrollY;
+        private float _wingScrollTarget;
+        private float _wingMaxScroll;
+        private bool _isHoveringScrollableWing;
+
+        // Vanilla sprite caches for authentic task & pinned recipe icons
+        private Sprite? _vanillaTaskBadgeSprite;
+        private Sprite? _vanillaPinBadgeSprite;
+        private Sprite? _vanillaSlotLinesSprite;
 
         // Canonical Right-wrist watch pose (mirrored by offSign = -1 for Left wrist, +1 for Right wrist)
         private static readonly Vector3 WatchRootCanonicalPos = new Vector3(0.0131f, 0.0613f, -0.0690f);
@@ -130,11 +153,13 @@ namespace ThePlanetVRafter.UI
         private const float GazeLookDotClose = 0.62f;  // (~52° cone)
         private const float GazeMaxDistance = 0.75f;
 
-        // Projected touch-hint reticle on WatchCanvas
+        // Projected touch-hint reticles on WatchCanvas and WingCanvas
         private const float ReticleAppearDistance = 0.18f;
         private const float ReticleTouchDistance = 0.022f;
         private RectTransform? _touchReticleRt;
         private Image? _touchReticleImg;
+        private RectTransform? _wingTouchReticleRt;
+        private Image? _wingTouchReticleImg;
 
         // Fingertip pointer & gesture state
         private GameObject? _fingerTipGo;
@@ -142,9 +167,13 @@ namespace ThePlanetVRafter.UI
         private bool _tipWasTouching;
         private bool _tipSwipeTracking;
         private float _tipSwipeStartX;
+        private bool _wingWasTouching;
+        private bool _wingDragTracking;
+        private float _wingDragLastY;
+        private float _wingScrollAccum;
         private float _lastGestureTime;
         private bool _prevDomTrigger;
-        private int _hoveredButton = -1; // 0=Vitals, 1=Terra, 2=Wing
+        private int _hoveredButton = -1; // 0=Vitals, 1=Terra, 2=Wing, 3=WingUp, 4=WingDown
         private int _activePage; // 0=Vitals, 1=Terra
 
         // Glance visibility state
@@ -167,14 +196,54 @@ namespace ThePlanetVRafter.UI
         private float _toastTimer;
         private const float ToastDuration = 5.5f;
 
+        private readonly struct TaskSnapshotEntry : IEquatable<TaskSnapshotEntry>
+        {
+            public readonly string Text;
+            public readonly Sprite? ItemSprite;
+            public readonly Sprite? BadgeSprite;
+
+            public TaskSnapshotEntry(string text, Sprite? itemSprite, Sprite? badgeSprite)
+            {
+                Text = text;
+                ItemSprite = itemSprite;
+                BadgeSprite = badgeSprite;
+            }
+
+            public bool Equals(TaskSnapshotEntry other) =>
+                string.Equals(Text, other.Text, StringComparison.Ordinal) &&
+                ItemSprite == other.ItemSprite &&
+                BadgeSprite == other.BadgeSprite;
+        }
+
+        private readonly struct PinSlotEntry : IEquatable<PinSlotEntry>
+        {
+            public readonly Group Ingredient;
+            public readonly bool Available;
+
+            public PinSlotEntry(Group ingredient, bool available)
+            {
+                Ingredient = ingredient;
+                Available = available;
+            }
+
+            public bool Equals(PinSlotEntry other) =>
+                Ingredient == other.Ingredient && Available == other.Available;
+        }
+
         // Throttled polling caches
         private float _nextDataPollTime;
         private float _nextWingPollTime;
         private float _nextVanillaHudCheckTime;
-        private readonly StringBuilder _sb = new StringBuilder(256);
-        private readonly List<TMP_Text> _tmpScanBuffer = new List<TMP_Text>(8);
-        private string _lastTasksStr = string.Empty;
-        private string _lastPinsStr = string.Empty;
+        private readonly Dictionary<Group, int> _pinHaveCounts = new Dictionary<Group, int>(32);
+        private readonly Dictionary<Group, int> _pinUsedCounts = new Dictionary<Group, int>(16);
+        private readonly List<TaskSnapshotEntry> _prevTasks = new List<TaskSnapshotEntry>(8);
+        private readonly List<TaskSnapshotEntry> _currTasks = new List<TaskSnapshotEntry>(8);
+        private readonly List<Group> _prevPinRecipes = new List<Group>(6);
+        private readonly List<Group> _currPinRecipes = new List<Group>(6);
+        private readonly List<int> _prevPinSlotCounts = new List<int>(6);
+        private readonly List<int> _currPinSlotCounts = new List<int>(6);
+        private readonly List<PinSlotEntry> _prevPinSlots = new List<PinSlotEntry>(24);
+        private readonly List<PinSlotEntry> _currPinSlots = new List<PinSlotEntry>(24);
         private int _lastCompassDeg = int.MinValue;
         private string _lastCoordsStr = string.Empty;
         private float _lastO2Ratio = 1f;
@@ -194,7 +263,10 @@ namespace ThePlanetVRafter.UI
         private WorldUnitsHandler? _cachedWuh;
         private TerraformStagesHandler? _cachedTsh;
         private GridLayoutGroup? _cachedTutorialGrid;
-        private GridLayoutGroup? _cachedPinsGrid;
+        private CanvasPinedRecipes? _cachedPins;
+
+        private static AccessTools.FieldRef<CanvasPinedRecipes, List<Group>>? s_PinnedGroupsRef;
+        private static bool s_PinnedGroupsRefAttempted;
 
         // Non-destructive CanvasGroup list for suppressed vanilla HUD sub-objects
         private readonly List<CanvasGroup> _vanillaSuppressedGroups = new List<CanvasGroup>(12);
@@ -256,6 +328,40 @@ namespace ThePlanetVRafter.UI
                 return;
 
             _instance.TriggerToast(header, message, isComplete);
+        }
+
+        public static void NotifyPinsChanged()
+        {
+            if (_instance == null)
+                return;
+
+            _instance._nextWingPollTime = 0f;
+        }
+
+        internal static bool TryGetPinnedGroups(CanvasPinedRecipes? pins, out List<Group>? groups)
+        {
+            groups = null;
+            if (pins == null)
+                return false;
+
+            if (!s_PinnedGroupsRefAttempted)
+            {
+                s_PinnedGroupsRefAttempted = true;
+                try
+                {
+                    s_PinnedGroupsRef = AccessTools.FieldRefAccess<CanvasPinedRecipes, List<Group>>("_groupsAdded");
+                }
+                catch (Exception ex)
+                {
+                    _log?.LogWarning($"[VRWristHud] Failed to bind CanvasPinedRecipes._groupsAdded: {ex.Message}");
+                }
+            }
+
+            if (s_PinnedGroupsRef == null)
+                return false;
+
+            groups = s_PinnedGroupsRef(pins);
+            return groups != null;
         }
 
         public static bool TryRaycastWatch(Ray ray, float maxDistance, out Vector3 hitPoint, out Vector3 hitNormal)
@@ -342,8 +448,25 @@ namespace ThePlanetVRafter.UI
                 DestroyMat(ref _watchFontMaterial);
                 DestroyMat(ref _visorFontMaterial);
                 _toastTimer = 0f;
-                _lastTasksStr = string.Empty;
-                _lastPinsStr = string.Empty;
+                _prevTasks.Clear();
+                _currTasks.Clear();
+                _prevPinRecipes.Clear();
+                _currPinRecipes.Clear();
+                _prevPinSlotCounts.Clear();
+                _currPinSlotCounts.Clear();
+                _prevPinSlots.Clear();
+                _currPinSlots.Clear();
+                _vanillaTaskBadgeSprite = null;
+                _vanillaPinBadgeSprite = null;
+                _vanillaSlotLinesSprite = null;
+                _wingScrollY = 0f;
+                _wingScrollTarget = 0f;
+                _wingMaxScroll = 0f;
+                _wingHasContent = false;
+                _wingLayoutDirty = false;
+                _isHoveringScrollableWing = false;
+                ClearWingChildren(_tasksRowsRoot);
+                ClearWingChildren(_pinsRowsRoot);
                 _lastCoordsStr = string.Empty;
                 _lastCompassDeg = int.MinValue;
                 _lastO2Displayed = int.MinValue;
@@ -360,7 +483,7 @@ namespace ThePlanetVRafter.UI
                 _cachedWuh = null;
                 _cachedTsh = null;
                 _cachedTutorialGrid = null;
-                _cachedPinsGrid = null;
+                _cachedPins = null;
                 _isInteractingWithWatch = false;
                 VRMultitoolController.RequestHolster = false;
             }
@@ -371,6 +494,8 @@ namespace ThePlanetVRafter.UI
             if (_watchRoot != null) { Destroy(_watchRoot.gameObject); _watchRoot = null; }
             _touchReticleRt = null;
             _touchReticleImg = null;
+            _wingTouchReticleRt = null;
+            _wingTouchReticleImg = null;
             if (_visorRoot != null) { Destroy(_visorRoot.gameObject); _visorRoot = null; }
             if (_fingerTipGo != null) { Destroy(_fingerTipGo); _fingerTipGo = null; }
             DestroyMat(ref _watchFontMaterial);
@@ -382,6 +507,7 @@ namespace ThePlanetVRafter.UI
             DestroySpriteWithTexture(ref s_RingSprite);
             DestroySpriteWithTexture(ref s_PanelSprite);
             DestroySpriteWithTexture(ref s_WhiteSprite);
+            DestroySpriteWithTexture(ref s_ArrowSprite);
             DestroySpriteWithTexture(ref s_TouchReticleSprite);
             DestroyMat(ref s_HoloUiMaterial);
             DestroyMat(ref s_VisorUiMaterial);
@@ -431,6 +557,7 @@ namespace ThePlanetVRafter.UI
                 SetVisorActive(false);
                 SetFingerTipActive(false);
                 _isInteractingWithWatch = false;
+                _isHoveringScrollableWing = false;
                 VRMultitoolController.RequestHolster = false;
                 return;
             }
@@ -440,8 +567,10 @@ namespace ThePlanetVRafter.UI
                 BuildWatchHierarchy();
                 _fontApplied = false;
                 _gameFont = null;
-                _lastTasksStr = string.Empty;
-                _lastPinsStr = string.Empty;
+                _prevTasks.Clear();
+                _prevPinRecipes.Clear();
+                _prevPinSlotCounts.Clear();
+                _prevPinSlots.Clear();
                 _lastCoordsStr = string.Empty;
                 _lastCompassDeg = int.MinValue;
                 _lastO2Displayed = int.MinValue;
@@ -475,8 +604,6 @@ namespace ThePlanetVRafter.UI
             bool teleportAiming = VRTeleportController.IsAiming;
 
             UpdateWatchTransformAndGlance(uiOpen, teleportAiming);
-            UpdateProximityInteraction(uiOpen, teleportAiming);
-            UpdateVisorAlerts(uiOpen);
 
             float now = Time.unscaledTime;
             if (_visibilityAlpha > 0.02f || _lastO2Ratio < 0.2f)
@@ -489,10 +616,15 @@ namespace ThePlanetVRafter.UI
 
                 if (_visibilityAlpha > 0.02f && now >= _nextWingPollTime)
                 {
-                    _nextWingPollTime = now + 0.5f;
+                    _nextWingPollTime = now + 0.35f;
                     PollTasksAndPins();
                 }
             }
+
+            SyncWingVisibilityAndLayout();
+            UpdateProximityInteraction(uiOpen, teleportAiming);
+            UpdateWingScroll();
+            UpdateVisorAlerts(uiOpen);
         }
 
         private void UpdateWatchTransformAndGlance(bool uiOpen, bool teleportAiming)
@@ -590,18 +722,26 @@ namespace ThePlanetVRafter.UI
                 _watchGroup.alpha = _visibilityAlpha;
                 float pop = Mathf.Lerp(0.88f, 1.0f, _visibilityAlpha);
                 _holoRoot.localScale = new Vector3(pop, pop, pop);
+            }
+        }
 
-                if (_wingCanvas != null && _wingGroup != null)
+        private void SyncWingVisibilityAndLayout()
+        {
+            if (_wingCanvas == null || _wingGroup == null)
+                return;
+
+            bool showWing = _visibilityAlpha > 0.01f && _wingEnabled && _wingHasContent;
+            if (_wingCanvas.gameObject.activeSelf != showWing)
+            {
+                _wingCanvas.gameObject.SetActive(showWing);
+            }
+
+            if (showWing)
+            {
+                _wingGroup.alpha = _visibilityAlpha;
+                if (_wingLayoutDirty && _wingCanvas.gameObject.activeInHierarchy)
                 {
-                    bool showWing = _wingEnabled && _wingHasContent;
-                    if (_wingCanvas.gameObject.activeSelf != showWing)
-                    {
-                        _wingCanvas.gameObject.SetActive(showWing);
-                    }
-                    if (showWing)
-                    {
-                        _wingGroup.alpha = _visibilityAlpha;
-                    }
+                    RebuildWingLayout();
                 }
             }
         }
@@ -634,13 +774,18 @@ namespace ThePlanetVRafter.UI
             if (uiOpen || teleportAiming || building || domHand == null || _watchRect == null || _visibilityAlpha < 0.35f)
             {
                 _isInteractingWithWatch = false;
+                _isHoveringScrollableWing = false;
                 _tipWasTouching = false;
                 _tipSwipeTracking = false;
+                _wingWasTouching = false;
+                _wingDragTracking = false;
                 _prevDomTrigger = VRControllerInput.ReadTriggerPressed(VRControllerManager.DominantNode, VRControllerManager.DominantDevice);
                 SetHoveredButton(-1);
                 SetFingerTipActive(false);
                 if (_touchReticleRt != null && _touchReticleRt.gameObject.activeSelf)
                     _touchReticleRt.gameObject.SetActive(false);
+                if (_wingTouchReticleRt != null && _wingTouchReticleRt.gameObject.activeSelf)
+                    _wingTouchReticleRt.gameObject.SetActive(false);
                 VRMultitoolController.RequestHolster = false;
                 return;
             }
@@ -656,12 +801,22 @@ namespace ThePlanetVRafter.UI
                 tipWorld = domHand.TransformPoint(new Vector3(-domSign * 0.012f, 0.015f, 0.075f));
             }
 
-            UpdateTouchReticle(tipWorld);
+            bool wingVisible = _wingCanvas != null && _wingCanvas.gameObject.activeSelf && _wingRect != null;
+            var watchHit = EvaluateTouchReticle(_watchRect, tipWorld);
+            var wingHit = wingVisible ? EvaluateTouchReticle(_wingRect, tipWorld) : default;
+
+            bool showWatchReticle = watchHit.Valid && (!wingHit.Valid || watchHit.DistMeters <= wingHit.DistMeters);
+            bool showWingReticle = wingHit.Valid && !showWatchReticle;
+
+            ApplyTouchReticle(_touchReticleRt, _touchReticleImg, showWatchReticle, watchHit);
+            ApplyTouchReticle(_wingTouchReticleRt, _wingTouchReticleImg, showWingReticle, wingHit);
 
             float distToWatch = Vector3.Distance(tipWorld, _watchRect.position);
+            float distToWing = wingVisible ? Vector3.Distance(tipWorld, _wingRect!.position) : float.MaxValue;
+            float distToHolo = Mathf.Min(distToWatch, distToWing);
 
             float threshold = _isInteractingWithWatch ? HolsterExitDist : HolsterEnterDist;
-            _isInteractingWithWatch = distToWatch <= threshold;
+            _isInteractingWithWatch = distToHolo <= threshold;
             VRMultitoolController.RequestHolster = _isInteractingWithWatch;
 
             bool domTrigger = VRControllerInput.ReadTriggerPressed(VRControllerManager.DominantNode, VRControllerManager.DominantDevice);
@@ -670,8 +825,11 @@ namespace ThePlanetVRafter.UI
 
             if (!_isInteractingWithWatch)
             {
+                _isHoveringScrollableWing = false;
                 _tipWasTouching = false;
                 _tipSwipeTracking = false;
+                _wingWasTouching = false;
+                _wingDragTracking = false;
                 SetHoveredButton(-1);
                 SetFingerTipActive(false);
                 return;
@@ -688,7 +846,16 @@ namespace ThePlanetVRafter.UI
             float absZ = Mathf.Abs(localTip.z);
             bool inPanelBounds = Mathf.Abs(localTip.x) <= 235f && Mathf.Abs(localTip.y) <= 155f;
 
-            // Detect hovered header button
+            Vector3 wingLocalTip = wingVisible ? _wingRect!.InverseTransformPoint(tipWorld) : Vector3.zero;
+            float absWingZ = Mathf.Abs(wingLocalTip.z);
+            bool wingCanScroll = wingVisible && _wingMaxScroll > 1f;
+            bool inWingBounds = wingVisible && _wingRect!.rect.Contains((Vector2)wingLocalTip);
+            bool inWingPadBounds = wingVisible &&
+                wingLocalTip.x >= _wingRect!.rect.xMin - 24f && wingLocalTip.x <= _wingRect.rect.xMax + 24f &&
+                wingLocalTip.y >= _wingRect.rect.yMin - 24f && wingLocalTip.y <= _wingRect.rect.yMax + 24f;
+            _isHoveringScrollableWing = wingCanScroll && inWingPadBounds && absWingZ < 160f;
+
+            // Detect hovered header / wing scroll button
             int hovered = -1;
             if (absZ < 95f)
             {
@@ -696,23 +863,30 @@ namespace ThePlanetVRafter.UI
                 else if (IsPointInRect(_btnTerraRect, tipWorld)) hovered = 1;
                 else if (IsPointInRect(_btnWingRect, tipWorld)) hovered = 2;
             }
+            if (hovered < 0 && wingCanScroll && absWingZ < 95f)
+            {
+                if (IsPointInRect(_btnWingUpRect, tipWorld)) hovered = 3;
+                else if (IsPointInRect(_btnWingDownRect, tipWorld)) hovered = 4;
+            }
             SetHoveredButton(hovered);
 
-            // Optional trigger tap while pointing at a watch button
+            // Optional trigger tap while pointing at a watch or wing button
             float now = Time.unscaledTime;
             bool touching = inPanelBounds && absZ < 24f;
-            if (triggerJustPressed && hovered >= 0 && now - _lastGestureTime > 0.22f)
+            bool touchingWing = inWingBounds && absWingZ < 24f;
+            if (triggerJustPressed && hovered >= 0 && now - _lastGestureTime > 0.20f)
             {
                 ExecuteWatchButton(hovered);
                 _lastGestureTime = now;
                 _tipWasTouching = touching;
+                _wingWasTouching = touchingWing;
                 return;
             }
 
-            // Physical fingertip tap & swipe across the holographic plane
+            // Physical fingertip tap & horizontal swipe across WatchCanvas
             if (touching && !_tipWasTouching && now - _lastGestureTime > 0.30f)
             {
-                if (hovered >= 0)
+                if (hovered >= 0 && hovered <= 2)
                 {
                     ExecuteWatchButton(hovered);
                     _lastGestureTime = now;
@@ -739,7 +913,45 @@ namespace ThePlanetVRafter.UI
                 _tipSwipeTracking = false;
             }
 
+            // Physical fingertip tap & vertical touch-drag scrolling on WingCanvas
+            if (wingCanScroll && touchingWing && !_wingWasTouching && now - _lastGestureTime > 0.22f)
+            {
+                if (hovered == 3 || hovered == 4)
+                {
+                    ExecuteWatchButton(hovered);
+                    _lastGestureTime = now;
+                }
+                else
+                {
+                    _wingDragTracking = true;
+                    _wingDragLastY = wingLocalTip.y;
+                    _wingScrollAccum = 0f;
+                }
+            }
+            else if (wingCanScroll && inWingBounds && absWingZ < 42f && _wingDragTracking)
+            {
+                float dy = wingLocalTip.y - _wingDragLastY;
+                _wingDragLastY = wingLocalTip.y;
+                if (Mathf.Abs(dy) > 0.05f)
+                {
+                    _wingScrollTarget = Mathf.Clamp(_wingScrollTarget + dy, 0f, _wingMaxScroll);
+                    _wingScrollY = _wingScrollTarget;
+                    ApplyWingScrollVisuals();
+                    _wingScrollAccum += Mathf.Abs(dy);
+                    if (_wingScrollAccum >= 26f)
+                    {
+                        _wingScrollAccum = 0f;
+                        VRHaptics.PulseUiSliderTick(domNode);
+                    }
+                }
+            }
+            else if (!wingCanScroll || (!touchingWing && absWingZ > 45f))
+            {
+                _wingDragTracking = false;
+            }
+
             _tipWasTouching = touching;
+            _wingWasTouching = touchingWing;
         }
 
         private void ExecuteWatchButton(int index)
@@ -756,6 +968,12 @@ namespace ThePlanetVRafter.UI
                 case 2:
                     _wingEnabled = !_wingEnabled;
                     RefreshTabVisuals();
+                    break;
+                case 3:
+                    _wingScrollTarget = Mathf.Clamp(_wingScrollTarget - 85f, 0f, _wingMaxScroll);
+                    break;
+                case 4:
+                    _wingScrollTarget = Mathf.Clamp(_wingScrollTarget + 85f, 0f, _wingMaxScroll);
                     break;
             }
         }
@@ -785,6 +1003,10 @@ namespace ThePlanetVRafter.UI
                 _btnTerraImg.color = _hoveredButton == 1 ? ColTabHover : (_activePage == 1 ? ColTabActive : ColTabIdle);
             if (_btnWingImg != null)
                 _btnWingImg.color = _hoveredButton == 2 ? ColTabHover : (_wingEnabled ? ColTabActive : ColTabIdle);
+            if (_btnWingUpImg != null)
+                _btnWingUpImg.color = _hoveredButton == 3 ? ColTabHover : ColTabIdle;
+            if (_btnWingDownImg != null)
+                _btnWingDownImg.color = _hoveredButton == 4 ? ColTabHover : ColTabIdle;
         }
 
         private static bool IsPointInRect(RectTransform? rt, Vector3 worldPos)
@@ -1012,87 +1234,508 @@ namespace ThePlanetVRafter.UI
 
         private void PollTasksAndPins()
         {
-            if (_cachedTutorialGrid == null)
+            var th = Managers.GetManager<TutorialHandler>();
+            if (th != null && _cachedTutorialGrid == null)
             {
-                var th = Managers.GetManager<TutorialHandler>();
-                if (th != null) _cachedTutorialGrid = th.GetComponentInChildren<GridLayoutGroup>(true);
+                _cachedTutorialGrid = th.GetComponentInChildren<GridLayoutGroup>(true);
             }
 
-            if (_cachedPinsGrid == null)
+            if (_cachedPins == null)
             {
-                var pins = Managers.GetManager<CanvasPinedRecipes>();
-                if (pins != null) _cachedPinsGrid = pins.GetComponentInChildren<GridLayoutGroup>(true);
+                _cachedPins = Managers.GetManager<CanvasPinedRecipes>();
             }
 
-            string tasksText = ReadInformationDisplayers(_cachedTutorialGrid, maxItems: 5);
-            string pinsText = ReadInformationDisplayers(_cachedPinsGrid, maxItems: 4);
+            ResolveVanillaUiSprites(th, _cachedPins);
 
-            bool hasTasks = tasksText.Length > 0;
-            bool hasPins = pinsText.Length > 0;
+            bool hasTasks = SyncTasksSection(th);
+            bool hasPins = SyncPinsSection(_cachedPins);
             _wingHasContent = hasTasks || hasPins;
 
             if (_tasksSection != null && _tasksSection.activeSelf != hasTasks)
+            {
                 _tasksSection.SetActive(hasTasks);
-            if (_pinsSection != null && _pinsSection.activeSelf != hasPins)
-                _pinsSection.SetActive(hasPins);
-
-            if (hasTasks && !string.Equals(tasksText, _lastTasksStr, StringComparison.Ordinal))
-            {
-                _lastTasksStr = tasksText;
-                if (_tasksBodyText != null) _tasksBodyText.text = tasksText;
+                _wingLayoutDirty = true;
             }
-
-            if (hasPins && !string.Equals(pinsText, _lastPinsStr, StringComparison.Ordinal))
+            if (_pinsSection != null && _pinsSection.activeSelf != hasPins)
             {
-                _lastPinsStr = pinsText;
-                if (_pinsBodyText != null) _pinsBodyText.text = pinsText;
+                _pinsSection.SetActive(hasPins);
+                _wingLayoutDirty = true;
             }
         }
 
-        private string ReadInformationDisplayers(GridLayoutGroup? grid, int maxItems)
+        private bool SyncTasksSection(TutorialHandler? th)
         {
-            if (grid == null)
-                return string.Empty;
-
-            _sb.Length = 0;
-            int added = 0;
-            Transform gt = grid.transform;
-
-            for (int i = 0; i < gt.childCount && added < maxItems; i++)
+            _currTasks.Clear();
+            if (th != null && th.gameObject.activeInHierarchy && _cachedTutorialGrid != null)
             {
-                var child = gt.GetChild(i);
-                if (child == null || !child.gameObject.activeSelf)
-                    continue;
-
-                _tmpScanBuffer.Clear();
-                child.GetComponentsInChildren(false, _tmpScanBuffer);
-
-                bool lineStarted = false;
-                for (int t = 0; t < _tmpScanBuffer.Count; t++)
+                Transform gt = _cachedTutorialGrid.transform;
+                for (int i = 0; i < gt.childCount; i++)
                 {
-                    var txt = _tmpScanBuffer[t];
-                    if (txt == null || !txt.enabled || string.IsNullOrWhiteSpace(txt.text))
+                    var child = gt.GetChild(i);
+                    if (child == null || !child.gameObject.activeSelf)
                         continue;
 
-                    string piece = txt.text.Trim();
-                    if (!lineStarted)
+                    if (child.TryGetComponent<InformationDisplayer>(out var info))
                     {
-                        if (_sb.Length > 0) _sb.Append('\n');
-                        _sb.Append("- ");
-                        lineStarted = true;
-                    }
-                    else
-                    {
-                        _sb.Append("  ");
-                    }
-                    _sb.Append(piece);
-                }
+                        string text = info.textPlaceHolder != null ? info.textPlaceHolder.text.Trim() : string.Empty;
+                        if (string.IsNullOrEmpty(text))
+                            continue;
 
-                if (lineStarted) added++;
+                        Sprite? itemSprite = (info.imageContainer != null &&
+                                              info.imageContainer.sprite != null &&
+                                              info.imageContainer.color.a > 0.05f)
+                            ? info.imageContainer.sprite
+                            : null;
+                        Sprite? badgeSprite = (info.iconContainer != null && info.iconContainer.sprite != null)
+                            ? info.iconContainer.sprite
+                            : _vanillaTaskBadgeSprite;
+
+                        _currTasks.Add(new TaskSnapshotEntry(text, itemSprite, badgeSprite));
+                    }
+                }
             }
 
-            _tmpScanBuffer.Clear();
-            return _sb.ToString();
+            bool changed = _currTasks.Count != _prevTasks.Count;
+            if (!changed)
+            {
+                for (int i = 0; i < _currTasks.Count; i++)
+                {
+                    if (!_currTasks[i].Equals(_prevTasks[i]))
+                    {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                _prevTasks.Clear();
+                for (int i = 0; i < _currTasks.Count; i++)
+                    _prevTasks.Add(_currTasks[i]);
+
+                RebuildTaskCards();
+                _wingLayoutDirty = true;
+            }
+
+            return _prevTasks.Count > 0;
+        }
+
+        private bool SyncPinsSection(CanvasPinedRecipes? pins)
+        {
+            _currPinRecipes.Clear();
+            _currPinSlotCounts.Clear();
+            _currPinSlots.Clear();
+
+            if (TryGetPinnedGroups(pins, out var groups) && groups != null && groups.Count > 0)
+            {
+                _pinHaveCounts.Clear();
+                var player = VRGameContext.GetActivePlayer();
+                var backpack = player != null ? player.GetPlayerBackpack() : null;
+                var inv = backpack != null ? backpack.GetInventory() : null;
+                if (inv != null)
+                {
+                    var items = inv.GetInsideWorldObjects();
+                    if (items != null)
+                    {
+                        for (int i = 0; i < items.Count; i++)
+                        {
+                            var wo = items[i];
+                            if (wo == null) continue;
+                            var g = wo.GetGroup();
+                            if (g == null) continue;
+                            _pinHaveCounts.TryGetValue(g, out int count);
+                            _pinHaveCounts[g] = count + 1;
+                        }
+                    }
+                }
+
+                // Track how many units of each material are already consumed per recipe slot (matching Inventory.ItemsContainsStatus)
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    var recipeGroup = groups[i];
+                    if (recipeGroup == null) continue;
+
+                    _currPinRecipes.Add(recipeGroup);
+                    var recipe = recipeGroup.GetRecipe();
+                    var ingredients = recipe != null ? recipe.GetIngredientsGroupInRecipe() : null;
+                    int slotCount = 0;
+
+                    if (ingredients != null && ingredients.Count > 0)
+                    {
+                        _pinUsedCounts.Clear();
+                        for (int k = 0; k < ingredients.Count; k++)
+                        {
+                            var ing = ingredients[k];
+                            if (ing == null) continue;
+                            _pinHaveCounts.TryGetValue(ing, out int haveTotal);
+                            _pinUsedCounts.TryGetValue(ing, out int used);
+                            bool avail = haveTotal > used;
+                            if (avail) _pinUsedCounts[ing] = used + 1;
+                            _currPinSlots.Add(new PinSlotEntry(ing, avail));
+                            slotCount++;
+                        }
+                    }
+                    _currPinSlotCounts.Add(slotCount);
+                }
+            }
+
+            bool changed = _currPinRecipes.Count != _prevPinRecipes.Count ||
+                           _currPinSlots.Count != _prevPinSlots.Count;
+            if (!changed)
+            {
+                for (int i = 0; i < _currPinRecipes.Count; i++)
+                {
+                    if (_currPinRecipes[i] != _prevPinRecipes[i] ||
+                        _currPinSlotCounts[i] != _prevPinSlotCounts[i])
+                    {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+            if (!changed)
+            {
+                for (int i = 0; i < _currPinSlots.Count; i++)
+                {
+                    if (!_currPinSlots[i].Equals(_prevPinSlots[i]))
+                    {
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+
+            if (changed)
+            {
+                _prevPinRecipes.Clear();
+                _prevPinSlotCounts.Clear();
+                _prevPinSlots.Clear();
+                for (int i = 0; i < _currPinRecipes.Count; i++)
+                {
+                    _prevPinRecipes.Add(_currPinRecipes[i]);
+                    _prevPinSlotCounts.Add(_currPinSlotCounts[i]);
+                }
+                for (int i = 0; i < _currPinSlots.Count; i++)
+                {
+                    _prevPinSlots.Add(_currPinSlots[i]);
+                }
+
+                RebuildPinCards();
+                _wingLayoutDirty = true;
+            }
+
+            return _prevPinRecipes.Count > 0;
+        }
+
+        private void RebuildTaskCards()
+        {
+            if (_tasksRowsRoot == null)
+                return;
+
+            ClearWingChildren(_tasksRowsRoot);
+
+            for (int i = 0; i < _prevTasks.Count; i++)
+            {
+                var entry = _prevTasks[i];
+                var cardImg = CreateImage(_tasksRowsRoot, "TaskCard", s_PanelSprite, ColHeaderBg, s_HoloUiMaterial);
+                var hlg = cardImg.gameObject.AddComponent<HorizontalLayoutGroup>();
+                hlg.padding = new RectOffset(6, 6, 5, 5);
+                hlg.spacing = 7f;
+                hlg.childControlWidth = true;
+                hlg.childControlHeight = true;
+                hlg.childForceExpandWidth = false;
+                hlg.childForceExpandHeight = false;
+
+                Sprite? mainSprite = entry.ItemSprite ?? entry.BadgeSprite;
+                if (mainSprite != null)
+                {
+                    var iconSlot = CreateImage(
+                        cardImg.transform,
+                        "IconSlot",
+                        s_PanelSprite,
+                        new Color(0.26f, 0.42f, 0.52f, 0.68f),
+                        s_HoloUiMaterial);
+                    var slotLe = iconSlot.gameObject.AddComponent<LayoutElement>();
+                    slotLe.minWidth = 28f;
+                    slotLe.preferredWidth = 28f;
+                    slotLe.minHeight = 28f;
+                    slotLe.preferredHeight = 28f;
+
+                    Color iconTint = entry.ItemSprite != null ? Color.white : ColAccent;
+                    var mainIcon = CreateImage(iconSlot.transform, "Icon", mainSprite, iconTint, s_HoloUiMaterial);
+                    SetAnchorBox(mainIcon.rectTransform, 0f, 0f, 1f, 1f, 3f, 3f, -3f, -3f);
+                    mainIcon.preserveAspect = true;
+
+                    if (entry.ItemSprite != null && entry.BadgeSprite != null)
+                    {
+                        var mini = CreateImage(iconSlot.transform, "Badge", entry.BadgeSprite, ColAccent, s_HoloUiMaterial);
+                        SetAnchorBox(mini.rectTransform, 1f, 0f, 1f, 0f, -12f, 1f, -1f, 12f);
+                        mini.preserveAspect = true;
+                    }
+                }
+
+                var label = CreateText(cardImg.transform, "Label", entry.Text, 14f, TextAlignmentOptions.MidlineLeft, ColTextMain);
+                label.textWrappingMode = TextWrappingModes.Normal;
+                ApplyWatchTextStyle(label);
+                var labelLe = label.gameObject.AddComponent<LayoutElement>();
+                labelLe.flexibleWidth = 1f;
+                labelLe.minHeight = 28f;
+            }
+        }
+
+        private void RebuildPinCards()
+        {
+            if (_pinsRowsRoot == null)
+                return;
+
+            ClearWingChildren(_pinsRowsRoot);
+
+            int slotOffset = 0;
+            for (int i = 0; i < _prevPinRecipes.Count; i++)
+            {
+                var recipeGroup = _prevPinRecipes[i];
+                int slotCount = _prevPinSlotCounts[i];
+
+                var cardImg = CreateImage(_pinsRowsRoot, "PinCard", s_PanelSprite, new Color(0.15f, 0.25f, 0.34f, 0.94f), s_HoloUiMaterial);
+                var vlg = cardImg.gameObject.AddComponent<VerticalLayoutGroup>();
+                vlg.padding = new RectOffset(7, 7, 6, 6);
+                vlg.spacing = 5f;
+                vlg.childControlWidth = true;
+                vlg.childControlHeight = true;
+                vlg.childForceExpandWidth = true;
+                vlg.childForceExpandHeight = false;
+
+                // Header: pin badge + target recipe icon + localized name
+                var headerGo = new GameObject("Header", typeof(RectTransform));
+                headerGo.transform.SetParent(cardImg.transform, false);
+                var hdrHlg = headerGo.AddComponent<HorizontalLayoutGroup>();
+                hdrHlg.spacing = 6f;
+                hdrHlg.childControlWidth = true;
+                hdrHlg.childControlHeight = true;
+                hdrHlg.childForceExpandWidth = false;
+                hdrHlg.childForceExpandHeight = false;
+
+                if (_vanillaPinBadgeSprite != null)
+                {
+                    var badgeWrap = new GameObject("PinBadgeWrap", typeof(RectTransform));
+                    badgeWrap.transform.SetParent(headerGo.transform, false);
+                    var badgeLe = badgeWrap.AddComponent<LayoutElement>();
+                    badgeLe.minWidth = 14f;
+                    badgeLe.preferredWidth = 14f;
+                    badgeLe.minHeight = 26f;
+                    badgeLe.preferredHeight = 26f;
+
+                    var pinBadge = CreateImage(badgeWrap.transform, "PinBadge", _vanillaPinBadgeSprite, ColHealth, s_HoloUiMaterial);
+                    SetAnchorBox(pinBadge.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, -7f, -7f, 7f, 7f);
+                    pinBadge.preserveAspect = true;
+                }
+
+                Sprite? recipeSprite = recipeGroup.GetImage();
+                var targetSlot = CreateImage(
+                    headerGo.transform,
+                    "TargetSlot",
+                    s_PanelSprite,
+                    new Color(0.32f, 0.50f, 0.56f, 0.72f),
+                    s_HoloUiMaterial);
+                var targetLe = targetSlot.gameObject.AddComponent<LayoutElement>();
+                targetLe.minWidth = 26f;
+                targetLe.preferredWidth = 26f;
+                targetLe.minHeight = 26f;
+                targetLe.preferredHeight = 26f;
+                if (recipeSprite != null)
+                {
+                    var targetIcon = CreateImage(targetSlot.transform, "Icon", recipeSprite, Color.white, s_HoloUiMaterial);
+                    SetAnchorBox(targetIcon.rectTransform, 0f, 0f, 1f, 1f, 2f, 2f, -2f, -2f);
+                    targetIcon.preserveAspect = true;
+                }
+
+                var title = CreateText(headerGo.transform, "Name", Readable.GetGroupName(recipeGroup), 14.5f, TextAlignmentOptions.MidlineLeft, ColTextMain);
+                title.textWrappingMode = TextWrappingModes.Normal;
+                ApplyWatchTextStyle(title);
+                var titleLe = title.gameObject.AddComponent<LayoutElement>();
+                titleLe.flexibleWidth = 1f;
+                titleLe.minHeight = 26f;
+
+                // Ingredient icon grid (vanilla GroupDisplayer style: lit when available, dimmed when missing)
+                if (slotCount > 0)
+                {
+                    var gridGo = new GameObject("Ingredients", typeof(RectTransform));
+                    gridGo.transform.SetParent(cardImg.transform, false);
+                    var grid = gridGo.AddComponent<GridLayoutGroup>();
+                    grid.cellSize = new Vector2(34f, 34f);
+                    grid.spacing = new Vector2(4f, 4f);
+                    grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
+                    grid.constraintCount = 7;
+
+                    for (int k = 0; k < slotCount && (slotOffset + k) < _prevPinSlots.Count; k++)
+                    {
+                        var slot = _prevPinSlots[slotOffset + k];
+                        Color frameCol = slot.Available
+                            ? new Color(0.30f, 0.52f, 0.50f, 0.74f)
+                            : new Color(0.24f, 0.31f, 0.38f, 0.58f);
+
+                        var cellBg = CreateImage(
+                            gridGo.transform,
+                            "Ing",
+                            s_PanelSprite,
+                            frameCol,
+                            s_HoloUiMaterial);
+
+                        if (slot.Available && _vanillaSlotLinesSprite != null)
+                        {
+                            var lines = CreateImage(
+                                cellBg.transform,
+                                "Lines",
+                                _vanillaSlotLinesSprite,
+                                new Color(0.50f, 1f, 0.78f, 0.85f),
+                                s_HoloUiMaterial);
+                            StretchFill(lines.rectTransform);
+                        }
+
+                        Sprite? ingSprite = slot.Ingredient.GetImage();
+                        if (ingSprite != null)
+                        {
+                            Color itemCol = slot.Available
+                                ? Color.white
+                                : new Color(0.75f, 0.78f, 0.82f, 0.50f);
+                            var ingImg = CreateImage(cellBg.transform, "Icon", ingSprite, itemCol, s_HoloUiMaterial);
+                            SetAnchorBox(ingImg.rectTransform, 0f, 0f, 1f, 1f, 3f, 3f, -3f, -3f);
+                            ingImg.preserveAspect = true;
+                        }
+                    }
+                }
+
+                slotOffset += slotCount;
+            }
+        }
+
+        private void RebuildWingLayout()
+        {
+            _wingLayoutDirty = false;
+            if (_wingContentRt == null || _wingViewportRt == null)
+                return;
+
+            // Two passes let horizontal rows resolve widths first, then wrapped TMP_Text and grids report exact height.
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_wingContentRt);
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_wingContentRt);
+
+            _wingViewportHeight = Mathf.Max(1f, _wingViewportRt.rect.height);
+            _wingContentHeight = _wingContentRt.rect.height;
+            _wingMaxScroll = Mathf.Max(0f, _wingContentHeight - _wingViewportHeight);
+
+            _wingScrollTarget = Mathf.Clamp(_wingScrollTarget, 0f, _wingMaxScroll);
+            _wingScrollY = Mathf.Clamp(_wingScrollY, 0f, _wingMaxScroll);
+
+            if (_wingScrollRail != null)
+            {
+                bool scrollable = _wingMaxScroll > 1f;
+                if (_wingScrollRail.activeSelf != scrollable)
+                {
+                    _wingScrollRail.SetActive(scrollable);
+                }
+            }
+
+            ApplyWingScrollVisuals();
+        }
+
+        private void UpdateWingScroll()
+        {
+            if (_wingCanvas == null || !_wingCanvas.gameObject.activeInHierarchy || _wingMaxScroll <= 1f)
+            {
+                _wingScrollY = 0f;
+                _wingScrollTarget = 0f;
+                return;
+            }
+
+            if (_isHoveringScrollableWing && !VRVehicleController.IsDriving && !_wingDragTracking)
+            {
+                Vector2 rightStick = VRControllerInput.ReadStick(XRNode.RightHand, VRControllerManager.RightDevice);
+                float stickScroll = VRControllerInput.ApplyAxialDeadzone(rightStick.y, VRControllerInput.GetStickDeadzone());
+                if (Mathf.Abs(stickScroll) > 0f)
+                {
+                    _wingScrollTarget = Mathf.Clamp(_wingScrollTarget - stickScroll * 220f * Time.unscaledDeltaTime, 0f, _wingMaxScroll);
+                }
+            }
+
+            if (!Mathf.Approximately(_wingScrollY, _wingScrollTarget))
+            {
+                _wingScrollY = Mathf.MoveTowards(_wingScrollY, _wingScrollTarget, 650f * Time.unscaledDeltaTime);
+                ApplyWingScrollVisuals();
+            }
+        }
+
+        private void ApplyWingScrollVisuals()
+        {
+            if (_wingContentRt != null)
+            {
+                _wingContentRt.anchoredPosition = new Vector2(0f, _wingScrollY);
+            }
+
+            if (_wingScrollTrackRt != null && _wingScrollThumbRt != null && _wingMaxScroll > 1f)
+            {
+                float trackH = _wingScrollTrackRt.rect.height;
+                if (trackH > 1f)
+                {
+                    float viewH = Mathf.Max(1f, _wingViewportHeight);
+                    float contentH = Mathf.Max(viewH, _wingContentHeight);
+                    float thumbH = Mathf.Clamp(trackH * (viewH / contentH), 22f, trackH);
+                    float norm = Mathf.Clamp01(_wingScrollY / _wingMaxScroll);
+                    float travel = trackH - thumbH;
+                    _wingScrollThumbRt.sizeDelta = new Vector2(0f, thumbH);
+                    _wingScrollThumbRt.anchoredPosition = new Vector2(0f, -norm * travel);
+                }
+            }
+        }
+
+        private void ResolveVanillaUiSprites(TutorialHandler? th, CanvasPinedRecipes? pins)
+        {
+            if (_vanillaTaskBadgeSprite == null && th != null && th.informationDisplayerGameObject != null)
+            {
+                if (th.informationDisplayerGameObject.TryGetComponent<InformationDisplayer>(out var info))
+                {
+                    _vanillaTaskBadgeSprite = info.spriteTutorial;
+                    ExtractSlotSprites(info);
+                }
+            }
+
+            if ((_vanillaPinBadgeSprite == null || _vanillaSlotLinesSprite == null) &&
+                pins != null && pins.informationDisplayerGameObject != null)
+            {
+                if (pins.informationDisplayerGameObject.TryGetComponent<InformationDisplayer>(out var info))
+                {
+                    if (_vanillaPinBadgeSprite == null) _vanillaPinBadgeSprite = info.spritePin;
+                    ExtractSlotSprites(info);
+                }
+            }
+        }
+
+        private void ExtractSlotSprites(InformationDisplayer info)
+        {
+            if (_vanillaSlotLinesSprite != null)
+                return;
+
+            var gl = info.groupList;
+            if (gl != null && gl.groupDisplayerGameObject != null &&
+                gl.groupDisplayerGameObject.TryGetComponent<GroupDisplayer>(out var gd))
+            {
+                if (gd.backgroundLines != null)
+                    _vanillaSlotLinesSprite = gd.backgroundLines.sprite;
+            }
+        }
+
+        private static void ClearWingChildren(Transform? root)
+        {
+            if (root == null)
+                return;
+
+            for (int i = root.childCount - 1; i >= 0; i--)
+            {
+                var child = root.GetChild(i);
+                if (child == null) continue;
+                child.gameObject.SetActive(false);
+                Destroy(child.gameObject);
+            }
         }
 
         // =====================================================================
@@ -1417,9 +2060,9 @@ namespace ThePlanetVRafter.UI
             _unitPressText = CreateUnitCellBox(_pageTerra.transform, "UnitPress", 0f, 0f, 0.48f, 0.46f, new Color(0.75f, 0.62f, 1f, 1f));
             _unitBioText = CreateUnitCellBox(_pageTerra.transform, "UnitBio", 0.52f, 0f, 1f, 0.46f, ColHealth);
 
-            BuildTouchHintVisuals(watchGo.transform);
+            (_touchReticleRt, _touchReticleImg) = CreateTouchReticle(watchGo.transform, "TouchReticle");
 
-            // 4. Holographic Side Wing (Tasks & Pinned Recipes)
+            // 4. Holographic Side Wing (Scrollable Tasks & Pinned Recipes with vanilla icons)
             var wingGo = new GameObject("WingCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasGroup));
             wingGo.transform.SetParent(_holoRoot, false);
             _wingCanvas = wingGo.GetComponent<Canvas>();
@@ -1435,19 +2078,72 @@ namespace ThePlanetVRafter.UI
 
             var wingBg = CreateImage(wingGo.transform, "WingBG", s_PanelSprite, ColBgDark, s_HoloUiMaterial);
             StretchFill(wingBg.rectTransform);
-            var wingBgLayout = wingBg.gameObject.AddComponent<LayoutElement>();
-            wingBgLayout.ignoreLayout = true;
 
-            var wingLayout = wingGo.AddComponent<VerticalLayoutGroup>();
-            wingLayout.padding = new RectOffset(14, 14, 12, 12);
-            wingLayout.spacing = 8f;
-            wingLayout.childControlWidth = true;
-            wingLayout.childControlHeight = true;
-            wingLayout.childForceExpandWidth = true;
-            wingLayout.childForceExpandHeight = false;
+            // Clipped scroll viewport on the left (296 x 240 px)
+            var viewportGo = new GameObject("WingViewport", typeof(RectTransform), typeof(RectMask2D));
+            viewportGo.transform.SetParent(wingGo.transform, false);
+            _wingViewportRt = viewportGo.GetComponent<RectTransform>();
+            SetAnchorBox(_wingViewportRt, 0f, 0f, 1f, 1f, 10f, 10f, -34f, -10f);
 
-            (_tasksSection, _tasksBodyText) = CreateWingSection(wingGo.transform, "OBJECTIVES", ColAccent);
-            (_pinsSection, _pinsBodyText) = CreateWingSection(wingGo.transform, "PINNED RECIPES", ColHealth);
+            var contentGo = new GameObject("WingContent", typeof(RectTransform));
+            contentGo.transform.SetParent(viewportGo.transform, false);
+            _wingContentRt = contentGo.GetComponent<RectTransform>();
+            _wingContentRt.anchorMin = new Vector2(0f, 1f);
+            _wingContentRt.anchorMax = new Vector2(1f, 1f);
+            _wingContentRt.pivot = new Vector2(0.5f, 1f);
+            _wingContentRt.anchoredPosition = Vector2.zero;
+            _wingContentRt.sizeDelta = Vector2.zero;
+
+            var contentVlg = contentGo.AddComponent<VerticalLayoutGroup>();
+            contentVlg.spacing = 8f;
+            contentVlg.childControlWidth = true;
+            contentVlg.childControlHeight = true;
+            contentVlg.childForceExpandWidth = true;
+            contentVlg.childForceExpandHeight = false;
+
+            var fitter = contentGo.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            (_tasksSection, _tasksRowsRoot) = CreateWingSection(contentGo.transform, "OBJECTIVES", ColAccent);
+            (_pinsSection, _pinsRowsRoot) = CreateWingSection(contentGo.transform, "PINNED RECIPES", ColHealth);
+
+            // Right-edge scroll rail (visible only when content overflows viewport)
+            _wingScrollRail = new GameObject("WingScrollRail", typeof(RectTransform));
+            _wingScrollRail.transform.SetParent(wingGo.transform, false);
+            SetAnchorBox(_wingScrollRail.GetComponent<RectTransform>(), 1f, 0f, 1f, 1f, -30f, 10f, -6f, -10f);
+
+            var btnUpBg = CreateImage(_wingScrollRail.transform, "BtnScrollUp", s_PanelSprite, ColTabIdle, s_HoloUiMaterial);
+            SetAnchorBox(btnUpBg.rectTransform, 0f, 1f, 1f, 1f, 0f, -26f, 0f, 0f);
+            var upArrow = CreateImage(btnUpBg.transform, "Arrow", s_ArrowSprite, ColAccent, s_HoloUiMaterial);
+            SetAnchorBox(upArrow.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, -7f, -7f, 7f, 7f);
+            upArrow.preserveAspect = true;
+            _btnWingUpRect = btnUpBg.rectTransform;
+            _btnWingUpImg = btnUpBg;
+
+            var trackImg = CreateImage(_wingScrollRail.transform, "Track", s_WhiteSprite, ColTrack, s_HoloUiMaterial);
+            SetAnchorBox(trackImg.rectTransform, 0.5f, 0f, 0.5f, 1f, -3f, 32f, 3f, -32f);
+            _wingScrollTrackRt = trackImg.rectTransform;
+
+            var thumbImg = CreateImage(trackImg.transform, "Thumb", s_WhiteSprite, ColAccent, s_HoloUiMaterial);
+            thumbImg.rectTransform.anchorMin = new Vector2(0f, 1f);
+            thumbImg.rectTransform.anchorMax = new Vector2(1f, 1f);
+            thumbImg.rectTransform.pivot = new Vector2(0.5f, 1f);
+            thumbImg.rectTransform.anchoredPosition = Vector2.zero;
+            thumbImg.rectTransform.sizeDelta = new Vector2(0f, 40f);
+            _wingScrollThumbRt = thumbImg.rectTransform;
+
+            var btnDownBg = CreateImage(_wingScrollRail.transform, "BtnScrollDown", s_PanelSprite, ColTabIdle, s_HoloUiMaterial);
+            SetAnchorBox(btnDownBg.rectTransform, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 26f);
+            var downArrow = CreateImage(btnDownBg.transform, "Arrow", s_ArrowSprite, ColAccent, s_HoloUiMaterial);
+            SetAnchorBox(downArrow.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, -7f, -7f, 7f, 7f);
+            downArrow.preserveAspect = true;
+            downArrow.rectTransform.localScale = new Vector3(1f, -1f, 1f);
+            _btnWingDownRect = btnDownBg.rectTransform;
+            _btnWingDownImg = btnDownBg;
+
+            _wingScrollRail.SetActive(false);
+
+            (_wingTouchReticleRt, _wingTouchReticleImg) = CreateTouchReticle(wingGo.transform, "WingTouchReticle");
 
             SetActivePage(0);
             RefreshTabVisuals();
@@ -1518,25 +2214,25 @@ namespace ThePlanetVRafter.UI
             _fingerTipGo.SetActive(false);
         }
 
-        private void BuildTouchHintVisuals(Transform watchCanvasTransform)
+        private static (RectTransform rt, Image img) CreateTouchReticle(Transform canvasTransform, string name)
         {
-            // Soft holographic touch cursor projected onto the watch screen surface
             if (s_TouchReticleSprite == null)
                 s_TouchReticleSprite = CreateRingSprite(64);
 
-            var retGo = new GameObject("TouchReticle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            retGo.transform.SetParent(watchCanvasTransform, false);
-            _touchReticleRt = retGo.GetComponent<RectTransform>();
-            _touchReticleRt.anchorMin = new Vector2(0.5f, 0.5f);
-            _touchReticleRt.anchorMax = new Vector2(0.5f, 0.5f);
-            _touchReticleRt.pivot = new Vector2(0.5f, 0.5f);
-            _touchReticleRt.sizeDelta = new Vector2(24f, 24f);
-            _touchReticleImg = retGo.GetComponent<Image>();
-            _touchReticleImg.sprite = s_TouchReticleSprite;
-            _touchReticleImg.color = new Color(0.35f, 0.95f, 1f, 0f);
-            _touchReticleImg.raycastTarget = false;
-            if (s_HoloUiMaterial != null) _touchReticleImg.material = s_HoloUiMaterial;
+            var retGo = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            retGo.transform.SetParent(canvasTransform, false);
+            var rt = retGo.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(24f, 24f);
+            var img = retGo.GetComponent<Image>();
+            img.sprite = s_TouchReticleSprite;
+            img.color = new Color(0.35f, 0.95f, 1f, 0f);
+            img.raycastTarget = false;
+            if (s_HoloUiMaterial != null) img.material = s_HoloUiMaterial;
             retGo.SetActive(false);
+            return (rt, img);
         }
 
         private static Sprite CreateRingSprite(int size)
@@ -1574,50 +2270,57 @@ namespace ThePlanetVRafter.UI
             return sp;
         }
 
-        private void UpdateTouchReticle(Vector3 fingerWorldPos)
+        private readonly struct ReticleCandidate
         {
-            if (_touchReticleRt == null || _touchReticleImg == null || _watchCanvas == null)
-                return;
+            public readonly bool Valid;
+            public readonly Vector2 LocalPos;
+            public readonly float DistMeters;
 
-            if (_visibilityAlpha < 0.35f)
+            public ReticleCandidate(bool valid, Vector2 localPos, float distMeters)
             {
-                if (_touchReticleRt.gameObject.activeSelf)
-                    _touchReticleRt.gameObject.SetActive(false);
-                return;
+                Valid = valid;
+                LocalPos = localPos;
+                DistMeters = distMeters;
             }
+        }
 
-            var canvasRt = _watchCanvas.GetComponent<RectTransform>();
+        private ReticleCandidate EvaluateTouchReticle(RectTransform? canvasRt, Vector3 fingerWorldPos)
+        {
+            if (canvasRt == null || _visibilityAlpha < 0.35f)
+                return default;
+
             Vector3 local = canvasRt.InverseTransformPoint(fingerWorldPos);
             float scale = Mathf.Max(0.0001f, canvasRt.lossyScale.z);
             float distMeters = Mathf.Abs(local.z) * scale;
 
-            Rect rect = canvasRt.rect;
-            const float pad = 40f;
-            bool withinBounds =
-                distMeters <= ReticleAppearDistance &&
-                local.x >= rect.xMin - pad && local.x <= rect.xMax + pad &&
-                local.y >= rect.yMin - pad && local.y <= rect.yMax + pad;
+            if (distMeters > ReticleAppearDistance || !canvasRt.rect.Contains((Vector2)local))
+                return default;
 
-            if (!withinBounds)
+            return new ReticleCandidate(true, new Vector2(local.x, local.y), distMeters);
+        }
+
+        private static void ApplyTouchReticle(RectTransform? reticleRt, Image? reticleImg, bool show, ReticleCandidate hit)
+        {
+            if (reticleRt == null || reticleImg == null)
+                return;
+
+            if (!show || !hit.Valid)
             {
-                if (_touchReticleRt.gameObject.activeSelf)
-                    _touchReticleRt.gameObject.SetActive(false);
+                if (reticleRt.gameObject.activeSelf)
+                    reticleRt.gameObject.SetActive(false);
                 return;
             }
 
-            if (!_touchReticleRt.gameObject.activeSelf)
-                _touchReticleRt.gameObject.SetActive(true);
+            if (!reticleRt.gameObject.activeSelf)
+                reticleRt.gameObject.SetActive(true);
 
             // t = 0 far (18 cm), t = 1 touching screen (<= 2.2 cm)
-            float t = 1f - Mathf.InverseLerp(ReticleTouchDistance, ReticleAppearDistance, distMeters);
+            float t = 1f - Mathf.InverseLerp(ReticleTouchDistance, ReticleAppearDistance, hit.DistMeters);
             float pxSize = Mathf.Lerp(32f, 13f, t);
 
-            _touchReticleRt.anchoredPosition3D = new Vector3(
-                Mathf.Clamp(local.x, rect.xMin, rect.xMax),
-                Mathf.Clamp(local.y, rect.yMin, rect.yMax),
-                -1.5f);
-            _touchReticleRt.sizeDelta = new Vector2(pxSize, pxSize);
-            _touchReticleImg.color = Color.Lerp(
+            reticleRt.anchoredPosition3D = new Vector3(hit.LocalPos.x, hit.LocalPos.y, -1.5f);
+            reticleRt.sizeDelta = new Vector2(pxSize, pxSize);
+            reticleImg.color = Color.Lerp(
                 new Color(0.28f, 0.88f, 1f, 0.32f),
                 new Color(0.92f, 1f, 1f, 0.98f),
                 t);
@@ -1679,7 +2382,7 @@ namespace ThePlanetVRafter.UI
             return txt;
         }
 
-        private (GameObject section, TMP_Text body) CreateWingSection(Transform parent, string title, Color headerColor)
+        private (GameObject section, Transform rowsRoot) CreateWingSection(Transform parent, string title, Color headerColor)
         {
             var sec = new GameObject("Sec_" + title, typeof(RectTransform));
             sec.transform.SetParent(parent, false);
@@ -1690,18 +2393,33 @@ namespace ThePlanetVRafter.UI
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            var header = CreateText(sec.transform, "Header", title, 18f, TextAlignmentOptions.Left, headerColor);
+            var header = CreateText(sec.transform, "Header", title, 15f, TextAlignmentOptions.Left, headerColor);
             var hLe = header.gameObject.AddComponent<LayoutElement>();
-            hLe.preferredHeight = 24f;
+            hLe.preferredHeight = 20f;
 
-            var body = CreateText(sec.transform, "Body", string.Empty, 16f, TextAlignmentOptions.TopLeft, ColTextMain);
-            body.textWrappingMode = TextWrappingModes.Normal;
-            body.overflowMode = TextOverflowModes.Ellipsis;
-            var bLe = body.gameObject.AddComponent<LayoutElement>();
-            bLe.flexibleHeight = 1f;
+            var rowsGo = new GameObject("Rows", typeof(RectTransform));
+            rowsGo.transform.SetParent(sec.transform, false);
+            var rowsVlg = rowsGo.AddComponent<VerticalLayoutGroup>();
+            rowsVlg.spacing = 5f;
+            rowsVlg.childControlWidth = true;
+            rowsVlg.childControlHeight = true;
+            rowsVlg.childForceExpandWidth = true;
+            rowsVlg.childForceExpandHeight = false;
 
             sec.SetActive(false);
-            return (sec, body);
+            return (sec, rowsGo.transform);
+        }
+
+        private void ApplyWatchTextStyle(TMP_Text tmp)
+        {
+            if (_gameFont != null)
+            {
+                tmp.font = _gameFont;
+            }
+            if (_watchFontMaterial != null)
+            {
+                tmp.fontSharedMaterial = _watchFontMaterial;
+            }
         }
 
         private void TryApplyGameFont()
@@ -1853,6 +2571,7 @@ namespace ThePlanetVRafter.UI
             if (s_RingSprite == null) s_RingSprite = GenerateRingSprite(128);
             if (s_PanelSprite == null) s_PanelSprite = GeneratePanelSprite(64);
             if (s_WhiteSprite == null) s_WhiteSprite = GenerateWhiteSprite();
+            if (s_ArrowSprite == null) s_ArrowSprite = GenerateArrowSprite(32);
 
             if (s_HoloUiMaterial == null)
             {
@@ -1975,6 +2694,45 @@ namespace ThePlanetVRafter.UI
             tex.Apply(false, false);
 
             var sprite = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f), 100f);
+            sprite.hideFlags = HideFlags.HideAndDontSave;
+            return sprite;
+        }
+
+        private static Sprite GenerateArrowSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+
+            float minY = size * 0.22f;
+            float maxY = size * 0.78f;
+            float halfW = size * 0.36f;
+            float centerX = (size - 1) * 0.5f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float a = 0f;
+                    if (y >= minY && y <= maxY)
+                    {
+                        float t = (y - minY) / (maxY - minY); // 0 bottom, 1 tip
+                        float rowHalf = halfW * (1f - t);
+                        float dist = Mathf.Abs(x - centerX);
+                        if (dist <= rowHalf + 1f)
+                        {
+                            a = Mathf.Clamp01(rowHalf - dist + 1f);
+                        }
+                    }
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+            tex.Apply(false, false);
+
+            var sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
             sprite.hideFlags = HideFlags.HideAndDontSave;
             return sprite;
         }

@@ -747,7 +747,7 @@ namespace ThePlanetVRafter.UI
                     continue;
 
                 var fontMat = tmp.fontSharedMaterial;
-                if (fontMat == null || s_OwnedOverlayMaterials.Contains(fontMat))
+                if (fontMat == null || s_OwnedOverlayMaterials.Contains(fontMat) || fontMat.renderQueue > 4000)
                     continue;
 
                 tmp.fontSharedMaterial = GetOrCloneOverlayMaterial(fontMat, s_FontMaterialClones);
@@ -779,6 +779,9 @@ namespace ThePlanetVRafter.UI
                 }
 
                 Material currentMat = graphic.material;
+                if (currentMat != null && currentMat.renderQueue > 4000)
+                    continue;
+
                 if (currentMat == null || currentMat == defaultMat)
                 {
                     if (s_OverlayDefaultMat != null)

@@ -32,9 +32,6 @@ namespace ThePlanetVRafter.VR
         public static readonly Vector3 LaserLocalPos = new Vector3(0.0214f, -0.0402f, 0.0918f);
         public static readonly Vector3 LaserLocalEuler = new Vector3(40.95f, -12.21f, 1.71f);
 
-        // Calibrated wrist watch position on Offhand (canonical Right-hand X sign, mirrored by offSign)
-        private static readonly Vector3 WatchCuffCanonicalPos = new Vector3(0.0131f, 0.0613f, -0.0690f);
-        private const float WatchPointDistanceSq = 0.24f * 0.24f;
         private const float FingerLerpSpeed = 18f;
 
         // Max curl angles (degrees) per phalanx: [Proximal, Intermediate, Distal]
@@ -248,7 +245,7 @@ namespace ThePlanetVRafter.VR
             }
 
             SetGlovesVisible(true);
-            UpdateFingerPoses(leftTarget, rightTarget);
+            UpdateFingerPoses();
         }
 
         private static void GetPhysicalControllerTargets(out Transform? leftTarget, out Transform? rightTarget)
@@ -329,7 +326,7 @@ namespace ThePlanetVRafter.VR
         // PROCEDURAL FINGER POSES (ZERO-GC)
         // =====================================================================
 
-        private void UpdateFingerPoses(Transform leftTarget, Transform rightTarget)
+        private void UpdateFingerPoses()
         {
             float leftTrig = ReadAxis(XRNode.LeftHand, CommonUsages.trigger);
             float leftGrip = ReadAxis(XRNode.LeftHand, CommonUsages.grip);
@@ -354,13 +351,8 @@ namespace ThePlanetVRafter.VR
             _prevLeftTrigger = leftTrigDown;
             _prevRightTrigger = rightTrigDown;
 
-            // Check whether dominant hand is near wrist watch for tap/swipe pointing
-            Transform domTarget = isLeftDom ? leftTarget : rightTarget;
-            Transform offTarget = isLeftDom ? rightTarget : leftTarget;
-            float offSign = -VRControllerManager.DominantHandSign;
-            Vector3 watchLocal = new Vector3(offSign * WatchCuffCanonicalPos.x, WatchCuffCanonicalPos.y, WatchCuffCanonicalPos.z);
-            Vector3 watchWorldPos = offTarget.TransformPoint(watchLocal);
-            bool nearWatch = (domTarget.position - watchWorldPos).sqrMagnitude < WatchPointDistanceSq;
+            // Follow VRWristHud's authoritative proximity state (covers both WatchCanvas and WingCanvas)
+            bool nearWatch = !menuOpen && UI.VRWristHud.IsInteractingWithWatch;
 
             // FP Body is inactive inside Rover / 3rd-person emote -> no multitool held
             bool bodyActive = _fpBodyGo == null || _fpBodyGo.activeInHierarchy;
