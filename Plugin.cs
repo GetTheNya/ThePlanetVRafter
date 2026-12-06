@@ -120,6 +120,7 @@ namespace ThePlanetVRafter
                 return;
 
             VRManager.NotifyQuitting();
+            Patches.MapPatches.Shutdown();
             Patches.PlanetChangerPatch.Shutdown();
             _harmony?.UnpatchSelf();
             VRInputManager.Shutdown();

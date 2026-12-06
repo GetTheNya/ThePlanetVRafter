@@ -301,6 +301,20 @@ namespace ThePlanetVRafter.VR
 
             if (cam.TryGetComponent<UniversalAdditionalCameraData>(out var urpData))
             {
+                if (cam.targetTexture != null || Patches.MapPatches.IsMapCamera(cam))
+                {
+                    if (Patches.MapPatches.IsMapCamera(cam))
+                    {
+                        cam.stereoTargetEye = StereoTargetEyeMask.None;
+                        urpData.allowXRRendering = false;
+                    }
+                    if (urpData.renderPostProcessing)
+                    {
+                        urpData.renderPostProcessing = false;
+                    }
+                    return;
+                }
+
                 bool allowPost = !_inCinemaMode &&
                                  VRConfig.EnablePostProcessing.Value &&
                                  VRPostProcessFixup.IsPostProcessReady;

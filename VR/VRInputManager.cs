@@ -77,6 +77,7 @@ namespace ThePlanetVRafter.VR
 
         // Edge-detection states
         private bool _prevLeftStickClick;
+        private bool _prevRightStickClick;
         private bool _prevDomTrigger;
         private bool _prevDomGrip;
         private bool _prevButtonA;
@@ -216,6 +217,7 @@ namespace ThePlanetVRafter.VR
             Vector2 rightStick = VRControllerInput.ReadStick(XRNode.RightHand, rightDev);
 
             bool leftStickClick = VRControllerInput.ReadStickClick(XRNode.LeftHand, leftDev);
+            bool rightStickClick = VRControllerInput.ReadStickClick(XRNode.RightHand, rightDev);
 
             bool domTrigger = VRControllerInput.ReadTriggerPressed(domNode, domDev);
             bool domGrip = VRControllerInput.ReadGripPressed(domNode, domDev);
@@ -241,13 +243,13 @@ namespace ThePlanetVRafter.VR
                 TransitionToState(VRInputState.UI_Menu, buttonA, buttonB, domGrip);
                 ResetGameplayContinuousInputs();
                 VRVehicleController.ClearDrivingInputs();
-                HandleMenuButtons(buttonB, buttonX, leftMenu);
+                HandleMenuButtons(buttonB, buttonX, leftMenu, rightStickClick);
             }
             else if (VRVehicleController.IsDriving)
             {
                 TransitionToState(VRInputState.Driving_Vehicle, buttonA, buttonB, domGrip);
                 ResetGameplayContinuousInputs(resetSnapTurn: false);
-                HandleVehicleDriving(leftDev, rightDev, leftStick, rightStick, leftStickClick, buttonA, buttonB, buttonX, buttonY, leftMenu);
+                HandleVehicleDriving(leftDev, rightDev, leftStick, rightStick, leftStickClick, rightStickClick, buttonA, buttonB, buttonX, buttonY, leftMenu);
             }
             else
             {
@@ -267,11 +269,12 @@ namespace ThePlanetVRafter.VR
 
                 HandleGameplayLocomotion(leftStick, leftStickClick, buttonA);
                 HandleGameplayTurning(rightStick.x);
-                HandleGameplayActions(rightStick.y, domTrigger, domGrip, offTrigger, buttonB, buttonX, buttonY, leftMenu);
+                HandleGameplayActions(rightStick.y, rightStickClick, domTrigger, domGrip, offTrigger, buttonB, buttonX, buttonY, leftMenu);
             }
 
             // 3. Update previous button states
             _prevLeftStickClick = leftStickClick;
+            _prevRightStickClick = rightStickClick;
             _prevDomTrigger = domTrigger;
             _prevDomGrip = domGrip;
             _prevButtonA = buttonA;
@@ -349,7 +352,7 @@ namespace ThePlanetVRafter.VR
             _teleportCancelledUntilRelease = false;
         }
 
-        private void HandleMenuButtons(bool buttonB, bool buttonX, bool leftMenu)
+        private void HandleMenuButtons(bool buttonB, bool buttonX, bool leftMenu, bool rightStickClick)
         {
             if (UI.VRSetupWizard.IsOpen)
             {
@@ -366,6 +369,12 @@ namespace ThePlanetVRafter.VR
 
             if (UI.VRUIManager.IsIntroScene)
                 return;
+
+            if (rightStickClick && !_prevRightStickClick && Patches.ChatPatches.IsChatWindowOpen())
+            {
+                Patches.ChatPatches.ToggleChatFromVr();
+                return;
+            }
 
             var dispatcher = VRGameContext.GetActiveDispatcher();
             if (dispatcher == null)
@@ -485,6 +494,7 @@ namespace ThePlanetVRafter.VR
             Vector2 leftStick,
             Vector2 rightStick,
             bool leftStickClick,
+            bool rightStickClick,
             bool buttonA,
             bool buttonB,
             bool buttonX,
@@ -542,6 +552,10 @@ namespace ThePlanetVRafter.VR
                 {
                     s_OnEscape?.Invoke(dispatcher);
                 }
+            }
+            else if (rightStickClick && !_prevRightStickClick)
+            {
+                Patches.ChatPatches.ToggleChatFromVr();
             }
         }
 
@@ -613,6 +627,7 @@ namespace ThePlanetVRafter.VR
 
         private void HandleGameplayActions(
             float rightStickY,
+            bool rightStickClick,
             bool rightTrigger,
             bool rightGrip,
             bool offhandTrigger,
@@ -666,6 +681,12 @@ namespace ThePlanetVRafter.VR
             if (leftMenu && !_prevLeftMenu)
             {
                 s_OnEscape?.Invoke(dispatcher);
+            }
+
+            // Right Stick Click (R3) -> Open / Toggle Chat
+            if (rightStickClick && !_prevRightStickClick && CurrentState != VRInputState.Teleport_Aiming)
+            {
+                Patches.ChatPatches.ToggleChatFromVr();
             }
 
             // Right Stick Up/Down:

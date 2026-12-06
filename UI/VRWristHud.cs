@@ -56,6 +56,8 @@ namespace ThePlanetVRafter.UI
         private static readonly Color ColTabActive = new Color(0.10f, 0.45f, 0.65f, 0.95f);
         private static readonly Color ColTabIdle = new Color(0.08f, 0.18f, 0.28f, 0.72f);
         private static readonly Color ColTabHover = new Color(0.18f, 0.62f, 0.82f, 0.98f);
+        private static readonly Color ColTabDisabled = new Color(0.24f, 0.26f, 0.29f, 0.72f);
+        private static readonly Color ColTabDisabledHover = new Color(0.34f, 0.37f, 0.41f, 0.88f);
         private static readonly Color ColTrack = new Color(0.12f, 0.22f, 0.30f, 0.55f);
         private static readonly Color ColO2 = new Color(0.18f, 0.90f, 1.0f, 1f);
         private static readonly Color ColWater = new Color(0.28f, 0.65f, 1.0f, 1f);
@@ -64,6 +66,7 @@ namespace ThePlanetVRafter.UI
         private static readonly Color ColToxic = new Color(0.75f, 0.92f, 0.20f, 1f);
         private static readonly Color ColTextMain = new Color(0.92f, 0.97f, 1.0f, 1f);
         private static readonly Color ColTextDim = new Color(0.62f, 0.78f, 0.88f, 0.92f);
+        private static readonly Color ColTextDisabled = new Color(0.62f, 0.65f, 0.68f, 0.85f);
         private static readonly Color ColAccent = new Color(0.32f, 0.90f, 1.0f, 1f);
 
         // Watch geometry & canvases
@@ -88,6 +91,9 @@ namespace ThePlanetVRafter.UI
         private Image? _btnTerraImg;
         private RectTransform? _btnWingRect;
         private Image? _btnWingImg;
+        private RectTransform? _btnMapRect;
+        private Image? _btnMapImg;
+        private TMP_Text? _btnMapText;
 
         // Vitals widgets
         private Image? _o2Fill;
@@ -173,8 +179,9 @@ namespace ThePlanetVRafter.UI
         private float _wingScrollAccum;
         private float _lastGestureTime;
         private bool _prevDomTrigger;
-        private int _hoveredButton = -1; // 0=Vitals, 1=Terra, 2=Wing, 3=WingUp, 4=WingDown
+        private int _hoveredButton = -1; // 0=Vitals, 1=Terra, 2=Wing, 3=WingUp, 4=WingDown, 5=Map
         private int _activePage; // 0=Vitals, 1=Terra
+        private bool _hasMapSatellite;
 
         // Glance visibility state
         private bool _glanceOpen;
@@ -862,6 +869,7 @@ namespace ThePlanetVRafter.UI
                 if (IsPointInRect(_btnVitalsRect, tipWorld)) hovered = 0;
                 else if (IsPointInRect(_btnTerraRect, tipWorld)) hovered = 1;
                 else if (IsPointInRect(_btnWingRect, tipWorld)) hovered = 2;
+                else if (IsPointInRect(_btnMapRect, tipWorld)) hovered = 5;
             }
             if (hovered < 0 && wingCanScroll && absWingZ < 95f)
             {
@@ -886,7 +894,7 @@ namespace ThePlanetVRafter.UI
             // Physical fingertip tap & horizontal swipe across WatchCanvas
             if (touching && !_tipWasTouching && now - _lastGestureTime > 0.30f)
             {
-                if (hovered >= 0 && hovered <= 2)
+                if ((hovered >= 0 && hovered <= 2) || hovered == 5)
                 {
                     ExecuteWatchButton(hovered);
                     _lastGestureTime = now;
@@ -975,6 +983,9 @@ namespace ThePlanetVRafter.UI
                 case 4:
                     _wingScrollTarget = Mathf.Clamp(_wingScrollTarget + 85f, 0f, _wingMaxScroll);
                     break;
+                case 5:
+                    Patches.MapPatches.TryOpenMapFromWrist();
+                    break;
             }
         }
 
@@ -1007,6 +1018,21 @@ namespace ThePlanetVRafter.UI
                 _btnWingUpImg.color = _hoveredButton == 3 ? ColTabHover : ColTabIdle;
             if (_btnWingDownImg != null)
                 _btnWingDownImg.color = _hoveredButton == 4 ? ColTabHover : ColTabIdle;
+            if (_btnMapImg != null)
+            {
+                if (_hasMapSatellite)
+                {
+                    _btnMapImg.color = _hoveredButton == 5
+                        ? ColTabHover
+                        : (Patches.MapPatches.IsMapWindowOpen() ? ColTabActive : ColTabIdle);
+                }
+                else
+                {
+                    _btnMapImg.color = _hoveredButton == 5 ? ColTabDisabledHover : ColTabDisabled;
+                }
+            }
+            if (_btnMapText != null)
+                _btnMapText.color = _hasMapSatellite ? ColTextMain : ColTextDisabled;
         }
 
         private static bool IsPointInRect(RectTransform? rt, Vector3 worldPos)
@@ -1217,6 +1243,14 @@ namespace ThePlanetVRafter.UI
                         }
                     }
                 }
+            }
+
+            // 8. Map satellite availability (gray MAP button until at least one GPS satellite is launched)
+            bool hasMapSatellite = Patches.MapPatches.HasLaunchedMapSatellite();
+            if (hasMapSatellite != _hasMapSatellite)
+            {
+                _hasMapSatellite = hasMapSatellite;
+                RefreshTabVisuals();
             }
         }
 
@@ -1997,12 +2031,13 @@ namespace ThePlanetVRafter.UI
             var header = CreateImage(watchGo.transform, "Header", s_WhiteSprite, ColHeaderBg, s_HoloUiMaterial);
             SetAnchorBox(header.rectTransform, 0f, 1f, 1f, 1f, 4f, -46f, -4f, -4f);
 
-            (_btnVitalsRect, _btnVitalsImg) = CreateHeaderTab(header.transform, "TabVitals", "VITALS", 6f, 92f);
-            (_btnTerraRect, _btnTerraImg) = CreateHeaderTab(header.transform, "TabTerra", "TERRA", 104f, 92f);
-            (_btnWingRect, _btnWingImg) = CreateHeaderTab(header.transform, "TabWing", "TASKS", 202f, 88f);
+            (_btnVitalsRect, _btnVitalsImg, _) = CreateHeaderTab(header.transform, "TabVitals", "VITALS", 6f, 78f);
+            (_btnTerraRect, _btnTerraImg, _) = CreateHeaderTab(header.transform, "TabTerra", "TERRA", 89f, 72f);
+            (_btnWingRect, _btnWingImg, _) = CreateHeaderTab(header.transform, "TabWing", "TASKS", 166f, 72f);
+            (_btnMapRect, _btnMapImg, _btnMapText) = CreateHeaderTab(header.transform, "TabMap", "MAP", 243f, 60f);
 
-            _compassText = CreateText(header.transform, "Compass", "---", 22f, TextAlignmentOptions.Right, ColAccent);
-            SetAnchorBox(_compassText.rectTransform, 0f, 0f, 1f, 1f, 296f, 2f, -12f, -2f);
+            _compassText = CreateText(header.transform, "Compass", "---", 20f, TextAlignmentOptions.Right, ColAccent);
+            SetAnchorBox(_compassText.rectTransform, 0f, 0f, 1f, 1f, 306f, 2f, -10f, -2f);
 
             // Page 0: VITALS
             _pageVitals = new GameObject("PageVitals", typeof(RectTransform));
@@ -2326,13 +2361,16 @@ namespace ThePlanetVRafter.UI
                 t);
         }
 
-        private (RectTransform, Image) CreateHeaderTab(Transform parent, string name, string label, float leftX, float width)
+        private (RectTransform, Image, TMP_Text) CreateHeaderTab(Transform parent, string name, string label, float leftX, float width)
         {
             var img = CreateImage(parent, name, s_WhiteSprite, ColTabIdle, s_HoloUiMaterial);
             SetAnchorBox(img.rectTransform, 0f, 0f, 0f, 1f, leftX, 4f, leftX + width, -4f);
-            var txt = CreateText(img.transform, "Text", label, 18f, TextAlignmentOptions.Center, ColTextMain);
+            var txt = CreateText(img.transform, "Text", label, 16.5f, TextAlignmentOptions.Center, ColTextMain);
+            txt.enableAutoSizing = true;
+            txt.fontSizeMin = 12f;
+            txt.fontSizeMax = 16.5f;
             StretchFill(txt.rectTransform);
-            return (img.rectTransform, img);
+            return (img.rectTransform, img, txt);
         }
 
         private (Image fill, TMP_Text valText) CreateRadialGauge(Transform parent, string name, string title, Vector2 pos, Color fillColor)

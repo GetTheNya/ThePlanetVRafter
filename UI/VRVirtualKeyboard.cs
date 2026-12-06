@@ -88,6 +88,7 @@ namespace ThePlanetVRafter.UI
         private static Sprite? s_WhiteSprite;
         private static Material? s_KeyUiMaterial;
         private static readonly int UnityGuizTestModeID = Shader.PropertyToID("unity_GUIZTestMode");
+        private static readonly Vector3[] s_FieldCorners = new Vector3[4];
 
         // Palette
         private static readonly Color ColFrameBg = new Color(0.03f, 0.08f, 0.14f, 0.94f);
@@ -449,8 +450,28 @@ namespace ThePlanetVRafter.UI
                 _lastHostPos = ht.position;
                 _lastHostRot = ht.rotation;
 
+                float downOffset = 0.36f;
+                if (Patches.ChatPatches.IsChatInputField(_targetField))
+                {
+                    downOffset = 0.62f;
+                    if (_targetField != null && _targetField.TryGetComponent<RectTransform>(out var fieldRt))
+                    {
+                        fieldRt.GetWorldCorners(s_FieldCorners);
+                        float maxFieldDown = 0f;
+                        for (int i = 0; i < 4; i++)
+                        {
+                            float down = Vector3.Dot(ht.position - s_FieldCorners[i], ht.up);
+                            if (down > maxFieldDown)
+                            {
+                                maxFieldDown = down;
+                            }
+                        }
+                        downOffset = Mathf.Max(downOffset, maxFieldDown + 0.26f);
+                    }
+                }
+
                 // Place comfortably below and slightly closer than the host window, tilted upward
-                Vector3 kbPos = ht.position - ht.up * 0.36f - ht.forward * 0.22f;
+                Vector3 kbPos = ht.position - ht.up * downOffset - ht.forward * 0.22f;
                 Quaternion kbRot = ht.rotation * Quaternion.Euler(20f, 0f, 0f);
 
                 kt.SetPositionAndRotation(kbPos, kbRot);
@@ -478,8 +499,9 @@ namespace ThePlanetVRafter.UI
                     yawRot = Quaternion.LookRotation(fwd, Vector3.up);
                 }
 
+                float downOffset = Patches.ChatPatches.IsChatInputField(_targetField) ? 0.62f : 0.34f;
                 dist = Mathf.Clamp(VRConfig.MenuDistance.Value - 0.22f, 0.7f, 2.4f);
-                Vector3 kbPos = origin + fwd * dist - Vector3.up * 0.34f;
+                Vector3 kbPos = origin + fwd * dist - Vector3.up * downOffset;
                 Quaternion kbRot = yawRot * Quaternion.Euler(20f, 0f, 0f);
 
                 kt.SetPositionAndRotation(kbPos, kbRot);
@@ -513,19 +535,19 @@ namespace ThePlanetVRafter.UI
 
             if (def.Kind == KeyKind.Done)
             {
-                SubmitAndClose();
+                SubmitAndClose(closeOnlyOnChat: true);
                 return;
             }
 
             if (def.Kind == KeyKind.Enter)
             {
-                if (_targetField.multiLine)
+                if (_targetField.multiLine && !Patches.ChatPatches.IsChatInputField(_targetField))
                 {
                     InsertText("\n");
                 }
                 else
                 {
-                    SubmitAndClose();
+                    SubmitAndClose(closeOnlyOnChat: false);
                 }
                 return;
             }
@@ -662,9 +684,26 @@ namespace ThePlanetVRafter.UI
             RefreshPreviewIfDirty();
         }
 
-        private void SubmitAndClose()
+        private void SubmitAndClose(bool closeOnlyOnChat = false)
         {
             TMP_InputField? field = _targetField;
+            if (field != null && Patches.ChatPatches.TrySubmitFromVirtualKeyboard(field, closeKeyboardOnly: closeOnlyOnChat))
+            {
+                if (!closeOnlyOnChat && _isVisible && _targetField == field && field.gameObject.activeInHierarchy)
+                {
+                    // Chat stayed open after sending a message: reset caret and preview for the next message
+                    _caretPos = (field.text ?? string.Empty).Length;
+                    SyncCaretToField(field, _caretPos);
+                    _lastPreviewSource = null;
+                    _lastPreviewCaret = -1;
+                    RefreshPreviewIfDirty();
+                    return;
+                }
+
+                Close(deactivateField: true);
+                return;
+            }
+
             if (field != null)
             {
                 try
