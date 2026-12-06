@@ -421,6 +421,7 @@ namespace ThePlanetVRafter.VR
         private void UpdateOcclusionGuard(Camera cam, bool gameplayActive, float dt)
         {
             bool enabled = gameplayActive &&
+                           !VREmoteController.IsActive &&
                            Time.unscaledTime >= _ignoreOcclusionUntil;
 
             bool occluded = false;

@@ -109,6 +109,7 @@ namespace ThePlanetVRafter
             VRDesktopMirror.Initialize(Logger);
             VRTeleportController.Initialize(Logger);
             VRVehicleController.Initialize(Logger);
+            VREmoteController.Initialize(Logger);
             VRInputManager.Initialize(Logger);
         }
 
@@ -124,6 +125,7 @@ namespace ThePlanetVRafter
             Patches.PlanetChangerPatch.Shutdown();
             _harmony?.UnpatchSelf();
             VRInputManager.Shutdown();
+            VREmoteController.Shutdown();
             VRVehicleController.Shutdown();
             Patches.PlayerMovableDirectionPatch.Shutdown();
             VRTeleportController.Shutdown();

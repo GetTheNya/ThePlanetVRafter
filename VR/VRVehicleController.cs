@@ -220,6 +220,7 @@ namespace ThePlanetVRafter.VR
 
         private void BeginDrivingSession(ActionTakeControl control)
         {
+            VREmoteController.YieldToVehicle();
             EndDrivingSession(recenterPlayer: false);
 
             var player = VRGameContext.GetActivePlayer();

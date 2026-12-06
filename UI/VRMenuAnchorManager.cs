@@ -347,7 +347,7 @@ namespace ThePlanetVRafter.UI
 
         private static bool TryGetGameplayBodyYaw(out float yaw)
         {
-            Transform? refT = VRVehicleController.IsDriving
+            Transform? refT = (VRVehicleController.IsDriving || VREmoteController.IsActive)
                 ? VRCameraController.ActiveRig
                 : VRGameContext.GetActivePlayer()?.transform;
 

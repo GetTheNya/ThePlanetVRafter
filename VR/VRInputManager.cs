@@ -15,7 +15,8 @@ namespace ThePlanetVRafter.VR
         Gameplay,
         Teleport_Aiming,
         Building_Hologram,
-        Driving_Vehicle
+        Driving_Vehicle,
+        Emote_ThirdPerson
     }
 
     /// <summary>
@@ -94,6 +95,7 @@ namespace ThePlanetVRafter.VR
         private bool _suppressButtonBUntilRelease;
         private bool _suppressButtonAUntilRelease;
         private bool _teleportCancelledUntilRelease;
+        private bool _emoteStickCancelArmed;
 
         public static void Initialize(ManualLogSource log)
         {
@@ -251,10 +253,17 @@ namespace ThePlanetVRafter.VR
                 ResetGameplayContinuousInputs(resetSnapTurn: false);
                 HandleVehicleDriving(leftDev, rightDev, leftStick, rightStick, leftStickClick, rightStickClick, buttonA, buttonB, buttonX, buttonY, leftMenu);
             }
+            else if (VREmoteController.IsActive)
+            {
+                VRVehicleController.ClearDrivingInputs();
+                TransitionToState(VRInputState.Emote_ThirdPerson, buttonA, buttonB, domGrip);
+                ResetGameplayContinuousInputs(resetSnapTurn: false);
+                HandleEmoteThirdPerson(leftStick, rightStick, rightStickClick, domGrip, buttonA, buttonB, leftMenu);
+            }
             else
             {
                 VRVehicleController.ClearDrivingInputs();
-                if (CurrentState == VRInputState.UI_Menu || CurrentState == VRInputState.Driving_Vehicle)
+                if (CurrentState == VRInputState.UI_Menu || CurrentState == VRInputState.Driving_Vehicle || CurrentState == VRInputState.Emote_ThirdPerson)
                 {
                     TransitionToState(VRInputState.Gameplay, buttonA, buttonB, domGrip);
                 }
@@ -306,6 +315,14 @@ namespace ThePlanetVRafter.VR
                 _suppressButtonBUntilRelease = true;
                 _suppressButtonAUntilRelease = true;
             }
+            else if (oldState == VRInputState.Emote_ThirdPerson && newState != VRInputState.UI_Menu)
+            {
+                // Prevent exiting an emote with B/A/Grip from firing tools or opening inventory on the same frame
+                _suppressTriggerUntilRelease = true;
+                _suppressButtonBUntilRelease = true;
+                _suppressButtonAUntilRelease = true;
+                _suppressDomGripUntilRelease = true;
+            }
             else if (newState == VRInputState.UI_Menu)
             {
                 if (VRConfig.HoldToMine.Value)
@@ -336,6 +353,17 @@ namespace ThePlanetVRafter.VR
                 _suppressBrakeUntilRelease = true;
                 if (buttonA) _suppressButtonAUntilRelease = true;
                 if (buttonB) _suppressButtonBUntilRelease = true;
+            }
+            else if (newState == VRInputState.Emote_ThirdPerson)
+            {
+                if (VRConfig.HoldToMine.Value)
+                {
+                    TryStopHoldMining(rehover: false);
+                }
+                _emoteStickCancelArmed = false;
+                if (buttonA) _suppressButtonAUntilRelease = true;
+                if (buttonB) _suppressButtonBUntilRelease = true;
+                if (rightGrip) _suppressDomGripUntilRelease = true;
             }
         }
 
@@ -545,6 +573,54 @@ namespace ThePlanetVRafter.VR
             }
 
             // Left Menu -> Pause Menu
+            if (leftMenu && !_prevLeftMenu)
+            {
+                var dispatcher = VRGameContext.GetActiveDispatcher();
+                if (dispatcher != null)
+                {
+                    s_OnEscape?.Invoke(dispatcher);
+                }
+            }
+            else if (rightStickClick && !_prevRightStickClick)
+            {
+                Patches.ChatPatches.ToggleChatFromVr();
+            }
+        }
+
+        private void HandleEmoteThirdPerson(
+            Vector2 leftStick,
+            Vector2 rightStick,
+            bool rightStickClick,
+            bool domGrip,
+            bool buttonA,
+            bool buttonB,
+            bool leftMenu)
+        {
+            // Right Stick X -> Orbit 3rd-person camera around the emoting character
+            float deltaYaw = ComputeTurnDeltaYaw(rightStick.x);
+            if (Mathf.Abs(deltaYaw) > 0.0001f)
+            {
+                VREmoteController.ApplyOrbitTurn(deltaYaw);
+            }
+
+            // Left Stick movement (once centered after entry) or B / A / Dominant Grip cancels the emote
+            if (leftStick.magnitude < 0.35f)
+            {
+                _emoteStickCancelArmed = true;
+            }
+
+            bool stickCancel = _emoteStickCancelArmed && VREmoteController.CanCancelWithStick && leftStick.magnitude >= 0.65f;
+            bool buttonCancel =
+                (buttonB && !_prevButtonB && !_suppressButtonBUntilRelease) ||
+                (buttonA && !_prevButtonA && !_suppressButtonAUntilRelease) ||
+                (domGrip && !_prevDomGrip && !_suppressDomGripUntilRelease);
+
+            if (stickCancel || buttonCancel)
+            {
+                VREmoteController.TriggerExitEmote();
+                return;
+            }
+
             if (leftMenu && !_prevLeftMenu)
             {
                 var dispatcher = VRGameContext.GetActiveDispatcher();

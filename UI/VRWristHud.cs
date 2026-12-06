@@ -651,7 +651,7 @@ namespace ThePlanetVRafter.UI
                 _watchRoot.SetParent(offhand, false);
             }
 
-            bool showWatchRoot = !uiOpen && !teleportAiming;
+            bool showWatchRoot = !uiOpen && !teleportAiming && !VREmoteController.IsActive;
             SetWatchActive(showWatchRoot);
             if (!showWatchRoot)
             {

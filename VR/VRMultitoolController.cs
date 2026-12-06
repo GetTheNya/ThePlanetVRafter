@@ -486,6 +486,7 @@ namespace ThePlanetVRafter.VR
             bool showMultitool = calibrating ||
                                  (bodyVisible &&
                                   !VRVehicleController.IsDriving &&
+                                  !VREmoteController.IsActive &&
                                   !VRGameContext.IsAnyWindowOrMenuOpen() &&
                                   _holsterBlend < 0.96f);
 
@@ -560,6 +561,7 @@ namespace ThePlanetVRafter.VR
             bool shouldShow = VRConfig.ShowAimReticle.Value &&
                               !IsHolstered &&
                               !VRVehicleController.IsDriving &&
+                              !VREmoteController.IsActive &&
                               !VRInputManager.IsUiMode &&
                               VRInputManager.CurrentState != VRInputState.Teleport_Aiming &&
                               _aimOrigin != null &&

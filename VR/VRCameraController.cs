@@ -125,7 +125,7 @@ namespace ThePlanetVRafter.VR
                 return;
 
             Transform? rig = ActiveRig;
-            if (rig == null || rig != _instance._playerRigTransform || VRVehicleController.IsDriving)
+            if (rig == null || rig != _instance._playerRigTransform || VRVehicleController.IsDriving || VREmoteController.IsActive)
                 return;
 
             float newHeight = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight;
@@ -198,7 +198,7 @@ namespace ThePlanetVRafter.VR
             }
 
             Transform? rig = ActiveRig;
-            if (rig != null && rig == inst._playerRigTransform && !VRVehicleController.IsDriving)
+            if (rig != null && rig == inst._playerRigTransform && !VRVehicleController.IsDriving && !VREmoteController.IsActive)
             {
                 float configuredEyeHeight = calibratedMeters - EyeToCrownOffset;
                 Vector3 lp = rig.localPosition;
@@ -212,6 +212,10 @@ namespace ThePlanetVRafter.VR
             else if (VRVehicleController.IsDriving)
             {
                 VRVehicleController.RecenterDriver(alignYaw: false);
+            }
+            else if (VREmoteController.IsActive)
+            {
+                VREmoteController.RecenterEmoteView(alignYaw: false);
             }
 
             return true;
@@ -467,6 +471,7 @@ namespace ThePlanetVRafter.VR
                 _playerRigTransform = camTransform.parent;
                 SetActiveRig(camTransform.parent);
                 EnsureHeadTracker(cam);
+                VREmoteController.BindPlayerCamera(cam);
                 return;
             }
 
@@ -516,6 +521,7 @@ namespace ThePlanetVRafter.VR
 
             // Attach VRHeadTracker to the child Camera for HMD 6DOF tracking
             EnsureHeadTracker(cam);
+            VREmoteController.BindPlayerCamera(cam);
 
             // Mitigate artificial camera shake from meteor impacts for VR vestibular comfort
             var shake = lookable.GetComponent<PlayerCameraShake>();
@@ -663,6 +669,18 @@ namespace ThePlanetVRafter.VR
             if (VRVehicleController.IsDriving)
             {
                 VRVehicleController.RecenterDriver(alignYaw);
+                VRMenuAnchorManager.RecenterGameplayHud();
+                if (recenterUi)
+                {
+                    VRUIManager.RecenterAll();
+                }
+                VRComfortOverlay.NotifyTeleported();
+                return;
+            }
+
+            if (VREmoteController.IsActive)
+            {
+                VREmoteController.RecenterEmoteView(alignYaw);
                 VRMenuAnchorManager.RecenterGameplayHud();
                 if (recenterUi)
                 {

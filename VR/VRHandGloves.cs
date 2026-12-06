@@ -235,6 +235,12 @@ namespace ThePlanetVRafter.VR
             _leftGlove.EnsureParent(leftTarget);
             _rightGlove.EnsureParent(rightTarget);
 
+            if (VREmoteController.IsActive && !VRGameContext.IsAnyWindowOrMenuOpen())
+            {
+                SetGlovesVisible(false);
+                return;
+            }
+
             // Live sync suit skin material (zero-GC reference check)
             Material? currentMat = _sourceSmr.sharedMaterial;
             if (currentMat != null && !ReferenceEquals(currentMat, _syncedMaterial))
