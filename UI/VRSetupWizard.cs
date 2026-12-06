@@ -263,10 +263,12 @@ namespace ThePlanetVRafter.UI
             {
                 if (!VRCanvasHandler.IsVideoPlaying &&
                     VRCameraController.ActiveRig != null &&
-                    VRGameContext.GetActiveCamera() != null)
+                    VRGameContext.GetActiveCamera() != null &&
+                    !VRCameraController.IsWaitingForMenuRigStability)
                 {
                     _introSettleTimer += Time.unscaledDeltaTime;
-                    if (_introSettleTimer >= AutoOpenSettleSeconds)
+                    if ((VRHeadTracker.IsAnyPoseStable && _introSettleTimer >= AutoOpenSettleSeconds) ||
+                        _introSettleTimer >= 2.5f)
                     {
                         _autoOpenTriggeredThisSession = true;
                         OpenInternal(isFirstRun: true, onClosed: null);
@@ -376,17 +378,34 @@ namespace ThePlanetVRafter.UI
                 _canvas.worldCamera = cam;
             }
 
-            Vector3 fwd = cam.transform.forward;
-            Vector3 planarFwd = new Vector3(fwd.x, 0f, fwd.z);
-            if (planarFwd.sqrMagnitude < 0.01f)
+            Vector3 origin;
+            Vector3 planarFwd;
+            Quaternion rot;
+
+            if (VRUIManager.IsIntroScene)
             {
-                planarFwd = fwd;
+                VRMenuAnchorManager.EnsureStandAnchor(cam);
             }
-            planarFwd.Normalize();
+
+            if (VRMenuAnchorManager.TryGetActiveAnchorForCanvas(
+                out Vector3 mgrOrigin,
+                out Vector3 mgrFwd,
+                out Quaternion mgrRot,
+                out _))
+            {
+                origin = mgrOrigin;
+                planarFwd = mgrFwd;
+                rot = mgrRot;
+            }
+            else
+            {
+                origin = cam.transform.position;
+                planarFwd = VRMenuAnchorManager.ComputeHorizonForward(cam);
+                rot = Quaternion.LookRotation(planarFwd, Vector3.up);
+            }
 
             float dist = Mathf.Clamp(VRConfig.MenuDistance.Value - 0.12f, 1.15f, 2.20f);
-            Vector3 pos = cam.transform.position + planarFwd * dist;
-            Quaternion rot = Quaternion.LookRotation(planarFwd, Vector3.up);
+            Vector3 pos = origin + planarFwd * dist;
 
             Transform t = _canvasGo.transform;
             t.SetPositionAndRotation(pos, rot);
@@ -476,6 +495,7 @@ namespace ThePlanetVRafter.UI
             }
             VRManager.ApplyTrackingOriginMode(_log);
             VRCameraController.ScheduleRecenter(alignYaw: false, recenterUi: false, delayFrames: 2);
+            VRMainMenuEnvironment.RefreshFloorHeight();
 
             if (_heightStatusText != null)
             {
@@ -493,12 +513,14 @@ namespace ThePlanetVRafter.UI
             float next = Mathf.Clamp((float)Math.Round(VRConfig.PlayerHeight.Value + delta, 2), 1.00f, 2.20f);
             VRConfig.PlayerHeight.Value = next;
             VRCameraController.ApplyLivePlayerHeight();
+            VRMainMenuEnvironment.RefreshFloorHeight();
             RefreshInteractiveStates();
         }
 
         private void OnCalibrateHeightClicked()
         {
             bool ok = VRCameraController.CalibratePlayerHeight(out float measured, out bool fromFloor);
+            VRMainMenuEnvironment.RefreshFloorHeight();
             if (_heightStatusText != null)
             {
                 if (ok && fromFloor)

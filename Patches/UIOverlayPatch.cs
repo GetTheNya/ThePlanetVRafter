@@ -35,6 +35,7 @@ namespace ThePlanetVRafter.Patches
             if (__instance != null)
             {
                 VRCanvasHandler.ApplyOverlayShaderToHierarchy(__instance.gameObject);
+                VRPopupDepthManager.ElevateTooltip(__instance);
             }
         }
 
@@ -45,6 +46,7 @@ namespace ThePlanetVRafter.Patches
             if (__instance != null)
             {
                 VRCanvasHandler.ApplyOverlayShaderToHierarchy(__instance.gameObject);
+                VRPopupDepthManager.ElevateTooltip(__instance);
             }
         }
 
@@ -55,6 +57,7 @@ namespace ThePlanetVRafter.Patches
             if (__instance != null)
             {
                 VRCanvasHandler.ApplyOverlayShaderToHierarchy(__instance.gameObject);
+                VRPopupDepthManager.ElevateDropdown(__instance);
             }
         }
 

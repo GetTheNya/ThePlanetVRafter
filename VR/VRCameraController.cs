@@ -47,10 +47,13 @@ namespace ThePlanetVRafter.VR
         private float _menuBaseWorldYaw;
 
         private int _pendingRecenterFrames;
-        private bool _pendingRecenterAlignYaw = true;
+        private bool _pendingRecenterAlignYaw;
         private bool _pendingRecenterUi;
+        private bool _pendingWaitForStableMenuRig;
+        private float _menuStabilityWaitElapsed;
 
         public static Transform? ActiveRig { get; private set; }
+        public static bool IsWaitingForMenuRigStability => _instance != null && _instance._pendingWaitForStableMenuRig;
         public static event Action<Transform>? OnRigChanged;
 
         private PlayerLookable? _currentLookable;
@@ -110,6 +113,7 @@ namespace ThePlanetVRafter.VR
         public static void ScheduleRecenter(bool alignYaw = true, bool recenterUi = true, int delayFrames = 2)
         {
             if (_instance == null) return;
+            _instance._pendingWaitForStableMenuRig = false;
             _instance._pendingRecenterFrames = Mathf.Max(_instance._pendingRecenterFrames, delayFrames);
             _instance._pendingRecenterAlignYaw |= alignYaw;
             _instance._pendingRecenterUi |= recenterUi;
@@ -334,7 +338,12 @@ namespace ThePlanetVRafter.VR
             _roomScaleTpv = null;
             _appliedPlayerHeight = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : DefaultPlayerHeight;
             _pendingRecenterFrames = 0;
+            _pendingRecenterAlignYaw = false;
+            _pendingRecenterUi = false;
+            _pendingWaitForStableMenuRig = false;
+            _menuStabilityWaitElapsed = 0f;
             _lastLookableSearchTime = float.NegativeInfinity;
+            VRHeadTracker.ResetGlobalStability();
             VRGameContext.ClearCachedCamera();
             SetActiveRig(null);
         }
@@ -562,7 +571,8 @@ namespace ThePlanetVRafter.VR
             SetActiveRig(menuRig.transform);
 
             _log?.LogInfo($"[VRCameraController] Menu camera '{cam.name}' wrapped in VRMenuRig with active VRHeadTracker.");
-            ScheduleRecenter(alignYaw: false, recenterUi: true, delayFrames: 2);
+            _pendingWaitForStableMenuRig = true;
+            _menuStabilityWaitElapsed = 0f;
         }
 
         private void EnsureHeadTracker(Camera cam)
@@ -601,6 +611,17 @@ namespace ThePlanetVRafter.VR
 
         private void LateUpdate()
         {
+            if (_pendingWaitForStableMenuRig)
+            {
+                _menuStabilityWaitElapsed += Time.unscaledDeltaTime;
+                if (VRHeadTracker.IsAnyPoseStable || _menuStabilityWaitElapsed >= 2.0f)
+                {
+                    _pendingWaitForStableMenuRig = false;
+                    ApplyRecenterNow(alignYaw: false, recenterUi: false);
+                }
+                return;
+            }
+
             if (_pendingRecenterFrames > 0)
             {
                 _pendingRecenterFrames--;
@@ -628,6 +649,7 @@ namespace ThePlanetVRafter.VR
             if (VRVehicleController.IsDriving)
             {
                 VRVehicleController.RecenterDriver(alignYaw);
+                VRMenuAnchorManager.RecenterGameplayHud();
                 if (recenterUi)
                 {
                     VRUIManager.RecenterAll();
@@ -674,6 +696,7 @@ namespace ThePlanetVRafter.VR
                 }
 
                 _appliedPlayerHeight = playerHeight;
+                VRMenuAnchorManager.RecenterGameplayHud();
 
                 _log?.LogInfo($"[VRCameraController] Recentered VRCameraRig (floor={VRManager.IsFloorOriginActive}, alignYaw={alignYaw}, height={playerHeight:F2}m, vanillaEye={_vanillaEyeHeight:F2}m, hmdLocalPos={hmdLocalPos}, hmdYaw={hmdYaw:F1}).");
             }
@@ -694,6 +717,7 @@ namespace ThePlanetVRafter.VR
 
                 rig.rotation = rigRot;
                 rig.position = _menuBaseWorldPos - (rigRot * hmdLocalPos);
+                VRMainMenuEnvironment.RefreshFloorHeight();
 
                 _log?.LogInfo($"[VRCameraController] Recentered VRMenuRig (alignYaw={alignYaw}, hmdYaw={hmdYaw:F1}).");
             }

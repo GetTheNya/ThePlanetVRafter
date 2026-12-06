@@ -102,6 +102,10 @@ namespace ThePlanetVRafter
             VRSetupWizard.Initialize(Logger);
             VRUpdateChecker.Initialize(Logger);
             VRMainMenuBadge.Initialize(Logger);
+            VRMainMenuWing.Initialize(Logger);
+            VRMainMenuEnvironment.Initialize(Logger);
+            VRSaveDeleteModal.Initialize(Logger);
+            VRPopupDepthManager.Initialize(Logger);
             VRDesktopMirror.Initialize(Logger);
             VRTeleportController.Initialize(Logger);
             VRVehicleController.Initialize(Logger);
@@ -123,6 +127,8 @@ namespace ThePlanetVRafter
             Patches.PlayerMovableDirectionPatch.Shutdown();
             VRTeleportController.Shutdown();
             VRDesktopMirror.Shutdown();
+            VRMainMenuEnvironment.Shutdown();
+            VRMainMenuWing.Shutdown();
             VRMainMenuBadge.Shutdown();
             VRUpdateChecker.Shutdown();
             VRSetupWizard.Shutdown();

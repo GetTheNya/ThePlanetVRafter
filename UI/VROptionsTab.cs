@@ -740,10 +740,12 @@ namespace ThePlanetVRafter.UI
             {
                 VRManager.ApplyTrackingOriginMode(Plugin.Logger);
                 VRCameraController.ScheduleRecenter(alignYaw: false, recenterUi: true, delayFrames: 2);
+                VRMainMenuEnvironment.RefreshFloorHeight();
             }
             else if (entry == VRConfig.PlayerHeight)
             {
                 VRCameraController.ApplyLivePlayerHeight();
+                VRMainMenuEnvironment.RefreshFloorHeight();
             }
             else if (entry == VRConfig.ShowHandGloves)
             {

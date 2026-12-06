@@ -14,20 +14,18 @@ using ThePlanetVRafter.VR;
 namespace ThePlanetVRafter.UI
 {
     /// <summary>
-    /// Compact WorldSpace VR status banner floating above the Main Menu.
-    /// Shows mod title, build version, author credit, active XR headset/Hz/render mode info,
-    /// and a clickable GitHub update button when a newer stable release is detected.
+    /// Angled left side wing of the Main Menu terminal stand.
+    /// Displays mod version, XR headset/Hz/runtime info, play-mode status,
+    /// VR tips, and a clickable GitHub update button when available.
     /// </summary>
     [DefaultExecutionOrder(18)]
     public class VRMainMenuBadge : MonoBehaviour
     {
         private const int BadgeSortingOrder = 2200;
-        private const float CanvasWidth = 920f;
-#if DEBUG
-        private const float CanvasHeight = 196f;
-#else
-        private const float CanvasHeight = 166f;
-#endif
+        private const int BadgePanelRenderQueue = 4030;
+        private const int BadgeFontRenderQueue = 4035;
+        private const float CanvasWidth = 720f;
+        private const float CanvasHeight = 320f;
         private const float BasePhysicalScale = 0.00080f;
 
         private static ManualLogSource? _log;
@@ -39,12 +37,8 @@ namespace ThePlanetVRafter.UI
         public static RectTransform? ActiveRectTransform => _instance != null && _instance._isVisible ? _instance._rectTransform : null;
         public static GraphicRaycaster? ActiveRaycaster => _instance != null && _instance._isVisible ? _instance._raycaster : null;
 
-        private static Sprite? s_PanelSprite;
-        private static Sprite? s_WhiteSprite;
-        private static Material? s_PanelMaterial;
-        private static readonly int UnityGuizTestModeID = Shader.PropertyToID("unity_GUIZTestMode");
-
-        private static readonly Color ColBg = new Color(0.03f, 0.08f, 0.14f, 0.90f);
+        private static readonly Color ColBg = new Color(0.03f, 0.08f, 0.14f, 0.92f);
+        private static readonly Color ColCard = new Color(0.07f, 0.13f, 0.21f, 0.88f);
         private static readonly Color ColAccent = new Color(0.32f, 0.90f, 1.00f, 1f);
         private static readonly Color ColTextMain = new Color(0.94f, 0.98f, 1.00f, 1f);
         private static readonly Color ColTextDim = new Color(0.64f, 0.79f, 0.89f, 0.94f);
@@ -74,8 +68,10 @@ namespace ThePlanetVRafter.UI
         private Canvas? _canvas;
         private RectTransform? _rectTransform;
         private GraphicRaycaster? _raycaster;
+        private Material? _panelMaterial;
 
         private TMP_Text? _runtimeInfoText;
+        private TMP_Text? _trackingInfoText;
         private TMP_Text? _statusText;
         private GameObject? _updateBtnGo;
         private TMP_Text? _updateBtnLabel;
@@ -91,12 +87,15 @@ namespace ThePlanetVRafter.UI
         private bool _eyeResHooked;
         private string _currentTip = string.Empty;
 
+        private PlayMode _lastTrackingPlayMode = (PlayMode)(-1);
+        private float _lastTrackingHeight = -1f;
+
         private bool _isVisible;
         private bool _hasAnchor;
-        private Canvas? _hostMenuCanvas;
-        private Vector3 _lastHostPos;
-        private Quaternion _lastHostRot;
-        private float _lastHostScaleY;
+        private Vector3 _lastAnchorOrigin;
+        private Vector3 _lastAnchorForward;
+        private float _lastAnchorMenuDistance = -1f;
+        private float _lastAnchorMenuScale = -1f;
 
         public static void Initialize(ManualLogSource log)
         {
@@ -124,8 +123,6 @@ namespace ThePlanetVRafter.UI
                 _go = null;
                 _instance = null;
             }
-
-            DestroyStaticAssets();
         }
 
         public static void Recenter()
@@ -139,12 +136,14 @@ namespace ThePlanetVRafter.UI
         private void InitInternal()
         {
             _currentTip = PickRandomTip();
-            EnsureStaticAssets();
+            VRUiOverlayPrimitives.EnsureSharedSprites();
+            _panelMaterial ??= VRUiOverlayPrimitives.CreatePanelMaterial(BadgePanelRenderQueue);
             BuildBadgeCanvas();
             VRUpdateChecker.OnStatusChanged += RefreshUpdateBanner;
             SceneManager.sceneLoaded += OnSceneLoaded;
             HookEyeResCapture();
             UpdateRuntimeInfoLine();
+            UpdateTrackingInfoLine();
             RefreshUpdateBanner();
         }
 
@@ -161,10 +160,9 @@ namespace ThePlanetVRafter.UI
             if (mode == LoadSceneMode.Single)
             {
                 _hasAnchor = false;
-                _hostMenuCanvas = null;
                 _appliedFont = null;
                 _currentTip = PickRandomTip();
-                DestroyMat(ref _fontMaterial);
+                VRUiOverlayPrimitives.DestroyMaterial(ref _fontMaterial);
                 SetVisible(false);
                 RefreshUpdateBanner();
             }
@@ -181,31 +179,9 @@ namespace ThePlanetVRafter.UI
             _rectTransform = null;
             _raycaster = null;
             _isVisible = false;
-            DestroyMat(ref _fontMaterial);
+            VRUiOverlayPrimitives.DestroyMaterial(ref _panelMaterial);
+            VRUiOverlayPrimitives.DestroyMaterial(ref _fontMaterial);
             _appliedFont = null;
-        }
-
-        private static void DestroyStaticAssets()
-        {
-            DestroySpriteWithTexture(ref s_PanelSprite);
-            DestroySpriteWithTexture(ref s_WhiteSprite);
-            DestroyMat(ref s_PanelMaterial);
-        }
-
-        private static void DestroySpriteWithTexture(ref Sprite? sprite)
-        {
-            if (sprite == null) return;
-            var tex = sprite.texture;
-            Destroy(sprite);
-            sprite = null;
-            if (tex != null) Destroy(tex);
-        }
-
-        private static void DestroyMat(ref Material? mat)
-        {
-            if (mat == null) return;
-            Destroy(mat);
-            mat = null;
         }
 
         private void LateUpdate()
@@ -216,10 +192,16 @@ namespace ThePlanetVRafter.UI
                 return;
             }
 
+            bool hasStand = VRMenuAnchorManager.TryGetStandAnchor(
+                out Vector3 standOrigin,
+                out Vector3 standForward,
+                out _);
+
             bool shouldShow = VRUIManager.IsIntroScene &&
                               !VRCanvasHandler.IsVideoPlaying &&
                               !VRSetupWizard.IsOpen &&
-                              VRCameraController.ActiveRig != null;
+                              VRCameraController.ActiveRig != null &&
+                              hasStand;
 
             if (!shouldShow)
             {
@@ -248,7 +230,8 @@ namespace ThePlanetVRafter.UI
                 UpdateRuntimeInfoLine();
             }
 
-            SyncAnchor(cam);
+            UpdateTrackingInfoLine();
+            SyncAnchor(standOrigin, standForward);
         }
 
         private void SetVisible(bool visible)
@@ -260,72 +243,56 @@ namespace ThePlanetVRafter.UI
             }
         }
 
-        private void SyncAnchor(Camera? cam)
+        private void SyncAnchor(Vector3 standOrigin, Vector3 standForward)
         {
             if (_canvasGo == null)
                 return;
 
-            if (_hostMenuCanvas == null || !_hostMenuCanvas.gameObject.activeInHierarchy || !_hostMenuCanvas.enabled)
+            float dist = VRConfig.MenuDistance.Value;
+            float scale = VRConfig.MenuScale.Value;
+
+            if (!_hasAnchor ||
+                (standOrigin - _lastAnchorOrigin).sqrMagnitude > 0.0001f ||
+                Vector3.Angle(standForward, _lastAnchorForward) > 0.1f ||
+                !Mathf.Approximately(dist, _lastAnchorMenuDistance) ||
+                !Mathf.Approximately(scale, _lastAnchorMenuScale))
             {
-                _hostMenuCanvas = FindMainMenuCanvas();
-            }
+                _lastAnchorOrigin = standOrigin;
+                _lastAnchorForward = standForward;
+                _lastAnchorMenuDistance = dist;
+                _lastAnchorMenuScale = scale;
 
-            if (_hostMenuCanvas != null)
-            {
-                Transform ht = _hostMenuCanvas.transform;
-                float scaleY = ht.lossyScale.y;
-                if (!_hasAnchor ||
-                    (ht.position - _lastHostPos).sqrMagnitude > 0.0004f ||
-                    Quaternion.Angle(ht.rotation, _lastHostRot) > 0.5f ||
-                    Mathf.Abs(scaleY - _lastHostScaleY) > 0.00002f)
-                {
-                    _lastHostPos = ht.position;
-                    _lastHostRot = ht.rotation;
-                    _lastHostScaleY = scaleY;
-
-                    RectTransform? hostRt = _hostMenuCanvas.GetComponent<RectTransform>();
-                    float halfH = hostRt != null ? (hostRt.rect.height * 0.5f * scaleY) : 0.54f;
-
-                    Vector3 pos = ht.position + ht.up * (halfH + 0.14f) - ht.forward * 0.04f;
-                    Quaternion rot = ht.rotation * Quaternion.Euler(10f, 0f, 0f);
-                    float dist = cam != null ? Vector3.Distance(cam.transform.position, pos) : VRConfig.MenuDistance.Value;
-                    float scaleFactor = Mathf.Clamp(dist / 1.8f, 0.70f, 1.30f);
-
-                    _canvasGo.transform.SetPositionAndRotation(pos, rot);
-                    _canvasGo.transform.localScale = Vector3.one * (BasePhysicalScale * scaleFactor);
-                    _hasAnchor = true;
-                }
-            }
-            else if (!_hasAnchor && cam != null)
-            {
-                Vector3 fwd = cam.transform.forward;
-                Vector3 planar = new Vector3(fwd.x, 0f, fwd.z);
-                if (planar.sqrMagnitude < 0.01f) planar = Vector3.forward;
-                planar.Normalize();
-
-                float dist = VRConfig.MenuDistance.Value;
-                Vector3 pos = cam.transform.position + planar * dist + Vector3.up * 0.64f;
-                Quaternion rot = Quaternion.LookRotation(planar, Vector3.up) * Quaternion.Euler(10f, 0f, 0f);
-                float scaleFactor = Mathf.Clamp(dist / 1.8f, 0.70f, 1.30f);
+                VRMenuAnchorManager.ComputeSideWingTransform(
+                    standOrigin,
+                    standForward,
+                    CanvasWidth,
+                    BasePhysicalScale,
+                    sideSign: -1,
+                    out Vector3 pos,
+                    out Quaternion rot,
+                    out float finalScale);
 
                 _canvasGo.transform.SetPositionAndRotation(pos, rot);
-                _canvasGo.transform.localScale = Vector3.one * (BasePhysicalScale * scaleFactor);
+                _canvasGo.transform.localScale = Vector3.one * finalScale;
                 _hasAnchor = true;
             }
         }
 
-        private static Canvas? FindMainMenuCanvas()
+        private void UpdateTrackingInfoLine()
         {
-            var handlers = VRUIManager.Handlers;
-            for (int i = 0; i < handlers.Count; i++)
-            {
-                var h = handlers[i];
-                if (h == null || h.Canvas == null || h.IsScreenOverlay || h.IsTooltipCanvas || h.IsHud)
-                    continue;
-                if (h.Canvas.gameObject.activeInHierarchy && h.Canvas.enabled)
-                    return h.Canvas;
-            }
-            return null;
+            if (_trackingInfoText == null)
+                return;
+
+            PlayMode playStyle = VRConfig.PlayStyle != null ? VRConfig.PlayStyle.Value : PlayMode.Seated;
+            float height = VRConfig.PlayerHeight != null ? VRConfig.PlayerHeight.Value : 1.75f;
+            if (playStyle == _lastTrackingPlayMode && Mathf.Approximately(height, _lastTrackingHeight))
+                return;
+
+            _lastTrackingPlayMode = playStyle;
+            _lastTrackingHeight = height;
+
+            string modeLabel = playStyle == PlayMode.Standing ? "Standing (Floor)" : "Seated (Eye-Level)";
+            _trackingInfoText.text = $"TRACKING: {modeLabel}  |  Height: {height:0.00} m";
         }
 
         private void HookEyeResCapture()
@@ -495,50 +462,13 @@ namespace ThePlanetVRafter.UI
 
         private void TryApplyGameFont()
         {
-            if (_canvasGo == null)
-                return;
-
-            TMP_FontAsset? targetFont = TMP_Settings.defaultFontAsset;
-            if (targetFont == null)
+            if (_canvasGo != null)
             {
-                var handlers = VRUIManager.Handlers;
-                for (int i = 0; i < handlers.Count; i++)
-                {
-                    var h = handlers[i];
-                    if (h == null || h.Canvas == null) continue;
-                    var sample = h.Canvas.GetComponentInChildren<TMP_Text>(true);
-                    if (sample != null && sample.font != null)
-                    {
-                        targetFont = sample.font;
-                        break;
-                    }
-                }
-            }
-
-            if (targetFont == null || (_appliedFont == targetFont && _fontMaterial != null))
-                return;
-
-            _appliedFont = targetFont;
-
-            if (targetFont.material != null)
-            {
-                DestroyMat(ref _fontMaterial);
-                _fontMaterial = new Material(targetFont.material) { hideFlags = HideFlags.HideAndDontSave };
-                _fontMaterial.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
-                // Strictly above badge panel (4030) and strictly below virtual keyboard (4040) & cursor (4100)
-                _fontMaterial.renderQueue = 4035;
-            }
-
-            var texts = _canvasGo.GetComponentsInChildren<TMP_Text>(true);
-            for (int i = 0; i < texts.Length; i++)
-            {
-                var t = texts[i];
-                if (t == null) continue;
-                t.font = targetFont;
-                if (_fontMaterial != null)
-                {
-                    t.fontSharedMaterial = _fontMaterial;
-                }
+                VRUiOverlayPrimitives.ApplyGameFont(
+                    _canvasGo,
+                    ref _appliedFont,
+                    ref _fontMaterial,
+                    BadgeFontRenderQueue);
             }
         }
 
@@ -551,8 +481,7 @@ namespace ThePlanetVRafter.UI
                 typeof(GraphicRaycaster));
             DontDestroyOnLoad(_canvasGo);
 
-            int uiLayer = LayerMask.NameToLayer("UI");
-            if (uiLayer < 0) uiLayer = 5;
+            int uiLayer = VRUiOverlayPrimitives.UiLayer;
             _canvasGo.layer = uiLayer;
 
             _canvas = _canvasGo.GetComponent<Canvas>();
@@ -569,177 +498,140 @@ namespace ThePlanetVRafter.UI
             _rectTransform.sizeDelta = new Vector2(CanvasWidth, CanvasHeight);
             _rectTransform.localScale = Vector3.one * BasePhysicalScale;
 
-            var bg = CreateImage(_canvasGo.transform, "BG", s_PanelSprite, ColBg, raycastTarget: true);
-            StretchFill(bg.rectTransform);
+            var bg = VRUiOverlayPrimitives.CreateImage(
+                _canvasGo.transform,
+                "BG",
+                VRUiOverlayPrimitives.PanelSprite,
+                ColBg,
+                _panelMaterial,
+                raycastTarget: true);
+            VRUiOverlayPrimitives.StretchFill(bg.rectTransform);
 
-            // Row 1: Mod Name + Version + [DEBUG] (left) & Author (right)
+            // Wing Header: Mod Title + Version + Author
 #if DEBUG
-            string titleStr = $"THE PLANET VRAFTER  v{MyPluginInfo.PLUGIN_VERSION}  [DEBUG]";
+            string titleStr = $"THE PLANET VRAFTER  v{MyPluginInfo.PLUGIN_VERSION} [DBG]";
 #else
             string titleStr = $"THE PLANET VRAFTER  v{MyPluginInfo.PLUGIN_VERSION}";
 #endif
-            var titleTxt = CreateText(
+            var titleTxt = VRUiOverlayPrimitives.CreateText(
                 _canvasGo.transform,
                 "Title",
                 titleStr,
-                30f,
+                23f,
                 TextAlignmentOptions.Left,
                 ColAccent);
-            SetTopLeftBox(titleTxt.rectTransform, 24f, 14f, 610f, 38f);
+            VRUiOverlayPrimitives.SetTopLeftBox(titleTxt.rectTransform, 22f, 14f, 512f, 30f);
+            titleTxt.enableAutoSizing = true;
+            titleTxt.fontSizeMin = 17f;
+            titleTxt.fontSizeMax = 23f;
 
-            var authorTxt = CreateText(
+            var authorTxt = VRUiOverlayPrimitives.CreateText(
                 _canvasGo.transform,
                 "Author",
                 "by GetTheNya",
-                22f,
+                17f,
                 TextAlignmentOptions.Right,
                 ColTextMain);
-            SetTopLeftBox(authorTxt.rectTransform, 630f, 18f, 266f, 34f);
+            VRUiOverlayPrimitives.SetTopLeftBox(authorTxt.rectTransform, 540f, 16f, 158f, 26f);
 
-            // Row 2: Build flavor | Eye resolution @ Hz | OpenXR runtime
-            _runtimeInfoText = CreateText(
+            var divider = VRUiOverlayPrimitives.CreateImage(
                 _canvasGo.transform,
+                "Divider",
+                VRUiOverlayPrimitives.WhiteSprite,
+                new Color(ColAccent.r, ColAccent.g, ColAccent.b, 0.35f),
+                _panelMaterial,
+                raycastTarget: false);
+            VRUiOverlayPrimitives.SetTopLeftBox(divider.rectTransform, 22f, 48f, CanvasWidth - 44f, 2f);
+
+            // Runtime & Tracking card
+            var infoCard = VRUiOverlayPrimitives.CreateImage(
+                _canvasGo.transform,
+                "InfoCard",
+                VRUiOverlayPrimitives.PanelSprite,
+                ColCard,
+                _panelMaterial,
+                raycastTarget: false);
+            VRUiOverlayPrimitives.SetTopLeftBox(infoCard.rectTransform, 22f, 58f, CanvasWidth - 44f, 92f);
+
+            _runtimeInfoText = VRUiOverlayPrimitives.CreateText(
+                infoCard.transform,
                 "RuntimeInfo",
                 string.Empty,
-                20f,
-                TextAlignmentOptions.Left,
-                ColTextDim);
-            SetTopLeftBox(_runtimeInfoText.rectTransform, 24f, 56f, CanvasWidth - 48f, 28f);
-
-#if DEBUG
-            var debugWarnTxt = CreateText(
-                _canvasGo.transform,
-                "DebugWarning",
-                "DEBUG BUILD: For testing only — hope you know what you're doing!",
                 18f,
                 TextAlignmentOptions.Left,
-                ColWarn);
-            SetTopLeftBox(debugWarnTxt.rectTransform, 24f, 86f, CanvasWidth - 48f, 26f);
-            const float bottomY = 124f;
-#else
-            const float bottomY = 98f;
-#endif
+                ColTextMain);
+            VRUiOverlayPrimitives.SetTopLeftBox(_runtimeInfoText.rectTransform, 14f, 8f, CanvasWidth - 72f, 28f);
+            _runtimeInfoText.textWrappingMode = TextWrappingModes.Normal;
+            _runtimeInfoText.enableAutoSizing = true;
+            _runtimeInfoText.fontSizeMin = 14f;
+            _runtimeInfoText.fontSizeMax = 18f;
 
-            // Row 3: Asset install error / Update button / Random VR tip
-            _statusText = CreateText(
-                _canvasGo.transform,
-                "BottomStatus",
+            _trackingInfoText = VRUiOverlayPrimitives.CreateText(
+                infoCard.transform,
+                "TrackingInfo",
                 string.Empty,
-                20f,
+                17f,
                 TextAlignmentOptions.Left,
                 ColTextDim);
-            SetTopLeftBox(_statusText.rectTransform, 24f, bottomY + 2f, CanvasWidth - 48f, 50f);
+            VRUiOverlayPrimitives.SetTopLeftBox(_trackingInfoText.rectTransform, 14f, 36f, CanvasWidth - 72f, 26f);
+            _trackingInfoText.textWrappingMode = TextWrappingModes.Normal;
+            _trackingInfoText.enableAutoSizing = true;
+            _trackingInfoText.fontSizeMin = 14f;
+            _trackingInfoText.fontSizeMax = 17f;
+
+#if DEBUG
+            var debugWarnTxt = VRUiOverlayPrimitives.CreateText(
+                infoCard.transform,
+                "DebugWarning",
+                "DEBUG BUILD: For testing only!",
+                15f,
+                TextAlignmentOptions.Left,
+                ColWarn);
+            VRUiOverlayPrimitives.SetTopLeftBox(debugWarnTxt.rectTransform, 14f, 63f, CanvasWidth - 72f, 22f);
+#endif
+
+            // Lower Card: Asset Error / GitHub Update button / Random VR Tip
+            var bottomCard = VRUiOverlayPrimitives.CreateImage(
+                _canvasGo.transform,
+                "BottomCard",
+                VRUiOverlayPrimitives.PanelSprite,
+                ColCard,
+                _panelMaterial,
+                raycastTarget: false);
+            VRUiOverlayPrimitives.SetTopLeftBox(bottomCard.rectTransform, 22f, 160f, CanvasWidth - 44f, 140f);
+
+            _statusText = VRUiOverlayPrimitives.CreateText(
+                bottomCard.transform,
+                "BottomStatus",
+                string.Empty,
+                19f,
+                TextAlignmentOptions.TopLeft,
+                ColTextDim);
+            VRUiOverlayPrimitives.StretchFill(_statusText.rectTransform, 14f, 12f, 14f, 12f);
             _statusText.textWrappingMode = TextWrappingModes.Normal;
             _statusText.enableAutoSizing = true;
             _statusText.fontSizeMin = 15f;
-            _statusText.fontSizeMax = 20f;
+            _statusText.fontSizeMax = 19f;
 
-            var btnImg = CreateImage(_canvasGo.transform, "BtnUpdate", s_PanelSprite, ColBtnUpdate, raycastTarget: true);
-            SetTopLeftBox(btnImg.rectTransform, 24f, bottomY, CanvasWidth - 48f, 52f);
-            _updateBtnGo = btnImg.gameObject;
-
-            _updateBtnLabel = CreateText(btnImg.transform, "Label", string.Empty, 23f, TextAlignmentOptions.Center, ColTextMain);
-            StretchFill(_updateBtnLabel.rectTransform, 8f, 4f, 8f, 4f);
-
-            var btn = btnImg.gameObject.AddComponent<VRSetupButton>();
-            btn.Initialize(btnImg, ColBtnUpdate, ColBtnUpdateHover, ColBtnPress, ColBtnUpdate, OnOpenUpdateClicked);
+            var btn = VRUiOverlayPrimitives.CreateButton(
+                bottomCard.transform,
+                "BtnUpdate",
+                string.Empty,
+                20f,
+                OnOpenUpdateClicked,
+                _panelMaterial,
+                ColBtnUpdate,
+                ColBtnUpdateHover,
+                ColBtnPress,
+                out var updateLabel,
+                ColTextMain);
+            VRUiOverlayPrimitives.StretchFill((RectTransform)btn.transform, 16f, 28f, 16f, 28f);
+            _updateBtnGo = btn.gameObject;
+            _updateBtnLabel = (TMP_Text)updateLabel;
             _updateBtnGo.SetActive(false);
 
             VRGameContext.SetLayerRecursively(_canvasGo, uiLayer);
             _canvasGo.SetActive(false);
-        }
-
-        private static Image CreateImage(Transform parent, string name, Sprite? sprite, Color color, bool raycastTarget)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var img = go.GetComponent<Image>();
-            img.sprite = sprite;
-            img.color = color;
-            img.raycastTarget = raycastTarget;
-            if (s_PanelMaterial != null) img.material = s_PanelMaterial;
-            return img;
-        }
-
-        private static TMP_Text CreateText(Transform parent, string name, string text, float size, TextAlignmentOptions align, Color color)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
-            go.transform.SetParent(parent, false);
-            var tmp = go.GetComponent<TextMeshProUGUI>();
-            tmp.text = text;
-            tmp.fontSize = size;
-            tmp.alignment = align;
-            tmp.color = color;
-            tmp.raycastTarget = false;
-            tmp.richText = false;
-            return tmp;
-        }
-
-        private static void StretchFill(RectTransform rt, float left = 0f, float bottom = 0f, float right = 0f, float top = 0f)
-        {
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = new Vector2(left, bottom);
-            rt.offsetMax = new Vector2(-right, -top);
-        }
-
-        private static void SetTopLeftBox(RectTransform rt, float left, float top, float width, float height)
-        {
-            rt.anchorMin = new Vector2(0f, 1f);
-            rt.anchorMax = new Vector2(0f, 1f);
-            rt.pivot = new Vector2(0f, 1f);
-            rt.anchoredPosition = new Vector2(left, -top);
-            rt.sizeDelta = new Vector2(width, height);
-        }
-
-        private static void EnsureStaticAssets()
-        {
-            if (s_WhiteSprite == null)
-            {
-                var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
-                var px = new Color[16];
-                for (int i = 0; i < 16; i++) px[i] = Color.white;
-                tex.SetPixels(px);
-                tex.Apply(false, false);
-                s_WhiteSprite = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f), 100f);
-                s_WhiteSprite.hideFlags = HideFlags.HideAndDontSave;
-            }
-
-            if (s_PanelSprite == null)
-            {
-                const int sz = 64;
-                var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false)
-                {
-                    hideFlags = HideFlags.HideAndDontSave,
-                    filterMode = FilterMode.Bilinear,
-                    wrapMode = TextureWrapMode.Clamp
-                };
-                for (int y = 0; y < sz; y++)
-                {
-                    for (int x = 0; x < sz; x++)
-                    {
-                        bool border = x < 2 || x >= sz - 2 || y < 2 || y >= sz - 2;
-                        tex.SetPixel(x, y, border ? new Color(0.32f, 0.85f, 1f, 1f) : Color.white);
-                    }
-                }
-                tex.Apply(false, false);
-                s_PanelSprite = Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(4, 4, 4, 4));
-                s_PanelSprite.hideFlags = HideFlags.HideAndDontSave;
-            }
-
-            if (s_PanelMaterial == null)
-            {
-                Shader? uiShader = VRShaderFixup.FindShader("UI/Default", "Sprites/Default");
-                if (uiShader != null)
-                {
-                    s_PanelMaterial = new Material(uiShader)
-                    {
-                        hideFlags = HideFlags.HideAndDontSave,
-                        renderQueue = 4030
-                    };
-                    s_PanelMaterial.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
-                }
-            }
         }
     }
 }

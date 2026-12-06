@@ -15,14 +15,33 @@ namespace ThePlanetVRafter.VR
     [DefaultExecutionOrder(-100)]
     public class VRHeadTracker : MonoBehaviour
     {
+        private const int RequiredStableFrames = 6;
+        private const float MaxFrameJumpDegrees = 20f;
+
         private ManualLogSource? _log;
         private InputDevice _headDevice;
         private float _nextAcquireTime;
         private bool _hasLoggedTracking;
         private int _failedFrames;
+        private int _stableFrames;
+        private int _lastStabilityEvalFrame = -1;
+        private int _localEpoch;
+        private bool _hasPrevStabilityRot;
+        private Quaternion _prevStabilityRot = Quaternion.identity;
+
+        public static bool IsAnyPoseStable { get; private set; }
+        public bool IsPoseStable { get; private set; }
+
+        private static int s_StabilityEpoch;
 
         private static readonly List<InputDevice> s_DeviceBuffer = new List<InputDevice>(8);
         private static readonly List<XRNodeState> s_NodeStateBuffer = new List<XRNodeState>(16);
+
+        public static void ResetGlobalStability()
+        {
+            s_StabilityEpoch++;
+            IsAnyPoseStable = false;
+        }
 
         public void Initialize(ManualLogSource? log)
         {
@@ -33,6 +52,7 @@ namespace ThePlanetVRafter.VR
         {
             Application.onBeforeRender += OnBeforeRender;
             InputDevices.deviceConnected += OnDeviceConnected;
+            ResetLocalStability();
             AcquireDevice();
             _nextAcquireTime = Time.unscaledTime + 0.5f;
         }
@@ -41,6 +61,17 @@ namespace ThePlanetVRafter.VR
         {
             Application.onBeforeRender -= OnBeforeRender;
             InputDevices.deviceConnected -= OnDeviceConnected;
+            ResetLocalStability();
+        }
+
+        private void ResetLocalStability()
+        {
+            _localEpoch = s_StabilityEpoch;
+            _stableFrames = 0;
+            _lastStabilityEvalFrame = -1;
+            _hasPrevStabilityRot = false;
+            _prevStabilityRot = Quaternion.identity;
+            IsPoseStable = false;
         }
 
         private void OnDeviceConnected(InputDevice device)
@@ -96,6 +127,11 @@ namespace ThePlanetVRafter.VR
             if (VRManager.IsShuttingDown || VRManager.IsQuitting)
                 return;
 
+            if (_localEpoch != s_StabilityEpoch)
+            {
+                ResetLocalStability();
+            }
+
             bool gotRot = false;
             bool gotPos = false;
             Vector3 pos = Vector3.zero;
@@ -109,16 +145,19 @@ namespace ThePlanetVRafter.VR
                 if (_headDevice.isValid)
                 {
                     if (_headDevice.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && !tracked)
+                    {
+                        ResetLocalStability();
                         return;
+                    }
 
-                    if (_headDevice.TryGetFeatureValue(CommonUsages.centerEyeRotation, out rot) ||
-                        _headDevice.TryGetFeatureValue(CommonUsages.deviceRotation, out rot))
+                    if ((_headDevice.TryGetFeatureValue(CommonUsages.centerEyeRotation, out rot) && IsValidQuaternion(rot)) ||
+                        (_headDevice.TryGetFeatureValue(CommonUsages.deviceRotation, out rot) && IsValidQuaternion(rot)))
                     {
                         gotRot = true;
                     }
 
-                    if (_headDevice.TryGetFeatureValue(CommonUsages.centerEyePosition, out pos) ||
-                        _headDevice.TryGetFeatureValue(CommonUsages.devicePosition, out pos))
+                    if ((_headDevice.TryGetFeatureValue(CommonUsages.centerEyePosition, out pos) && IsFinite(pos)) ||
+                        (_headDevice.TryGetFeatureValue(CommonUsages.devicePosition, out pos) && IsFinite(pos)))
                     {
                         gotPos = true;
                     }
@@ -134,12 +173,12 @@ namespace ThePlanetVRafter.VR
                         var state = s_NodeStateBuffer[i];
                         if (state.nodeType == XRNode.Head && state.tracked)
                         {
-                            if (!gotRot && state.TryGetRotation(out Quaternion r))
+                            if (!gotRot && state.TryGetRotation(out Quaternion r) && IsValidQuaternion(r))
                             {
                                 rot = r;
                                 gotRot = true;
                             }
-                            if (!gotPos && state.TryGetPosition(out Vector3 p))
+                            if (!gotPos && state.TryGetPosition(out Vector3 p) && IsFinite(p))
                             {
                                 pos = p;
                                 gotPos = true;
@@ -164,6 +203,7 @@ namespace ThePlanetVRafter.VR
             if (gotRot)
             {
                 transform.localRotation = rot;
+                EvaluatePoseStability(rot);
             }
 
             if (!_hasLoggedTracking && (gotPos || gotRot))
@@ -171,6 +211,50 @@ namespace ThePlanetVRafter.VR
                 _hasLoggedTracking = true;
                 _log?.LogInfo($"[VRHeadTracker] Active HMD pose tracking established on '{gameObject.name}' (6DOF position: {gotPos} {pos}, rotation: {gotRot} {rot.eulerAngles})");
             }
+        }
+
+        private void EvaluatePoseStability(Quaternion rot)
+        {
+            if (Time.frameCount == _lastStabilityEvalFrame)
+                return;
+
+            _lastStabilityEvalFrame = Time.frameCount;
+
+            if (_hasPrevStabilityRot)
+            {
+                float jumpDeg = Quaternion.Angle(_prevStabilityRot, rot);
+                _stableFrames = jumpDeg <= MaxFrameJumpDegrees ? _stableFrames + 1 : 1;
+            }
+            else
+            {
+                _stableFrames = 1;
+            }
+
+            _prevStabilityRot = rot;
+            _hasPrevStabilityRot = true;
+
+            if (_stableFrames >= RequiredStableFrames)
+            {
+                IsPoseStable = true;
+                IsAnyPoseStable = true;
+            }
+        }
+
+        private static bool IsFinite(Vector3 v) =>
+            !float.IsNaN(v.x) && !float.IsInfinity(v.x) &&
+            !float.IsNaN(v.y) && !float.IsInfinity(v.y) &&
+            !float.IsNaN(v.z) && !float.IsInfinity(v.z);
+
+        private static bool IsValidQuaternion(Quaternion q)
+        {
+            if (float.IsNaN(q.x) || float.IsNaN(q.y) || float.IsNaN(q.z) || float.IsNaN(q.w) ||
+                float.IsInfinity(q.x) || float.IsInfinity(q.y) || float.IsInfinity(q.z) || float.IsInfinity(q.w))
+            {
+                return false;
+            }
+
+            float sqr = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+            return sqr > 0.0001f;
         }
     }
 }

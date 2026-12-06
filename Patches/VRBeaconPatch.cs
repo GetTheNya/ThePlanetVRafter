@@ -57,9 +57,15 @@ namespace ThePlanetVRafter.Patches
             if (uiGo == null)
                 return;
 
-            var rootCanvas = uiGo.GetComponentInParent<Canvas>(true);
-            if (rootCanvas == null)
+            var nearestCanvas = uiGo.GetComponentInParent<Canvas>(true);
+            if (nearestCanvas == null)
                 return;
+            var rootCanvas = nearestCanvas.rootCanvas != null ? nearestCanvas.rootCanvas : nearestCanvas;
+
+            if (rootCanvas.TryGetComponent<UI.VRCanvasHandler>(out var strayHandler))
+            {
+                Object.Destroy(strayHandler);
+            }
 
             var activeCam = VRGameContext.GetActiveCamera();
             if (activeCam == null)
@@ -118,7 +124,7 @@ namespace ThePlanetVRafter.Patches
             }
 
             Vector3 dir = toBeacon / realDist;
-            bool inFront = Vector3.Dot(activeCam.transform.forward, dir) > 0.05f;
+            bool inFront = Vector3.Dot(activeCam.transform.forward, dir) > -0.15f;
             if (!inFront)
             {
                 if (uiGo.activeSelf)
@@ -136,11 +142,13 @@ namespace ThePlanetVRafter.Patches
                 uiGo.transform.localRotation = Quaternion.identity;
             }
 
-            // Project distant markers onto a comfortable 25m stereo sphere along exact 3D direction
+            // Project distant markers onto a comfortable 25m stereo sphere along exact 3D direction.
+            // Keep billboard upright to world horizon (Vector3.up) so head roll / tilted yaw never spins markers.
             float displayDist = Mathf.Min(realDist, MaxStereoProjectionDistance);
             Transform canvasTr = rootCanvas.transform;
             canvasTr.position = activeCam.transform.position + dir * displayDist;
-            canvasTr.rotation = Quaternion.LookRotation(dir, activeCam.transform.up);
+            Vector3 upAxis = Mathf.Abs(Vector3.Dot(dir, Vector3.up)) < 0.985f ? Vector3.up : activeCam.transform.up;
+            canvasTr.rotation = Quaternion.LookRotation(dir, upAxis);
 
             float distFalloff = Mathf.Lerp(1.0f, 0.72f, Mathf.InverseLerp(20f, 800f, realDist));
             float worldScale = Mathf.Max(displayDist, 2.0f) * BaseAngularScale * distFalloff;

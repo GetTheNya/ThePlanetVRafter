@@ -255,8 +255,45 @@ namespace ThePlanetVRafter.UI
                     ref fallbackClosestDist,
                     ref fallbackHitWorld);
             }
+            else if (VRSaveDeleteModal.IsOpen && VRSaveDeleteModal.ActiveCanvas != null)
+            {
+                EvaluateCanvasHit(
+                    ray,
+                    VRSaveDeleteModal.ActiveCanvas,
+                    VRSaveDeleteModal.ActiveRectTransform,
+                    VRSaveDeleteModal.ActiveRaycaster,
+                    probePointerData,
+                    hasActiveContent: true,
+                    ref hitCanvas,
+                    ref closestDist,
+                    ref bestHitWorld,
+                    ref fallbackHitCanvas,
+                    ref fallbackClosestDist,
+                    ref fallbackHitWorld);
+            }
             else
             {
+                var popups = VRPopupDepthManager.ActivePopups;
+                for (int i = 0; i < popups.Count; i++)
+                {
+                    var popup = popups[i];
+                    if (popup.Canvas == null || popup.Rect == null) continue;
+
+                    EvaluateCanvasHit(
+                        ray,
+                        popup.Canvas,
+                        popup.Rect,
+                        popup.Raycaster,
+                        probePointerData,
+                        hasActiveContent: true,
+                        ref hitCanvas,
+                        ref closestDist,
+                        ref bestHitWorld,
+                        ref fallbackHitCanvas,
+                        ref fallbackClosestDist,
+                        ref fallbackHitWorld);
+                }
+
                 var handlers = VRUIManager.Handlers;
                 if (handlers.Count > 0)
                 {
@@ -307,6 +344,40 @@ namespace ThePlanetVRafter.UI
                         VRMainMenuBadge.ActiveCanvas,
                         VRMainMenuBadge.ActiveRectTransform,
                         VRMainMenuBadge.ActiveRaycaster,
+                        probePointerData,
+                        hasActiveContent: true,
+                        ref hitCanvas,
+                        ref closestDist,
+                        ref bestHitWorld,
+                        ref fallbackHitCanvas,
+                        ref fallbackClosestDist,
+                        ref fallbackHitWorld);
+                }
+
+                if (VRMainMenuWing.IsVisible && VRMainMenuWing.ActiveCanvas != null)
+                {
+                    EvaluateCanvasHit(
+                        ray,
+                        VRMainMenuWing.ActiveCanvas,
+                        VRMainMenuWing.ActiveRectTransform,
+                        VRMainMenuWing.ActiveRaycaster,
+                        probePointerData,
+                        hasActiveContent: true,
+                        ref hitCanvas,
+                        ref closestDist,
+                        ref bestHitWorld,
+                        ref fallbackHitCanvas,
+                        ref fallbackClosestDist,
+                        ref fallbackHitWorld);
+                }
+
+                if (VRMenuAnchorManager.ActivePromptCanvas != null)
+                {
+                    EvaluateCanvasHit(
+                        ray,
+                        VRMenuAnchorManager.ActivePromptCanvas,
+                        VRMenuAnchorManager.ActivePromptRectTransform,
+                        VRMenuAnchorManager.ActivePromptRaycaster,
                         probePointerData,
                         hasActiveContent: true,
                         ref hitCanvas,

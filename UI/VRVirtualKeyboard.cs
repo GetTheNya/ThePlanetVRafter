@@ -223,6 +223,14 @@ namespace ThePlanetVRafter.UI
             _instance?.Close(deactivateField: true);
         }
 
+        public static void Recenter()
+        {
+            if (_instance != null && _instance._isVisible)
+            {
+                _instance.AnchorToHostOrCamera(VRGameContext.GetActiveCamera());
+            }
+        }
+
         private void InitInternal()
         {
             EnsureStaticAssets();
@@ -450,14 +458,29 @@ namespace ThePlanetVRafter.UI
             }
             else if (cam != null)
             {
-                Vector3 fwd = cam.transform.forward;
-                fwd.y = 0f;
-                if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
-                fwd.Normalize();
+                Vector3 origin = cam.transform.position;
+                Vector3 fwd;
+                Quaternion yawRot;
+
+                if (VRMenuAnchorManager.TryGetActiveAnchorForCanvas(
+                    out Vector3 mgrOrigin,
+                    out Vector3 mgrFwd,
+                    out Quaternion mgrRot,
+                    out _))
+                {
+                    origin = mgrOrigin;
+                    fwd = mgrFwd;
+                    yawRot = mgrRot;
+                }
+                else
+                {
+                    fwd = VRMenuAnchorManager.ComputeHorizonForward(cam);
+                    yawRot = Quaternion.LookRotation(fwd, Vector3.up);
+                }
 
                 dist = Mathf.Clamp(VRConfig.MenuDistance.Value - 0.22f, 0.7f, 2.4f);
-                Vector3 kbPos = cam.transform.position + fwd * dist - Vector3.up * 0.34f;
-                Quaternion kbRot = Quaternion.LookRotation(fwd, Vector3.up) * Quaternion.Euler(20f, 0f, 0f);
+                Vector3 kbPos = origin + fwd * dist - Vector3.up * 0.34f;
+                Quaternion kbRot = yawRot * Quaternion.Euler(20f, 0f, 0f);
 
                 kt.SetPositionAndRotation(kbPos, kbRot);
             }

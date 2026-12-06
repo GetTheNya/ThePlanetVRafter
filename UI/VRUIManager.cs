@@ -33,6 +33,7 @@ namespace ThePlanetVRafter.UI
                 Object.DontDestroyOnLoad(_controllerGo);
                 _controller = _controllerGo.AddComponent<VRUIController>();
                 _controller.Initialize(log);
+                VRMenuAnchorManager.Initialize(log);
                 VRVirtualCursor.Initialize(_controllerGo.transform);
             }
 
@@ -42,6 +43,9 @@ namespace ThePlanetVRafter.UI
         public static void Shutdown()
         {
             VRVirtualCursor.Shutdown();
+            VRMenuAnchorManager.Shutdown();
+            VRPopupDepthManager.Shutdown();
+            VRSaveDeleteModal.Shutdown();
             if (_controllerGo != null)
             {
                 Object.Destroy(_controllerGo);
@@ -49,6 +53,7 @@ namespace ThePlanetVRafter.UI
                 _controller = null;
             }
             VRCanvasHandler.ShutdownStaticResources();
+            VRUiOverlayPrimitives.Shutdown();
         }
 
         public static void SetCurrentScene(string sceneName)
@@ -138,6 +143,9 @@ namespace ThePlanetVRafter.UI
             if (mode == LoadSceneMode.Single)
             {
                 VRUIManager.SetCurrentScene(scene.name);
+                VRMenuAnchorManager.OnSceneLoaded();
+                VRPopupDepthManager.OnSceneLoaded();
+                VRSaveDeleteModal.OnSceneLoaded();
                 _pendingCandidates.Clear();
             }
             else
@@ -224,14 +232,16 @@ namespace ThePlanetVRafter.UI
 
         private void LateUpdate()
         {
-            if (_pendingCandidates.Count == 0)
-                return;
-
             if (VRManager.IsShuttingDown || VRManager.IsQuitting)
             {
                 _pendingCandidates.Clear();
                 return;
             }
+
+            VRMenuAnchorManager.Tick();
+
+            if (_pendingCandidates.Count == 0)
+                return;
 
             for (int i = 0; i < _pendingCandidates.Count; i++)
             {
@@ -252,8 +262,10 @@ namespace ThePlanetVRafter.UI
             if (IsExternalToolCanvas(canvas))
                 return false;
 
-            // Handled as 3D VR billboards by VRBeaconPatch
-            if (canvas.GetComponentInParent<SpaceCraft.MachineBeaconUpdater>(true) != null)
+            // Handled as 3D VR billboards by VRBeaconPatch (component may sit on parent, child, or sibling of Canvas)
+            if (canvas.GetComponentInParent<SpaceCraft.MachineBeaconUpdater>(true) != null ||
+                canvas.GetComponentInChildren<SpaceCraft.MachineBeaconUpdater>(true) != null ||
+                (canvas.transform.parent != null && canvas.transform.parent.GetComponent<SpaceCraft.MachineBeaconUpdater>() != null))
                 return false;
 
             // Handled as 360-degree VR loading room, dying overlay, or intro wake-up fade by VRScreenFadeController
@@ -262,6 +274,10 @@ namespace ThePlanetVRafter.UI
                 return false;
 
             if (canvas.gameObject.name.Equals("CanvasPlayerView", System.StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (VRUIManager.IsIntroScene &&
+                canvas.gameObject.name.Equals("CanvasBlackBackground", System.StringComparison.OrdinalIgnoreCase))
                 return false;
 
             if (canvas.gameObject.name == "CanvasBlack" &&
@@ -319,6 +335,9 @@ namespace ThePlanetVRafter.UI
         public void RecenterAll()
         {
             _log?.LogInfo("Recentering all VR UI canvases...");
+            VRMenuAnchorManager.RecenterActiveAnchor();
+            VRMenuAnchorManager.RecenterGameplayHud();
+
             for (int i = 0; i < _handlers.Count; i++)
             {
                 var handler = _handlers[i];
@@ -330,6 +349,10 @@ namespace ThePlanetVRafter.UI
 
             VRSetupWizard.Recenter();
             VRMainMenuBadge.Recenter();
+            VRMainMenuWing.Recenter();
+            VRVirtualKeyboard.Recenter();
+            VRSaveDeleteModal.Recenter();
+            VRPopupDepthManager.RefreshActivePopups();
         }
     }
 }

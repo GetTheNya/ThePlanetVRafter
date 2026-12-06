@@ -21,6 +21,7 @@ namespace ThePlanetVRafter.UI
         private RectTransform? _rectTransform;
 
         private bool _isAnchored;
+        private bool _needsSanitizeOnEnable;
         private Vector3 _anchorPosition;
         private Quaternion _anchorRotation;
         private Vector3 _anchorOriginPos;
@@ -201,14 +202,22 @@ namespace ThePlanetVRafter.UI
 
         private void OnEnable()
         {
-            _isAnchored = false;
-            _anchorAttachedRig = null;
+            _needsSanitizeOnEnable = true;
+            _initialSanitizeFrames = 3;
+            if (!VRGameContext.IsAnyWindowOrMenuOpen())
+            {
+                _isAnchored = false;
+                _anchorAttachedRig = null;
+            }
         }
 
         private void OnDisable()
         {
-            _isAnchored = false;
-            _anchorAttachedRig = null;
+            if (!VRGameContext.IsAnyWindowOrMenuOpen())
+            {
+                _isAnchored = false;
+                _anchorAttachedRig = null;
+            }
         }
 
         private void OnDestroy()
@@ -294,19 +303,21 @@ namespace ThePlanetVRafter.UI
                     SyncOverlayShadersIfHierarchyChanged();
                     if (_hudWasHidden)
                     {
-                        // Snap immediately to gaze on first frame reopening from menu
                         _hudWasHidden = false;
-                        PlaceFacingCamera(activeCam, VRConfig.HudDistance.Value, VRConfig.HudScale.Value);
                     }
-                    else
+
+                    if (VRMenuAnchorManager.TryGetGameplayHudAnchor(
+                        activeCam,
+                        out Vector3 hudOrigin,
+                        out Vector3 hudForward,
+                        out Quaternion hudRot))
                     {
-                        // Smooth follow with frame-rate independent exponential decay
-                        Vector3 forward = activeCam.transform.forward;
-                        Vector3 targetPos = activeCam.transform.position + forward * VRConfig.HudDistance.Value;
-                        Quaternion targetRot = Quaternion.LookRotation(forward, activeCam.transform.up);
-                        float t = 1f - Mathf.Exp(-VRConfig.HudFollowSpeed.Value * Time.unscaledDeltaTime);
-                        transform.position = Vector3.Lerp(transform.position, targetPos, t);
-                        transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, t);
+                        _anchorOriginPos = hudOrigin;
+                        _anchorForward = hudForward;
+                        _anchorPosition = ComputeAnchoredPosition(hudOrigin, hudForward, VRConfig.HudDistance.Value, _canvas.sortingOrder);
+                        _anchorRotation = hudRot;
+                        transform.position = _anchorPosition;
+                        transform.rotation = _anchorRotation;
                         transform.localScale = Vector3.one * VRConfig.HudScale.Value;
                     }
                 }
@@ -315,10 +326,11 @@ namespace ThePlanetVRafter.UI
             {
                 if (isWindowOpen)
                 {
-                    if (!_isAnchored)
+                    if (!_isAnchored || _needsSanitizeOnEnable)
                     {
-                        AnchorToCamera(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
-                        _isAnchored = true;
+                        bool lockedToManager = TryAnchorFromManager(activeCam, VRConfig.MenuDistance.Value, VRConfig.MenuScale.Value);
+                        _isAnchored = lockedToManager;
+                        _needsSanitizeOnEnable = false;
                         _initialSanitizeFrames = 3;
                         _nextSanitizeTime = Time.unscaledTime + UiSanitizeInterval;
 
@@ -428,14 +440,20 @@ namespace ThePlanetVRafter.UI
                     fixedThis = true;
                 }
 
-                // 1. Flatten Z drift and extreme X/Y explosions from worldPositionStays: true
+                // 1. Flatten Z drift (preserving deliberate popup depth markers) and extreme X/Y explosions
                 Vector3 lp = rt.localPosition;
-                bool badZ = Mathf.Abs(lp.z) > 0.01f;
+                float expectedZ = 0f;
+                if (rt.TryGetComponent<VRPopupDepthMarker>(out var depthMarker) && depthMarker.IsActive)
+                {
+                    expectedZ = depthMarker.TargetLocalZ;
+                }
+
+                bool badZ = Mathf.Abs(lp.z - expectedZ) > 0.01f;
                 bool badX = Mathf.Abs(lp.x) > 15000f;
                 bool badY = Mathf.Abs(lp.y) > 15000f;
                 if (badZ || badX || badY)
                 {
-                    rt.localPosition = new Vector3(badX ? 0f : lp.x, badY ? 0f : lp.y, 0f);
+                    rt.localPosition = new Vector3(badX ? 0f : lp.x, badY ? 0f : lp.y, expectedZ);
                     fixedThis = true;
                 }
 
@@ -512,7 +530,21 @@ namespace ThePlanetVRafter.UI
             }
             else if (IsHud)
             {
-                PlaceFacingCamera(activeCam, VRConfig.HudDistance.Value, VRConfig.HudScale.Value);
+                if (VRMenuAnchorManager.TryGetGameplayHudAnchor(
+                    activeCam,
+                    out Vector3 hudOrigin,
+                    out Vector3 hudForward,
+                    out Quaternion hudRot))
+                {
+                    int order = _canvas != null ? _canvas.sortingOrder : 1000;
+                    _anchorOriginPos = hudOrigin;
+                    _anchorForward = hudForward;
+                    _anchorPosition = ComputeAnchoredPosition(hudOrigin, hudForward, VRConfig.HudDistance.Value, order);
+                    _anchorRotation = hudRot;
+                    transform.position = _anchorPosition;
+                    transform.rotation = _anchorRotation;
+                    transform.localScale = Vector3.one * VRConfig.HudScale.Value;
+                }
             }
             else
             {
@@ -522,25 +554,67 @@ namespace ThePlanetVRafter.UI
 
         private static Vector3 ComputeAnchoredPosition(Vector3 origin, Vector3 forward, float distance, int sortingOrder)
         {
-            float zOffset = Mathf.Clamp((sortingOrder - 1000) * 0.0005f, 0f, 0.12f);
+            float zOffset = sortingOrder >= 1000
+                ? Mathf.Clamp(0.025f + (sortingOrder - 1000) * 0.0005f, 0.025f, 0.12f)
+                : Mathf.Clamp(sortingOrder * 0.0005f, 0f, 0.06f);
             return origin + forward * Mathf.Max(0.2f, distance - zOffset);
+        }
+
+        private bool TryAnchorFromManager(Camera cam, float distance, float scale)
+        {
+            if (VRMenuAnchorManager.TryGetActiveAnchorForCanvas(
+                out Vector3 mgrOrigin,
+                out Vector3 mgrForward,
+                out Quaternion mgrRotation,
+                out Transform? mgrRig))
+            {
+                ApplyAnchorPose(mgrOrigin, mgrForward, mgrRotation, mgrRig, distance, scale);
+                return true;
+            }
+
+            // While waiting for HMD pose tracking to stabilize in Intro, hold softly along horizon without locking
+            Vector3 tempFwd = VRMenuAnchorManager.ComputeHorizonForward(cam);
+            ApplyAnchorPose(cam.transform.position, tempFwd, Quaternion.LookRotation(tempFwd, Vector3.up), null, distance, scale);
+            return false;
         }
 
         private void AnchorToCamera(Camera cam, float distance, float scale)
         {
-            Vector3 camForward = cam.transform.forward;
-            Vector3 planarForward = new Vector3(camForward.x, 0f, camForward.z);
-            if (planarForward.sqrMagnitude < 0.01f)
+            if (VRMenuAnchorManager.TryGetActiveAnchorForCanvas(
+                out Vector3 mgrOrigin,
+                out Vector3 mgrForward,
+                out Quaternion mgrRotation,
+                out Transform? mgrRig))
             {
-                planarForward = camForward;
+                ApplyAnchorPose(mgrOrigin, mgrForward, mgrRotation, mgrRig, distance, scale);
+                _isAnchored = true;
+                return;
             }
-            planarForward.Normalize();
 
-            _anchorOriginPos = cam.transform.position;
-            _anchorForward = planarForward;
+            Vector3 planarForward = VRMenuAnchorManager.ComputeHorizonForward(cam);
+            Transform? drivingRig = VRVehicleController.IsDriving ? VRCameraController.ActiveRig : null;
+            ApplyAnchorPose(
+                cam.transform.position,
+                planarForward,
+                Quaternion.LookRotation(planarForward, Vector3.up),
+                drivingRig,
+                distance,
+                scale);
+            _isAnchored = !VRUIManager.IsIntroScene && VRGameContext.IsAnyWindowOrMenuOpen();
+        }
+
+        private void ApplyAnchorPose(
+            Vector3 origin,
+            Vector3 forward,
+            Quaternion rotation,
+            Transform? drivingRig,
+            float distance,
+            float scale)
+        {
+            _anchorOriginPos = origin;
+            _anchorForward = forward;
             _lastAnchorDistance = distance;
 
-            Transform? drivingRig = VRVehicleController.IsDriving ? VRCameraController.ActiveRig : null;
             if (drivingRig != null)
             {
                 _anchorAttachedRig = drivingRig;
@@ -554,7 +628,7 @@ namespace ThePlanetVRafter.UI
 
             int order = _canvas != null ? _canvas.sortingOrder : 1000;
             _anchorPosition = ComputeAnchoredPosition(_anchorOriginPos, _anchorForward, distance, order);
-            _anchorRotation = Quaternion.LookRotation(planarForward, Vector3.up);
+            _anchorRotation = rotation;
 
             transform.position = _anchorPosition;
             transform.rotation = _anchorRotation;
@@ -590,6 +664,8 @@ namespace ThePlanetVRafter.UI
             if (rig == null)
                 return;
 
+            VRMenuAnchorManager.SyncRigPose(rig);
+
             var handlers = VRUIManager.Handlers;
             for (int i = 0; i < handlers.Count; i++)
             {
@@ -624,7 +700,9 @@ namespace ThePlanetVRafter.UI
             }
 
             return canvas.GetComponentInChildren<SpaceCraft.BaseHudHandler>(true) != null ||
-                   canvas.GetComponentInChildren<SpaceCraft.CanvasCompass>(true) != null;
+                   canvas.GetComponentInChildren<SpaceCraft.CanvasCompass>(true) != null ||
+                   canvas.GetComponentInChildren<SpaceCraft.PopupDisplayer>(true) != null ||
+                   canvas.GetComponentInChildren<SpaceCraft.PopupsHandler>(true) != null;
         }
 
         public static bool CheckIsTooltipCanvas(Canvas canvas)
@@ -638,7 +716,7 @@ namespace ThePlanetVRafter.UI
         public static void AlignTooltipToCanvas(Transform tooltipTransform, Canvas hostCanvas)
         {
             Transform hostT = hostCanvas.transform;
-            tooltipTransform.SetPositionAndRotation(hostT.position - hostT.forward * 0.015f, hostT.rotation);
+            tooltipTransform.SetPositionAndRotation(hostT.position - hostT.forward * 0.028f, hostT.rotation);
             tooltipTransform.localScale = hostT.lossyScale;
         }
 

@@ -108,6 +108,10 @@
     - First trigger press on the inactive controller acts strictly as a hand-off activation (no UI clicks executed via `SuppressTriggerUntilRelease`).
     - Subsequent trigger presses on the newly active controller perform normal UI button clicks and interactions, preventing accidental activations during hand-off.
     - Automatically hide the laser beam and virtual cursor on the previous controller upon hand-off.
+* **360° Main Menu Terminal, Anchoring & Popup Depth**:
+  - [x] **360° Main Menu Environment (`VRMainMenuEnvironment`)**: Procedural Martian-to-space atmospheric dome, 360° starfield, distant crescent moon, Sentinel orbital relay station, radial horizon dust skirt, drifting crossed-quad dust clouds, floor-synced sci-fi deck platform, and stand-synced holographic console pedestal behind vanilla `SpacePlanetView`.
+  - [x] **Unified Horizon Stand & Gameplay Session Anchors (`VRMenuAnchorManager`, `VRHeadTracker`)**: Wait for stable HMD tracking before locking initial Main Menu stand, lock gameplay menu session across window transitions (with Nomad Rover rig attachment), add lazy 95°+ "BRING MENU HERE" prompt, and move status badge + quick controls onto angled terminal wings (`VRMainMenuBadge`, `VRMainMenuWing`).
+  - [x] **Stereo Popup Depth Separation (`VRPopupDepthManager`, `VRSaveDeleteModal`, `MenuPopupPatches`)**: Elevate nested rebind/reset confirmations, `TMP_Dropdown`, tooltips, and notifications forward by ~2.8–3.5 cm, and extract `SaveFileDisplayer.TryToDeleteSaveFile` into a centered 3D VR modal popup (+4.0 cm).
 
 ---
 
