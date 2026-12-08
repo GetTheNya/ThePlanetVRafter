@@ -197,7 +197,7 @@ Please check [Troubleshooting](#troubleshooting) and [Known Limitations](#known-
    cd ThePlanetVRafter
    ```
 
-2. Build the mod (set `GameDir` if your game is not in `D:\Games\The Planet Crafter`):
+2. Build the mod (set `GameDir` if your game is not in `E:\SteamLibrary\steamapps\common\The Planet Crafter`):
    ```bash
    dotnet build -c Release -p:GameDir="C:\Path\To\The Planet Crafter"
    ```

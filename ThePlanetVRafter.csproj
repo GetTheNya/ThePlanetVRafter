@@ -6,7 +6,7 @@
     <RootNamespace>ThePlanetVRafter</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
-    <GameDir Condition="'$(GameDir)' == ''">D:\Games\The Planet Crafter</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">E:\SteamLibrary\steamapps\common\The Planet Crafter</GameDir>
     <GameManagedDir Condition="'$(GameManagedDir)' == ''">$(GameDir)\Planet Crafter_Data\Managed</GameManagedDir>
 
     <!-- Version & GitHub repo (auto-populated from GitHub Actions tag push or -p:Version=...) -->
