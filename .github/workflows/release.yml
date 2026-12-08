@@ -48,10 +48,44 @@ jobs:
         run: |
           .\scripts\publish.ps1 -Both
 
+      - name: Extract release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag.TrimStart('v', 'V')
+          $path = Join-Path $env:GITHUB_WORKSPACE "CHANGELOG.md"
+          if (-not (Test-Path $path)) {
+              Write-Error "CHANGELOG.md not found at $path."
+              exit 1
+          }
+
+          $lines = Get-Content -Path $path
+          $start = -1
+          $pattern = "^\s*##\s*\[?$([regex]::Escape($version))\]?(\s|$)"
+          for ($i = 0; $i -lt $lines.Count; $i++) {
+              if ($lines[$i] -match $pattern) { $start = $i; break }
+          }
+          if ($start -lt 0) {
+              Write-Error "No CHANGELOG.md section found for version '$version' (tag '$tag'). Add a '## [$version]' heading before tagging."
+              exit 1
+          }
+
+          $notes = New-Object System.Collections.Generic.List[string]
+          for ($i = $start; $i -lt $lines.Count; $i++) {
+              if ($i -gt $start -and $lines[$i] -match '^##\s') { break }
+              $notes.Add($lines[$i])
+          }
+
+          # Drop the version heading line; the release title already shows the tag.
+          $body = ($notes | Select-Object -Skip 1) -join "`n"
+          $body = $body.Trim()
+          Set-Content -Path (Join-Path $env:GITHUB_WORKSPACE "release_notes.md") -Value $body -Encoding utf8
+          Write-Host "Extracted release notes for $version."
+
       - name: Upload GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: release_notes.md
           discussion_category_name: "Announcements"
           files: |
             dist/ThePlanetVRafter-*.zip
