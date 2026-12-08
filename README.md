@@ -38,11 +38,18 @@ A full 6DOF VR mod for **The Planet Crafter**, built on OpenXR and BepInEx 5.
 
 ---
 
+## Current Status
+
+- **Mod version:** latest release — see [Releases](../../releases)
+- **The Planet Crafter:** Steam / GOG (PC). The exact game build is not tracked — if a game update breaks the mod, check [Releases](../../releases) for a fix.
+- **VR runtime:** OpenXR — tested with **Steam Link (OpenXR)** and **Virtual Desktop VDXR**, both wireless. Other OpenXR runtimes may work but are untested.
+- **State:** actively maintained while there is interest.
+
 ## Requirements
 
 - **The Planet Crafter** (PC)
 - **BepInEx 5.x** (`win_x64`, `5.4.x`) installed in the game folder
-- A PCVR headset with an active **OpenXR** runtime (Virtual Desktop VDXR, SteamVR, or Meta Quest Link)
+- A PCVR headset with an active **OpenXR** runtime (tested with **Virtual Desktop VDXR** and **Steam Link**; other OpenXR runtimes may work)
 
 ---
 
@@ -144,6 +151,25 @@ Run **`Uninstall_ThePlanetVRafter.bat`** inside your game folder to remove the m
 - **OpenXR MultiPass Rendering:** The mod enforces OpenXR MultiPass rendering because the game's built-in shaders do not include Single-Pass Instanced stereo variants.
 - **Visual Polish WIP:** Some complex stereo effects are still being refined.
 - **Co-op Multiplayer:** Core solo gameplay is the primary target right now; co-op avatar synchronization still needs further testing.
+
+---
+
+## Support
+
+- **Questions & setup help:** ask in [Discussions](https://github.com/GetTheNya/ThePlanetVRafter/discussions).
+- **Bug reports:** open an [Issue](https://github.com/GetTheNya/ThePlanetVRafter/issues/new/choose) using the **Bug Report** template.
+- **Feature ideas:** use the **Feature Request** template.
+
+When reporting a problem, please include:
+
+- Mod version (shown in-game, or the zip filename).
+- Game store/platform and game build.
+- Headset and VR runtime (e.g. Quest 3 + Virtual Desktop VDXR).
+- Steps to reproduce.
+- `BepInEx/LogOutput.log` — grab it **right after** the problem occurs, since it is overwritten on each launch.
+- Any other mods or VR tools in use.
+
+Please check [Troubleshooting](#troubleshooting) and [Known Limitations](#known-limitations) first. See [CONTRIBUTING.md](CONTRIBUTING.md) for full details.
 
 ---
 

@@ -11,8 +11,7 @@ third-person emotes.
 ### Added
 
 #### Astronaut Hands & Wrist Display
-- Your in-game hands now wear detailed astronaut gloves with individually
-  animated fingers that grip the multitool naturally.
+- Your in-game hands now wear astronaut gloves.
 - Pointing and teleporting now aim from your fingertips, so targets line up
   right where you point.
 - The wrist display sits properly on your arm, wakes when you look at it, and
