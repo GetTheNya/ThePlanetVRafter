@@ -1,0 +1,49 @@
+name: Feature Request
+description: Suggest a new feature, VR interaction, or improvement for the mod
+title: "[Feature]: "
+labels: ["enhancement"]
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make the Planet VRrafter mod even better? Share it below!
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      description: What area of the mod does your idea relate to?
+      options:
+        - "VR Controls & Interactions"
+        - "UI / HUD / Menus"
+        - "Comfort & Accessibility"
+        - "Graphics & Performance"
+        - "Config / Customization Option"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: feature-description
+    attributes:
+      label: Describe your idea
+      description: What would you like to see added or changed?
+    validations:
+      required: true
+
+  - type: textarea
+    id: use-case
+    attributes:
+      label: How should it work? (Optional)
+      description: Explain why this would be useful or how you imagine it working (examples from other VR games are welcome!).
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submit Checklist
+      options:
+        - label: "I checked existing issues to make sure this hasn't already been suggested."
+          required: true

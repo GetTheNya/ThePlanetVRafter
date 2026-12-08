@@ -1,0 +1,117 @@
+name: Bug Report
+description: Report a bug, crash, or issue with the Planet VRafter mod
+title: "[Bug]: "
+labels: ["bug"]
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report an issue! Please fill out the fields below so I can investigate it faster.
+
+  - type: input
+    id: mod-version
+    attributes:
+      label: Mod Version
+      description: Enter the exact mod version displayed in-game (or check the downloaded zip filename if the game doesn't launch).
+      placeholder: "e.g., v0.1.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: game-platform
+    attributes:
+      label: Game Store / Platform
+      description: Where did you buy/install The Planet Crafter?
+      options:
+        - "Steam"
+        - "GOG"
+        - "Microsoft Store / Xbox Game Pass (PC)"
+        - "Other (mention in 'What happened?' below)"
+    validations:
+      required: true
+
+  - type: input
+    id: headset
+    attributes:
+      label: VR Headset
+      description: Which VR headset are you using?
+      placeholder: "e.g., Meta Quest 3, Valve Index, Pico 4, PSVR2"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: vr-setup
+    attributes:
+      label: VR Connection / Runtime
+      description: How are you connecting your headset to your PC?
+      options:
+        - "Virtual Desktop (VDXR)"
+        - "Virtual Desktop (SteamVR)"
+        - "Steam Link"
+        - "Meta Horizon Link (USB Cable)"
+        - "Meta Air Link (Wireless)"
+        - "Direct PCVR (DisplayPort / USB — Index, Vive, PSVR2, etc.)"
+        - "ALVR"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly (what went wrong vs. what you expected to happen).
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: How can I reproduce this issue? (If it happens on startup, briefly mention how you launch VR and the game.)
+      placeholder: |
+        1. Launch the game in VR
+        2. Load a save / open inventory / interact with an object
+        3. See error / issue occurs
+    validations:
+      required: true
+
+  - type: input
+    id: other-mods
+    attributes:
+      label: Other Mods or VR Tools (Optional)
+      description: Are you using any other BepInEx plugins or VR tools (e.g., OpenXR Toolkit, OpenComposite, ReShade)?
+      placeholder: "None / List any other mods or VR overlays"
+    validations:
+      required: false
+
+  - type: upload
+    id: logs
+    attributes:
+      label: BepInEx Log File (LogOutput.log)
+      description: |
+        Attach `The Planet Crafter/BepInEx/LogOutput.log`.
+        **IMPORTANT:** Grab this file **immediately** after the issue occurs in VR mode, because it gets overwritten every time the game starts!
+    validations:
+      required: false
+      accept: ".log,.txt,.zip"
+
+  - type: upload
+    id: screenshots
+    attributes:
+      label: Screenshots or Video (Optional)
+      description: If helpful, attach a screenshot or short clip showing the problem.
+    validations:
+      required: false
+      accept: ".png,.jpg,.jpeg,.gif,.mp4,.mov,.webm"
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submit Checklist
+      options:
+        - label: "I checked existing issues to make sure this isn't a duplicate."
+          required: true
+        - label: "I checked the Troubleshooting section in the README."
+          required: true

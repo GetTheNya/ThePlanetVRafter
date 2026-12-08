@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & Setup Help (Discussions)
+    url: https://github.com/GetTheNya/ThePlanetVRafter/discussions
+    about: Need help installing, configuring controls, or have a general question? Ask in Discussions!
+  - name: Troubleshooting Guide
+    url: https://github.com/GetTheNya/ThePlanetVRafter#troubleshooting
+    about: Check common fixes (flatscreen launch, eye height, STEP BACK guard) before opening an issue.
