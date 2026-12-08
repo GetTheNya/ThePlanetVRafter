@@ -95,6 +95,47 @@ namespace ThePlanetVRafter.UI
                 _controller.UnregisterHandler(handler);
             }
         }
+
+        internal static bool IsExternalToolCanvas(Canvas? canvas)
+        {
+            if (canvas == null)
+                return false;
+
+            if ((canvas.gameObject.hideFlags & HideFlags.HideInHierarchy) != 0)
+                return true;
+
+            return IsExternalToolName(canvas.gameObject.name);
+        }
+
+        internal static bool IsExternalToolObject(GameObject? go)
+        {
+            if (go == null)
+                return false;
+
+            if ((go.hideFlags & HideFlags.HideInHierarchy) != 0)
+                return true;
+
+            Canvas? parentCanvas = go.GetComponentInParent<Canvas>(true);
+            if (parentCanvas != null && IsExternalToolCanvas(parentCanvas.rootCanvas))
+                return true;
+
+            Transform root = go.transform.root;
+            if (root != null && ((root.gameObject.hideFlags & HideFlags.HideInHierarchy) != 0 || IsExternalToolName(root.gameObject.name)))
+                return true;
+
+            return IsExternalToolName(go.name);
+        }
+
+        private static bool IsExternalToolName(string? name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return false;
+
+            return name.IndexOf("UniverseLib", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("UnityExplorer", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("Sinai", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   name.IndexOf("BepInEx", System.StringComparison.OrdinalIgnoreCase) >= 0;
+        }
     }
 
     /// <summary>
@@ -259,7 +300,7 @@ namespace ThePlanetVRafter.UI
             if (canvas == null || !canvas.isRootCanvas)
                 return false;
 
-            if (IsExternalToolCanvas(canvas))
+            if (VRUIManager.IsExternalToolCanvas(canvas))
                 return false;
 
             // Handled as 3D VR billboards by VRBeaconPatch (component may sit on parent, child, or sibling of Canvas)
@@ -309,18 +350,6 @@ namespace ThePlanetVRafter.UI
             return true;
         }
 
-        private static bool IsExternalToolCanvas(Canvas canvas)
-        {
-            if ((canvas.gameObject.hideFlags & HideFlags.HideInHierarchy) != 0)
-                return true;
-
-            string name = canvas.gameObject.name;
-            return name.IndexOf("UniverseLib", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   name.IndexOf("UnityExplorer", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   name.IndexOf("Sinai", System.StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   name.IndexOf("BepInEx", System.StringComparison.OrdinalIgnoreCase) >= 0;
-        }
-
         public void ScanCanvases()
         {
             var canvases = Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None);
@@ -350,6 +379,7 @@ namespace ThePlanetVRafter.UI
             VRSetupWizard.Recenter();
             VRMainMenuBadge.Recenter();
             VRMainMenuWing.Recenter();
+            VRPauseWing.Recenter();
             VRVirtualKeyboard.Recenter();
             VRSaveDeleteModal.Recenter();
             VRPopupDepthManager.RefreshActivePopups();

@@ -103,6 +103,7 @@ namespace ThePlanetVRafter
             VRUpdateChecker.Initialize(Logger);
             VRMainMenuBadge.Initialize(Logger);
             VRMainMenuWing.Initialize(Logger);
+            VRPauseWing.Initialize(Logger);
             VRMainMenuEnvironment.Initialize(Logger);
             VRSaveDeleteModal.Initialize(Logger);
             VRPopupDepthManager.Initialize(Logger);
@@ -131,6 +132,7 @@ namespace ThePlanetVRafter
             VRTeleportController.Shutdown();
             VRDesktopMirror.Shutdown();
             VRMainMenuEnvironment.Shutdown();
+            VRPauseWing.Shutdown();
             VRMainMenuWing.Shutdown();
             VRMainMenuBadge.Shutdown();
             VRUpdateChecker.Shutdown();

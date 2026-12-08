@@ -53,6 +53,7 @@ namespace ThePlanetVRafter.UI
         public static Vector3 LastHitWorldPoint { get; private set; }
         public static bool HasValidHit { get; private set; }
         public static bool IsQuickTransferModifierHeld { get; private set; }
+        public static bool IsDispatchingRaycast { get; private set; }
 
         private bool _suppressTriggerUntilRelease;
         private bool _wasGripPressed;
@@ -371,6 +372,23 @@ namespace ThePlanetVRafter.UI
                         ref fallbackHitWorld);
                 }
 
+                if (VRPauseWing.IsVisible && VRPauseWing.ActiveCanvas != null)
+                {
+                    EvaluateCanvasHit(
+                        ray,
+                        VRPauseWing.ActiveCanvas,
+                        VRPauseWing.ActiveRectTransform,
+                        VRPauseWing.ActiveRaycaster,
+                        probePointerData,
+                        hasActiveContent: true,
+                        ref hitCanvas,
+                        ref closestDist,
+                        ref bestHitWorld,
+                        ref fallbackHitCanvas,
+                        ref fallbackClosestDist,
+                        ref fallbackHitWorld);
+                }
+
                 if (VRMenuAnchorManager.ActivePromptCanvas != null)
                 {
                     EvaluateCanvasHit(
@@ -457,7 +475,15 @@ namespace ThePlanetVRafter.UI
                 {
                     probePointerData.position = (Vector2)screenPt3;
                     s_CanvasProbeResults.Clear();
-                    raycaster.Raycast(probePointerData, s_CanvasProbeResults);
+                    try
+                    {
+                        IsDispatchingRaycast = true;
+                        raycaster.Raycast(probePointerData, s_CanvasProbeResults);
+                    }
+                    finally
+                    {
+                        IsDispatchingRaycast = false;
+                    }
                     if (s_CanvasProbeResults.Count > 0)
                     {
                         hasElementUnderLaser = true;
@@ -535,7 +561,15 @@ namespace ThePlanetVRafter.UI
             pointerData.button = PointerEventData.InputButton.Left;
 
             s_RaycastResults.Clear();
-            currentEs.RaycastAll(pointerData, s_RaycastResults);
+            try
+            {
+                IsDispatchingRaycast = true;
+                currentEs.RaycastAll(pointerData, s_RaycastResults);
+            }
+            finally
+            {
+                IsDispatchingRaycast = false;
+            }
             pointerData.pointerCurrentRaycast = s_RaycastResults.Count > 0
                 ? s_RaycastResults[0]
                 : default;

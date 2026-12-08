@@ -44,7 +44,9 @@ namespace ThePlanetVRafter.UI
 
         private VRSetupButton? _playModeBtn;
         private TextMeshProUGUI? _playModeLabel;
+        private TextMeshProUGUI? _hintsBodyText;
         private PlayMode _lastDisplayedMode = (PlayMode)(-1);
+        private Handedness _lastDisplayedHandedness = (Handedness)(-1);
 
         private bool _isVisible;
         private bool _hasAnchor;
@@ -176,6 +178,7 @@ namespace ThePlanetVRafter.UI
             }
 
             RefreshPlayModeLabel();
+            RefreshHintsGuide();
             SyncAnchor(standOrigin, standForward);
         }
 
@@ -339,22 +342,20 @@ namespace ThePlanetVRafter.UI
                 VRUiOverlayPrimitives.ColAccent);
             VRUiOverlayPrimitives.SetTopLeftBox(hintsHeader.rectTransform, 14f, 8f, CanvasWidth - 72f, 24f);
 
-            var hintsBody = VRUiOverlayPrimitives.CreateText(
+            _hintsBodyText = VRUiOverlayPrimitives.CreateText(
                 hintsCard.transform,
                 "HintsBody",
-                "• Trigger: Click UI / Use Tool / Mine\n" +
-                "• Grip: Interact / Grab / Stack Transfer\n" +
-                "• Left Menu: Pause (Esc)   • B: Backpack\n" +
-                "• Trigger Other Hand: Swap Menu Laser",
+                VRControlBindingsRegistry.BuildMainMenuQuickGuideText(),
                 16f,
                 TextAlignmentOptions.TopLeft,
                 VRUiOverlayPrimitives.ColTextDim);
-            VRUiOverlayPrimitives.SetTopLeftBox(hintsBody.rectTransform, 14f, 34f, CanvasWidth - 72f, 98f);
-            hintsBody.textWrappingMode = TextWrappingModes.Normal;
-            hintsBody.enableAutoSizing = true;
-            hintsBody.fontSizeMin = 13f;
-            hintsBody.fontSizeMax = 16f;
-            hintsBody.lineSpacing = 4f;
+            VRUiOverlayPrimitives.SetTopLeftBox(_hintsBodyText.rectTransform, 14f, 34f, CanvasWidth - 72f, 98f);
+            _hintsBodyText.textWrappingMode = TextWrappingModes.Normal;
+            _hintsBodyText.enableAutoSizing = true;
+            _hintsBodyText.fontSizeMin = 13f;
+            _hintsBodyText.fontSizeMax = 16f;
+            _hintsBodyText.lineSpacing = 4f;
+            _lastDisplayedHandedness = VRConfig.DominantHand != null ? VRConfig.DominantHand.Value : Handedness.Right;
 
             VRGameContext.SetLayerRecursively(_canvasGo, uiLayer);
             _canvasGo.SetActive(false);
@@ -369,6 +370,19 @@ namespace ThePlanetVRafter.UI
             _lastDisplayedMode = current;
             _playModeLabel.text = current == PlayMode.Standing ? "MODE: STANDING" : "MODE: SEATED";
             _playModeBtn.SetSelected(current == PlayMode.Standing);
+        }
+
+        private void RefreshHintsGuide()
+        {
+            if (_hintsBodyText == null)
+                return;
+
+            Handedness hand = VRConfig.DominantHand != null ? VRConfig.DominantHand.Value : Handedness.Right;
+            if (hand == _lastDisplayedHandedness)
+                return;
+
+            _lastDisplayedHandedness = hand;
+            _hintsBodyText.text = VRControlBindingsRegistry.BuildMainMenuQuickGuideText();
         }
 
         private static void OnRecenterClicked()

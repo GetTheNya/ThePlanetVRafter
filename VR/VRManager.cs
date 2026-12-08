@@ -163,6 +163,7 @@ namespace ThePlanetVRafter.VR
                 IsQuitting = false;
                 _subsystemsRunning = false;
                 IsInitialized = true;
+                Patches.DisplaySettingsPatches.EnforceVrFramePacing();
                 log.LogInfo("VRManager initialized successfully!");
                 return true;
             }

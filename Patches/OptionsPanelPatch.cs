@@ -15,6 +15,30 @@ namespace ThePlanetVRafter.Patches
                 return;
 
             VROptionsTab.EnsureInjected(__instance);
+            VRControlsTabAdapter.EnsureAdapted(__instance);
+            VRVanillaOptionsAdapter.EnsureAdapted(__instance);
+        }
+
+        [HarmonyPatch(typeof(OptionsPanel), "Start")]
+        [HarmonyPostfix]
+        public static void OptionsPanel_Start_Postfix(OptionsPanel __instance)
+        {
+            if (!Plugin.IsVrEnabled || __instance == null)
+                return;
+
+            VRControlsTabAdapter.EnsureAdapted(__instance);
+            VRVanillaOptionsAdapter.EnsureAdapted(__instance);
+        }
+
+        [HarmonyPatch(typeof(OptionsPanel), nameof(OptionsPanel.OnClickTab))]
+        [HarmonyPostfix]
+        public static void OptionsPanel_OnClickTab_Postfix(OptionsPanel __instance)
+        {
+            if (!Plugin.IsVrEnabled || __instance == null)
+                return;
+
+            VRControlsTabAdapter.RefreshIfPresent(__instance);
+            VRVanillaOptionsAdapter.RefreshIfPresent(__instance);
         }
 
         [HarmonyPatch(typeof(UiWindowOptions), nameof(UiWindowOptions.OnOpen))]
@@ -28,6 +52,8 @@ namespace ThePlanetVRafter.Patches
             if (panel != null)
             {
                 VROptionsTab.EnsureInjected(panel);
+                VRControlsTabAdapter.EnsureAdapted(panel);
+                VRVanillaOptionsAdapter.EnsureAdapted(panel);
             }
         }
     }

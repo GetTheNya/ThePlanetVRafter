@@ -539,6 +539,13 @@ namespace ThePlanetVRafter.VR
             _vrSteer = 0f;
             _vrJetpackHeld = false;
             _vrDescendHeld = false;
+
+            if (!VRInputManager.IsKbmInputAllowed && _vehicleTarget != null)
+            {
+                _vehicleTarget.throttleInput = 0f;
+                _vehicleTarget.brakeInput = 0f;
+                _vehicleTarget.steerInput = 0f;
+            }
         }
 
         public static void TriggerExitVehicle()
@@ -636,7 +643,7 @@ namespace ThePlanetVRafter.VR
             float gas = inst._vrThrottle;
             float rev = inst._vrBrake;
             if (gas <= 0.02f && rev <= 0.02f)
-                return false; // Let KBM W/S continue to work when VR triggers are idle
+                return !VRInputManager.IsKbmInputAllowed; // Only let KBM W/S pass when DEBUG KBM override is enabled
 
             VehicleController? target = inst._vehicleTarget;
             if (target == null)
@@ -687,6 +694,12 @@ namespace ThePlanetVRafter.VR
             if (Mathf.Abs(inst._vrSteer) > 0.001f)
             {
                 inst._vehicleTarget.steerInput = inst._vrSteer;
+                return true;
+            }
+
+            if (!VRInputManager.IsKbmInputAllowed)
+            {
+                inst._vehicleTarget.steerInput = 0f;
                 return true;
             }
 

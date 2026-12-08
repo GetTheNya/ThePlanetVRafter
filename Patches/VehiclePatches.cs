@@ -3,6 +3,7 @@ using HarmonyLib;
 using SpaceCraft;
 using UnityEngine.InputSystem;
 using ThePlanetVRafter.Core;
+using ThePlanetVRafter.UI;
 using ThePlanetVRafter.VR;
 
 namespace ThePlanetVRafter.Patches
@@ -17,6 +18,7 @@ namespace ThePlanetVRafter.Patches
     {
         private static readonly AccessTools.FieldRef<ActionTakeControl, InputActionReference>? s_SwitchLightsRef;
         private static readonly AccessTools.FieldRef<ActionTakeControl, VehicleShareData>? s_ShareDataRef;
+        private static readonly AccessTools.FieldRef<ActionTakeControl, VehicleEquipment>? s_VehicleEquipRef;
 
         static VehiclePatches()
         {
@@ -24,10 +26,11 @@ namespace ThePlanetVRafter.Patches
             {
                 s_SwitchLightsRef = AccessTools.FieldRefAccess<ActionTakeControl, InputActionReference>("_switchLights");
                 s_ShareDataRef = AccessTools.FieldRefAccess<ActionTakeControl, VehicleShareData>("_vehicleShareData");
+                s_VehicleEquipRef = AccessTools.FieldRefAccess<ActionTakeControl, VehicleEquipment>("_vehicleEquipment");
             }
             catch (Exception ex)
             {
-                Plugin.Logger.LogWarning($"[VehiclePatches] Failed to bind ActionTakeControl light fields: {ex.Message}");
+                Plugin.Logger.LogWarning($"[VehiclePatches] Failed to bind ActionTakeControl fields: {ex.Message}");
             }
         }
 
@@ -41,7 +44,26 @@ namespace ThePlanetVRafter.Patches
             if (__instance.enabled)
             {
                 VRVehicleController.NotifyDrivingActive(__instance);
+                RefreshDriveHints(__instance);
             }
+        }
+
+        [HarmonyPatch(typeof(ActionTakeControl), "OnUiWindowEvent")]
+        [HarmonyPostfix]
+        public static void ActionTakeControl_OnUiWindowEvent_Postfix(ActionTakeControl __instance, bool isOpen)
+        {
+            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || __instance == null || isOpen)
+                return;
+
+            RefreshDriveHints(__instance);
+        }
+
+        private static void RefreshDriveHints(ActionTakeControl control)
+        {
+            VehicleEquipment? equip = s_VehicleEquipRef != null ? s_VehicleEquipRef(control) : null;
+            bool hasLights = equip != null && equip.GetHasEquipment(DataConfig.EquipableType.MultiToolLight);
+            bool hasJetpack = equip != null && equip.GetHasEquipment(DataConfig.EquipableType.Jetpack);
+            VRDriveHintsAdapter.EnsureAndRefresh(hasLights, hasJetpack);
         }
 
         [HarmonyPatch(typeof(ActionTakeControl), "EmoteFinishedCallback")]
@@ -71,8 +93,8 @@ namespace ThePlanetVRafter.Patches
             if (!Plugin.IsVrEnabled || !VRManager.IsInitialized)
                 return true;
 
-            // Keep keyboard headlights toggle working while skipping flat-screen view switch & mouse-look camera overwrite
-            if (s_SwitchLightsRef != null && s_ShareDataRef != null)
+            // Only allow keyboard headlights toggle in DEBUG KBM override mode; VR uses Y button
+            if (VRInputManager.IsKbmInputAllowed && s_SwitchLightsRef != null && s_ShareDataRef != null)
             {
                 var lightAction = s_SwitchLightsRef(__instance);
                 var shareData = s_ShareDataRef(__instance);

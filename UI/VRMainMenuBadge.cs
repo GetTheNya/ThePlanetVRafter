@@ -50,20 +50,6 @@ namespace ThePlanetVRafter.UI
         private static readonly Color ColBtnUpdateHover = new Color(0.16f, 0.68f, 0.46f, 1.00f);
         private static readonly Color ColBtnPress = new Color(0.36f, 0.85f, 1.00f, 1.00f);
 
-        private static readonly string[] s_Tips =
-        {
-            "TIP: Pull Trigger on your OTHER hand in any menu to hand off the laser pointer.",
-            "TIP: Hold Grip + Trigger in inventory or storage to transfer an entire stack at once.",
-            "TIP: Click Active Grip on food, water, or oxygen in inventory to consume it.",
-            "TIP: Raise your offhand wrist to view oxygen, compass, Ti, objectives, and pinned recipes.",
-            "TIP: Bring your other hand near the wrist watch to tap tabs or swipe Vitals / Terra.",
-            "TIP: While building, hold Offhand Trigger + Right Stick Up/Down to adjust hologram distance.",
-            "TIP: In the Nomad Rover, press Y for headlights, X to unflip, and A for Rover jetpack.",
-            "TIP: Reopen Quick Setup or calibrate your height anytime from Options -> VR.",
-            "SENTINEL CORP: Reminder — falling meteors are not collectible resources.",
-            "SENTINEL CORP: Please refrain from deconstructing your own habitat while standing inside it."
-        };
-
         private GameObject? _canvasGo;
         private Canvas? _canvas;
         private RectTransform? _rectTransform;
@@ -415,7 +401,8 @@ namespace ThePlanetVRafter.UI
 
         private static string PickRandomTip()
         {
-            return s_Tips[UnityEngine.Random.Range(0, s_Tips.Length)];
+            string[] tips = VRControlBindingsRegistry.BuildMainMenuTips();
+            return tips.Length > 0 ? tips[UnityEngine.Random.Range(0, tips.Length)] : string.Empty;
         }
 
         private void RefreshUpdateBanner()

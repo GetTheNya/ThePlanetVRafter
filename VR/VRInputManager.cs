@@ -34,6 +34,21 @@ namespace ThePlanetVRafter.VR
         public static bool IsUiMode => CurrentState == VRInputState.UI_Menu;
         public static float ActiveSmoothTurnRatio { get; private set; }
 
+#if DEBUG
+        private static bool s_DebugKbmEnabled;
+#endif
+        public static bool IsKbmInputAllowed
+        {
+            get
+            {
+#if DEBUG
+                return s_DebugKbmEnabled;
+#else
+                return false;
+#endif
+            }
+        }
+
         // Cached zero-GC delegates & FieldRefs for locomotion, audio, and co-op sync
         private static Action<PlayerMovable, Vector2>? s_InputOnMove;
         private static Action<PlayerMovable, float>? s_InputOnJump;
@@ -109,12 +124,17 @@ namespace ThePlanetVRafter.VR
                 _instance = _managerGo.AddComponent<VRInputManager>();
             }
 
+            Patches.KbmInputBlockerPatch.SyncAllKnownAssets();
             _log.LogInfo("[VRInputManager] Initialized VR Input & Locomotion Manager.");
         }
 
         public static void Shutdown()
         {
             CurrentState = VRInputState.UI_Menu;
+#if DEBUG
+            s_DebugKbmEnabled = false;
+#endif
+            Patches.KbmInputBlockerPatch.RestoreAllInputAssets();
             if (_managerGo != null)
             {
                 Destroy(_managerGo);
@@ -198,6 +218,25 @@ namespace ThePlanetVRafter.VR
         private void Update()
         {
 #if DEBUG
+            if (VRManager.IsInitialized && !VRManager.IsShuttingDown && !VRManager.IsQuitting)
+            {
+                var kb = UnityEngine.InputSystem.Keyboard.current;
+                if (kb != null && kb.f10Key.wasPressedThisFrame)
+                {
+                    s_DebugKbmEnabled = !s_DebugKbmEnabled;
+                    Patches.KbmInputBlockerPatch.SyncAllKnownAssets();
+                    if (!s_DebugKbmEnabled)
+                    {
+                        ClearKbmResidualMotion();
+                    }
+                    _log?.LogInfo($"[VRInputManager] DEBUG KBM input {(s_DebugKbmEnabled ? "ENABLED" : "DISABLED")} (F10).");
+                    UI.VRWristHud.ShowTaskToast(
+                        "DEBUG KBM",
+                        s_DebugKbmEnabled ? "Keyboard & Mouse ENABLED (F10)" : "Keyboard & Mouse DISABLED (F10)",
+                        isComplete: !s_DebugKbmEnabled);
+                }
+            }
+
             if (Diagnostics.VROffsetCalibrator.IsActive)
                 return;
 #endif
@@ -379,6 +418,41 @@ namespace ThePlanetVRafter.VR
             VRTeleportController.CancelAim();
             _teleportCancelledUntilRelease = false;
         }
+
+#if DEBUG
+        private static void ClearKbmResidualMotion()
+        {
+            VRVehicleController.ClearDrivingInputs();
+
+            var dispatcher = VRGameContext.GetActiveDispatcher();
+            if (dispatcher == null)
+                return;
+
+            var movable = s_DispatcherMovableRef != null
+                ? s_DispatcherMovableRef(dispatcher)
+                : dispatcher.GetComponent<PlayerMovable>();
+            if (movable == null)
+                return;
+
+            var audio = s_DispatcherAudioRef != null
+                ? s_DispatcherAudioRef(dispatcher)
+                : dispatcher.GetComponent<PlayerAudio>();
+
+            var shareState = s_DispatcherShareStateRef != null
+                ? s_DispatcherShareStateRef(dispatcher)
+                : dispatcher.GetComponent<PlayerShareState>();
+
+            s_InputOnMove?.Invoke(movable, Vector2.zero);
+            if (audio != null) s_AudioInputOnMove?.Invoke(audio, Vector2.zero);
+
+            if (s_MovableRunActionRef != null) s_MovableRunActionRef(movable) = 0f;
+            if (s_MovableRunRawRef != null) s_MovableRunRawRef(movable) = 0f;
+            if (audio != null) s_AudioInputOnRun?.Invoke(audio, 0f);
+
+            s_InputOnJump?.Invoke(movable, 0f);
+            if (shareState != null) s_ShareStateInputOnJump?.Invoke(shareState, 0f);
+        }
+#endif
 
         private void HandleMenuButtons(bool buttonB, bool buttonX, bool leftMenu, bool rightStickClick)
         {

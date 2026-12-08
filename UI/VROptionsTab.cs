@@ -341,16 +341,6 @@ namespace ThePlanetVRafter.UI
             return result;
         }
 
-        private static GameObject CloneRow(GameObject template, Transform content, string name, float height = RowHeight)
-        {
-            var row = Instantiate(template, content, false);
-            row.name = name;
-            StripVanillaScripts(row);
-            row.SetActive(true);
-            EnsureRowLayout(row, height);
-            return row;
-        }
-
         private void AddSectionHeader(Transform content, GameObject? headerTemplate, string title)
         {
             if (headerTemplate == null)
@@ -753,7 +743,7 @@ namespace ThePlanetVRafter.UI
             }
         }
 
-        private static void FindTemplates(
+        internal static void FindTemplates(
             OptionsPanel panel,
             out GameObject? scrollTemplate,
             out GameObject? headerTemplate,
@@ -770,12 +760,12 @@ namespace ThePlanetVRafter.UI
             for (int t = 0; t < panel.tabsContent.Count; t++)
             {
                 var tabGo = panel.tabsContent[t];
-                if (tabGo == null) continue;
+                if (tabGo == null || tabGo.GetComponent<ControlsPanel>() != null) continue;
 
                 Transform? content = FindContentTransform(tabGo.transform);
                 if (content == null) continue;
 
-                if (scrollTemplate == null && tabGo.GetComponent<ControlsPanel>() == null)
+                if (scrollTemplate == null)
                 {
                     scrollTemplate = tabGo;
                 }
@@ -809,7 +799,7 @@ namespace ThePlanetVRafter.UI
             }
         }
 
-        private static Transform? FindContentTransform(Transform scrollView)
+        internal static Transform? FindContentTransform(Transform scrollView)
         {
             Transform? direct = scrollView.Find("Viewport/Content");
             if (direct != null)
@@ -827,7 +817,7 @@ namespace ThePlanetVRafter.UI
             }
         }
 
-        private static void EnsureScrollContentAutoSize(Transform content)
+        internal static void EnsureScrollContentAutoSize(Transform content)
         {
             if (!content.TryGetComponent<ContentSizeFitter>(out var fitter))
             {
@@ -837,7 +827,7 @@ namespace ThePlanetVRafter.UI
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
         }
 
-        private static void EnsureRowLayout(GameObject row, float height)
+        internal static void EnsureRowLayout(GameObject row, float height)
         {
             if (!row.TryGetComponent<LayoutElement>(out var le))
             {
@@ -847,7 +837,17 @@ namespace ThePlanetVRafter.UI
             le.preferredHeight = height;
         }
 
-        private static void StripVanillaScripts(GameObject root)
+        internal static GameObject CloneRow(GameObject template, Transform content, string name, float height = RowHeight)
+        {
+            var row = Instantiate(template, content, false);
+            row.name = name;
+            StripVanillaScripts(row);
+            row.SetActive(true);
+            EnsureRowLayout(row, height);
+            return row;
+        }
+
+        internal static void StripVanillaScripts(GameObject root)
         {
             var behaviours = root.GetComponentsInChildren<MonoBehaviour>(true);
             for (int i = behaviours.Length - 1; i >= 0; i--)
@@ -871,7 +871,7 @@ namespace ThePlanetVRafter.UI
             }
         }
 
-        private static TMP_Text? FindRowLabel(GameObject row, Transform? controlTransform)
+        internal static TMP_Text? FindRowLabel(GameObject row, Transform? controlTransform)
         {
             var texts = row.GetComponentsInChildren<TMP_Text>(true);
             for (int i = 0; i < texts.Length; i++)

@@ -112,6 +112,10 @@ namespace ThePlanetVRafter.UI
         private VRSetupButton? _btnUiHapticsOff;
         private TMP_Text? _hapticsIntensityText;
 
+        // Step 3 controls (Field Manual synced from VRControlBindingsRegistry)
+        private TMP_Text? _step3LeftBodyText;
+        private TMP_Text? _step3RightBodyText;
+
         public static void Initialize(ManualLogSource log)
         {
             _log = log;
@@ -455,6 +459,11 @@ namespace ThePlanetVRafter.UI
                 };
             }
 
+            if (_currentStep == 3)
+            {
+                RefreshStep3ControlsManual();
+            }
+
             RefreshInteractiveStates();
         }
 
@@ -484,6 +493,7 @@ namespace ThePlanetVRafter.UI
             {
                 VRConfig.DominantHand.Value = hand;
             }
+            RefreshStep3ControlsManual();
             RefreshInteractiveStates();
         }
 
@@ -1073,19 +1083,11 @@ namespace ThePlanetVRafter.UI
             var leftHdr = CreateText(leftCard.transform, "Hdr", "ON FOOT & MULTITOOL", 23f, TextAlignmentOptions.Left, ColAccent);
             SetTopLeftBox(leftHdr.rectTransform, 24f, 16f, colW - 48f, 32f);
 
-            string leftBody =
-                "Left Stick  —  Walk  (Click L3 = Sprint)\n" +
-                "Right Stick  —  Turn / Cycle Tool / Rotate Build\n" +
-                "Dominant Trigger  —  Mine / Harvest / Build\n" +
-                "Dominant Grip  —  Deconstruct / Cancel Build\n" +
-                "Offhand Grip  —  Teleport Arc (Hybrid mode)\n" +
-                "A  —  Jump / Hold for Jetpack\n" +
-                "B  —  Inventory / Back   |   X  —  Build Menu\n" +
-                "Y  —  Flashlight   |   Left Menu  —  Pause";
+            VRControlBindingsRegistry.BuildQuickFieldManualBodies(out string leftBody, out string rightBody);
 
-            var leftTxt = CreateText(leftCard.transform, "Body", leftBody, 20f, TextAlignmentOptions.TopLeft, ColTextMain);
-            SetTopLeftBox(leftTxt.rectTransform, 24f, 58f, colW - 48f, 286f);
-            leftTxt.textWrappingMode = TextWrappingModes.Normal;
+            _step3LeftBodyText = CreateText(leftCard.transform, "Body", leftBody, 20f, TextAlignmentOptions.TopLeft, ColTextMain);
+            SetTopLeftBox(_step3LeftBodyText.rectTransform, 24f, 58f, colW - 48f, 286f);
+            _step3LeftBodyText.textWrappingMode = TextWrappingModes.Normal;
 
             var rightCard = CreateImage(page.transform, "RightControls", s_PanelSprite, ColCardBg, raycastTarget: false);
             SetTopLeftBox(rightCard.rectTransform, 10f + colW + 20f, 66f, colW, 356f);
@@ -1093,19 +1095,9 @@ namespace ThePlanetVRafter.UI
             var rightHdr = CreateText(rightCard.transform, "Hdr", "VR FEATURES & ROVER", 23f, TextAlignmentOptions.Left, ColAccent);
             SetTopLeftBox(rightHdr.rectTransform, 24f, 16f, colW - 48f, 32f);
 
-            string rightBody =
-                "Raise Offhand Wrist  —  Holographic Watch\n" +
-                "   (Tap/swipe tabs with your other hand!)\n" +
-                "Offhand Trigger + R-Stick  —  Build Distance\n" +
-                "Grip + Trigger (UI)  —  Transfer Whole Stack\n" +
-                "Active Grip Click (UI)  —  Consume / Right-Click\n" +
-                "Nomad Rover:\n" +
-                "   R-Trigger Gas  |  L-Trigger Brake & Reverse\n" +
-                "   L-Stick Steer  |  A Jetpack  |  B Exit  |  Y Lights";
-
-            var rightTxt = CreateText(rightCard.transform, "Body", rightBody, 20f, TextAlignmentOptions.TopLeft, ColTextMain);
-            SetTopLeftBox(rightTxt.rectTransform, 24f, 58f, colW - 48f, 286f);
-            rightTxt.textWrappingMode = TextWrappingModes.Normal;
+            _step3RightBodyText = CreateText(rightCard.transform, "Body", rightBody, 20f, TextAlignmentOptions.TopLeft, ColTextMain);
+            SetTopLeftBox(_step3RightBodyText.rectTransform, 24f, 58f, colW - 48f, 286f);
+            _step3RightBodyText.textWrappingMode = TextWrappingModes.Normal;
 
             var sendOff = CreateImage(page.transform, "SendOff", s_WhiteSprite, ColHeaderBg, raycastTarget: false);
             SetTopLeftBox(sendOff.rectTransform, 10f, 440f, w - 20f, 94f);
@@ -1119,6 +1111,16 @@ namespace ThePlanetVRafter.UI
                 ColOk);
             SetTopLeftBox(sendOffTxt.rectTransform, 24f, 10f, w - 68f, 74f);
             sendOffTxt.textWrappingMode = TextWrappingModes.Normal;
+        }
+
+        private void RefreshStep3ControlsManual()
+        {
+            if (_step3LeftBodyText == null && _step3RightBodyText == null)
+                return;
+
+            VRControlBindingsRegistry.BuildQuickFieldManualBodies(out string leftBody, out string rightBody);
+            if (_step3LeftBodyText != null) _step3LeftBodyText.text = leftBody;
+            if (_step3RightBodyText != null) _step3RightBodyText.text = rightBody;
         }
 
         private VRSetupButton CreatePresetCard(
