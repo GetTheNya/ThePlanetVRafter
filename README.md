@@ -10,7 +10,7 @@ A full 6DOF VR mod for **The Planet Crafter**, built on OpenXR and BepInEx 5.
 <br clear="left"/>
 
 > [!NOTE]
-> This mod is in active development. Core 6DOF gameplay, astronaut gloves, VR UI, wrist HUD, comfort suite, rover driving, and haptics are working, while some stereo shader polish and co-op verification are still in progress (see [TODO.MD](TODO.MD)).
+> This mod is in active development. Core 6DOF gameplay, astronaut gloves, VR UI, wrist HUD, comfort suite, rover driving, and haptics are working, while some stereo shader polish and co-op verification are still in progress (see [TODO.MD](TODO.MD)). Not every game feature or screen has been tested in VR yet — see [Known Limitations](#known-limitations).
 
 | Interactive Wrist Watch & Gloves | Nomad Rover VR Cockpit |
 | :---: | :---: |
@@ -149,6 +149,7 @@ Run **`Uninstall_ThePlanetVRafter.bat`** inside your game folder to remove the m
 ## Known Limitations
 
 - **OpenXR MultiPass Rendering:** The mod enforces OpenXR MultiPass rendering because the game's built-in shaders do not include Single-Pass Instanced stereo variants.
+- **Not Every Feature Tested:** The core game works in VR, but not every feature, menu, or edge-case interaction has been verified. Some things may be rough, missing, or behave differently from flatscreen — bug reports help improve coverage.
 - **Visual Polish WIP:** Some complex stereo effects are still being refined.
 - **Co-op Multiplayer:** Core solo gameplay is the primary target right now; co-op avatar synchronization still needs further testing.
 
