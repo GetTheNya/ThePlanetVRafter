@@ -284,7 +284,7 @@ namespace ThePlanetVRafter.UI
         private static readonly string[] s_CompassDirs = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
         private static readonly string[] s_HudBaseHideNames =
         {
-            "Gauges", "UiGaugeToxic", "Position", "Crosshair",
+            "Gauges", "UiGaugeToxic", "UiGaugeDamages", "Position", "Crosshair",
             "LinesBorders", "Early Alpha", "Dev Branch", "Tool"
         };
         private static readonly string[] s_WorldStatusHideNames =
@@ -1117,22 +1117,20 @@ namespace ThePlanetVRafter.UI
                 }
             }
 
-            // 4. Toxic (shown only when active/non-zero)
-            var toxic = PlayerGaugeToxic.Instance;
+            // 4. Toxic / Environmental Damages (PlayerGaugeToxic was replaced by PlayerGaugeDamages)
             if (_toxicRow != null && _toxicFill != null && _toxicText != null)
             {
-                Slider? toxSlider = toxic != null ? toxic.gaugeSlider : null;
-                bool showToxic = toxSlider != null && toxSlider.value > 0.01f;
+                var gaugesHandler = VRGameContext.GetActivePlayer()?.GetPlayerGaugesHandler();
+                float dmgVal = gaugesHandler != null ? gaugesHandler.GetPlayerDamagesValue() : 0f;
+                bool showToxic = dmgVal > 0.01f;
                 if (_toxicRow.activeSelf != showToxic)
                     _toxicRow.SetActive(showToxic);
 
-                if (showToxic && toxSlider != null)
+                if (showToxic && gaugesHandler != null)
                 {
-                    float val = toxSlider.value;
-                    float max = Mathf.Max(1f, toxSlider.maxValue);
-                    _toxicFill.fillAmount = Mathf.Clamp01(val / max);
+                    _toxicFill.fillAmount = Mathf.Clamp01(gaugesHandler.GetDamagesRatio());
 
-                    int dispVal = Mathf.RoundToInt(val);
+                    int dispVal = Mathf.RoundToInt(dmgVal);
                     if (dispVal != _lastToxicDisplayed)
                     {
                         _lastToxicDisplayed = dispVal;

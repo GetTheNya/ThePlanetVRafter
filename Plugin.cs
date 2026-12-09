@@ -24,8 +24,9 @@ namespace ThePlanetVRafter
 
             Logger.LogInfo("========================================");
             Logger.LogInfo($" {MyPluginInfo.PLUGIN_NAME} v{MyPluginInfo.PLUGIN_VERSION}");
-            Logger.LogInfo(" Target: Meta Quest 3 / VDXR (OpenXR)");
             Logger.LogInfo("========================================");
+
+            Logger.LogInfo($"Game version: {UnityEngine.Application.version}");
 
             // Initialize BepInEx Configuration Manager
             VRConfig.Initialize(Config);

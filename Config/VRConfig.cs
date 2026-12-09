@@ -474,21 +474,21 @@ namespace ThePlanetVRafter.Config {
             MultitoolPositionOffset = config.Bind(
                 "Controllers",
                 "MultitoolPositionOffset",
-                new Vector3(0.0134f, -0.0401f, 0.0426f),
+                new Vector3(0.0095f, -0.0325f, 0.0345f),
                 new ConfigDescription("Local position offset for the detached multitool on the dominant controller (X is mirrored for Left hand).")
             );
 
             MultitoolRotationOffset = config.Bind(
                 "Controllers",
                 "MultitoolRotationOffset",
-                new Vector3(66.94f, 21.25f, 13.64f),
+                new Vector3(70.65f, 34.35f, 23.58f),
                 new ConfigDescription("Local Euler rotation offset for the detached multitool (Y and Z are mirrored for Left hand).")
             );
 
             MultitoolScale = config.Bind(
                 "Controllers",
                 "MultitoolScale",
-                0.906f,
+                0.830f,
                 new ConfigDescription("Uniform scale of the detached 6DOF multitool in VR.",
                     new AcceptableValueRange<float>(0.4f, 1.4f))
             );

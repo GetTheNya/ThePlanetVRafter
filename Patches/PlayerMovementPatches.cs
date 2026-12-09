@@ -199,15 +199,26 @@ namespace ThePlanetVRafter.Patches
             {
                 for (int i = 0; i < codes.Count - 1; i++)
                 {
-                    if (codes[i].Calls(s_CameraGetMain) && codes[i + 1].Calls(s_ComponentGetTransform))
+                    if (!codes[i].Calls(s_CameraGetMain))
+                        continue;
+
+                    int transformCallIndex = FindChainedTransformCall(codes, i);
+                    if (transformCallIndex < 0)
+                        continue;
+
+                    codes[i].opcode = OpCodes.Ldarg_0;
+                    codes[i].operand = null;
+                    codes[i + 1].opcode = OpCodes.Call;
+                    codes[i + 1].operand = s_GetMoveRefMethod;
+
+                    for (int j = i + 2; j <= transformCallIndex; j++)
                     {
-                        codes[i].opcode = OpCodes.Ldarg_0;
-                        codes[i].operand = null;
-                        codes[i + 1].opcode = OpCodes.Call;
-                        codes[i + 1].operand = s_GetMoveRefMethod;
-                        patched = true;
-                        break;
+                        codes[j].opcode = OpCodes.Nop;
+                        codes[j].operand = null;
                     }
+
+                    patched = true;
+                    break;
                 }
             }
 
@@ -221,6 +232,32 @@ namespace ThePlanetVRafter.Patches
             }
 
             return codes;
+        }
+
+        private static int FindChainedTransformCall(List<CodeInstruction> codes, int cameraMainIndex)
+        {
+            int maxLookahead = Math.Min(codes.Count - 1, cameraMainIndex + 8);
+            for (int j = cameraMainIndex + 1; j <= maxLookahead; j++)
+            {
+                if (codes[j].Calls(s_ComponentGetTransform))
+                {
+                    return j;
+                }
+
+                OpCode op = codes[j].opcode;
+                if (op != OpCodes.Dup &&
+                    op != OpCodes.Pop &&
+                    op != OpCodes.Ldnull &&
+                    op != OpCodes.Brtrue &&
+                    op != OpCodes.Brtrue_S &&
+                    op != OpCodes.Br &&
+                    op != OpCodes.Br_S)
+                {
+                    break;
+                }
+            }
+
+            return -1;
         }
 
         public static void Prefix(PlayerMovable __instance)

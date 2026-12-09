@@ -496,9 +496,9 @@ namespace ThePlanetVRafter.UI
 
             // Wing Header: Mod Title + Version + Author
 #if DEBUG
-            string titleStr = $"THE PLANET VRAFTER  v{MyPluginInfo.PLUGIN_VERSION} [DBG]";
+            string titleStr = $"THE PLANET VRAFTER  v{MyPluginInfo.PLUGIN_VERSION} [DBG] Game: v{UnityEngine.Application.version}";
 #else
-            string titleStr = $"THE PLANET VRAFTER  v{MyPluginInfo.PLUGIN_VERSION}";
+            string titleStr = $"THE PLANET VRAFTER  v{MyPluginInfo.PLUGIN_VERSION} Game: v{UnityEngine.Application.version}";
 #endif
             var titleTxt = VRUiOverlayPrimitives.CreateText(
                 _canvasGo.transform,
