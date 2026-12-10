@@ -187,6 +187,7 @@ namespace ThePlanetVRafter.UI
                 VRMenuAnchorManager.OnSceneLoaded();
                 VRPopupDepthManager.OnSceneLoaded();
                 VRSaveDeleteModal.OnSceneLoaded();
+                VRUpdateChangelogPopup.OnSceneLoaded();
                 _pendingCandidates.Clear();
             }
             else
@@ -382,6 +383,7 @@ namespace ThePlanetVRafter.UI
             VRPauseWing.Recenter();
             VRVirtualKeyboard.Recenter();
             VRSaveDeleteModal.Recenter();
+            VRUpdateChangelogPopup.Recenter();
             VRPopupDepthManager.RefreshActivePopups();
         }
     }

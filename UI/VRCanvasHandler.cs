@@ -246,7 +246,7 @@ namespace ThePlanetVRafter.UI
                 return;
             }
 
-            if (VRSetupWizard.IsOpen || VRGameVersionWarning.IsOpen)
+            if (VRSetupWizard.IsOpen || VRGameVersionWarning.IsOpen || VRUpdateChangelogPopup.IsOpen)
             {
                 if (_canvas.enabled)
                 {

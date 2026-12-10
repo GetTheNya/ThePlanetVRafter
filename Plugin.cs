@@ -105,6 +105,7 @@ namespace ThePlanetVRafter
             VRSetupWizard.Initialize(Logger);
             VRUpdateChecker.Initialize(Logger);
             VRMainMenuBadge.Initialize(Logger);
+            VRUpdateChangelogPopup.Initialize(Logger);
             VRMainMenuWing.Initialize(Logger);
             VRPauseWing.Initialize(Logger);
             VRMainMenuEnvironment.Initialize(Logger);
@@ -138,6 +139,7 @@ namespace ThePlanetVRafter
             VRPauseWing.Shutdown();
             VRMainMenuWing.Shutdown();
             VRMainMenuBadge.Shutdown();
+            VRUpdateChangelogPopup.Shutdown();
             VRUpdateChecker.Shutdown();
             VRGameVersionWarning.Shutdown();
             VRSetupWizard.Shutdown();

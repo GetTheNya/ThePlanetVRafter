@@ -461,6 +461,15 @@ namespace ThePlanetVRafter.VR
                 return;
             }
 
+            if (UI.VRUpdateChangelogPopup.IsOpen)
+            {
+                if (buttonB && !_prevButtonB)
+                {
+                    UI.VRUpdateChangelogPopup.Close();
+                }
+                return;
+            }
+
             if (UI.VRSetupWizard.IsOpen)
             {
                 if (buttonB && !_prevButtonB)

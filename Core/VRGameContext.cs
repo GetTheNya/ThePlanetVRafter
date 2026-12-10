@@ -106,6 +106,9 @@ namespace ThePlanetVRafter.Core
             if (VRGameVersionWarning.IsOpen)
                 return true;
 
+            if (VRUpdateChangelogPopup.IsOpen)
+                return true;
+
             if (VRSetupWizard.IsOpen)
                 return true;
 

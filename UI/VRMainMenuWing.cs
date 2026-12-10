@@ -150,6 +150,7 @@ namespace ThePlanetVRafter.UI
                               !VRCanvasHandler.IsVideoPlaying &&
                               !VRGameVersionWarning.IsOpen &&
                               !VRSetupWizard.IsOpen &&
+                              !VRUpdateChangelogPopup.IsOpen &&
                               VRCameraController.ActiveRig != null &&
                               hasStand;
 

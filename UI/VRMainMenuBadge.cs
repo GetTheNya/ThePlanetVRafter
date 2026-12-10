@@ -48,6 +48,8 @@ namespace ThePlanetVRafter.UI
 #endif
         private static readonly Color ColBtnUpdate = new Color(0.10f, 0.48f, 0.32f, 0.96f);
         private static readonly Color ColBtnUpdateHover = new Color(0.16f, 0.68f, 0.46f, 1.00f);
+        private static readonly Color ColBtnChangelog = new Color(0.10f, 0.34f, 0.52f, 0.96f);
+        private static readonly Color ColBtnChangelogHover = new Color(0.16f, 0.50f, 0.72f, 1.00f);
         private static readonly Color ColBtnPress = new Color(0.36f, 0.85f, 1.00f, 1.00f);
 
         private GameObject? _canvasGo;
@@ -61,6 +63,7 @@ namespace ThePlanetVRafter.UI
         private TMP_Text? _statusText;
         private GameObject? _updateBtnGo;
         private TMP_Text? _updateBtnLabel;
+        private GameObject? _changelogBtnGo;
 
         private TMP_FontAsset? _appliedFont;
         private Material? _fontMaterial;
@@ -187,6 +190,7 @@ namespace ThePlanetVRafter.UI
                               !VRCanvasHandler.IsVideoPlaying &&
                               !VRGameVersionWarning.IsOpen &&
                               !VRSetupWizard.IsOpen &&
+                              !VRUpdateChangelogPopup.IsOpen &&
                               VRCameraController.ActiveRig != null &&
                               hasStand;
 
@@ -408,7 +412,7 @@ namespace ThePlanetVRafter.UI
 
         private void RefreshUpdateBanner()
         {
-            if (_statusText == null || _updateBtnGo == null || _updateBtnLabel == null)
+            if (_statusText == null || _updateBtnGo == null || _updateBtnLabel == null || _changelogBtnGo == null)
                 return;
 
             // Priority 1: Broken/incomplete mod installation warning
@@ -416,6 +420,7 @@ namespace ThePlanetVRafter.UI
             if (assetError != null)
             {
                 _updateBtnGo.SetActive(false);
+                _changelogBtnGo.SetActive(false);
                 _statusText.gameObject.SetActive(true);
                 _statusText.color = ColError;
                 _statusText.text = assetError;
@@ -428,12 +433,14 @@ namespace ThePlanetVRafter.UI
             {
                 _statusText.gameObject.SetActive(false);
                 _updateBtnGo.SetActive(true);
-                _updateBtnLabel.text = $"NEW VERSION: v{VRUpdateChecker.LatestVersion}  —  OPEN GITHUB";
+                _changelogBtnGo.SetActive(true);
+                _updateBtnLabel.text = $"NEW VERSION: v{VRUpdateChecker.LatestVersion}";
                 return;
             }
 
             // Priority 3: All good -> random VR tip
             _updateBtnGo.SetActive(false);
+            _changelogBtnGo.SetActive(false);
             _statusText.gameObject.SetActive(true);
             _statusText.color = ColTextDim;
             _statusText.text = string.IsNullOrEmpty(_currentTip) ? PickRandomTip() : _currentTip;
@@ -446,6 +453,11 @@ namespace ThePlanetVRafter.UI
             {
                 _updateBtnLabel.text = "OPENED IN DESKTOP BROWSER";
             }
+        }
+
+        private void OnOpenChangelogClicked()
+        {
+            VRUpdateChangelogPopup.Open();
         }
 
         private void TryApplyGameFont()
@@ -601,6 +613,13 @@ namespace ThePlanetVRafter.UI
             _statusText.fontSizeMin = 15f;
             _statusText.fontSizeMax = 19f;
 
+            const float updateBtnTop = 28f;
+            const float updateBtnHeight = 84f;
+            const float btnGap = 12f;
+            const float btnWidthTotal = CanvasWidth - 44f - 32f;
+            float updateBtnWidth = Mathf.Round(btnWidthTotal * 0.60f);
+            float changelogBtnWidth = btnWidthTotal - updateBtnWidth - btnGap;
+
             var btn = VRUiOverlayPrimitives.CreateButton(
                 bottomCard.transform,
                 "BtnUpdate",
@@ -613,10 +632,37 @@ namespace ThePlanetVRafter.UI
                 ColBtnPress,
                 out var updateLabel,
                 ColTextMain);
-            VRUiOverlayPrimitives.StretchFill((RectTransform)btn.transform, 16f, 28f, 16f, 28f);
+            VRUiOverlayPrimitives.SetTopLeftBox((RectTransform)btn.transform, 16f, updateBtnTop, updateBtnWidth, updateBtnHeight);
             _updateBtnGo = btn.gameObject;
             _updateBtnLabel = (TMP_Text)updateLabel;
+            updateLabel.enableAutoSizing = true;
+            updateLabel.fontSizeMin = 13f;
+            updateLabel.fontSizeMax = 20f;
             _updateBtnGo.SetActive(false);
+
+            var changelogBtn = VRUiOverlayPrimitives.CreateButton(
+                bottomCard.transform,
+                "BtnChangelog",
+                "CHANGELOG",
+                19f,
+                OnOpenChangelogClicked,
+                _panelMaterial,
+                ColBtnChangelog,
+                ColBtnChangelogHover,
+                ColBtnPress,
+                out var changelogLabel,
+                ColTextMain);
+            VRUiOverlayPrimitives.SetTopLeftBox(
+                (RectTransform)changelogBtn.transform,
+                16f + updateBtnWidth + btnGap,
+                updateBtnTop,
+                changelogBtnWidth,
+                updateBtnHeight);
+            changelogLabel.enableAutoSizing = true;
+            changelogLabel.fontSizeMin = 13f;
+            changelogLabel.fontSizeMax = 19f;
+            _changelogBtnGo = changelogBtn.gameObject;
+            _changelogBtnGo.SetActive(false);
 
             VRGameContext.SetLayerRecursively(_canvasGo, uiLayer);
             _canvasGo.SetActive(false);
