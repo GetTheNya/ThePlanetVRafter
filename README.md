@@ -35,13 +35,14 @@ A full 6DOF VR mod for **The Planet Crafter**, built on OpenXR and BepInEx 5.
 - **OpenXR Haptic Feedback** — Tactile feedback for mining, deconstructing, jetpack thrust, rover driving, UI interactions, impacts, and low-oxygen warnings.
 - **Desktop Monitor VR Mirror & Status Badge** — Clean left-eye VR mirror on your desktop monitor for OBS recording/streaming, plus a main menu status badge displaying mod version, active OpenXR headset/resolution/refresh rate, and GitHub release update alerts.
 - **In-Game VR Settings** — Tweak VR options live under **Options → VR** without manually editing config files.
+- **Game Version Check** — A startup pop-up warns you if your game version doesn't match the version The Planet VRafter supports: either the mod needs an update for a newer game build, or the game needs to be updated to match the mod.
 
 ---
 
 ## Current Status
 
 - **Mod version:** latest release — see [Releases](../../releases)
-- **The Planet Crafter:** Steam / GOG (PC). The exact game build is not tracked — if a game update breaks the mod, check [Releases](../../releases) for a fix.
+- **The Planet Crafter:** **2.206** (Steam / GOG, PC). If your game version doesn't match, the mod shows a warning at startup — check [Releases](../../releases) for a compatible mod update, or update the game if it is older than the mod build.
 - **VR runtime:** OpenXR — tested with **Steam Link (OpenXR)** and **Virtual Desktop VDXR**, both wireless. Other OpenXR runtimes may work but are untested.
 - **State:** actively maintained while there is interest.
 
@@ -179,6 +180,7 @@ Please check [Troubleshooting](#troubleshooting) and [Known Limitations](#known-
 - **Game launches on flatscreen instead of VR:** Make sure you launch via `Run_PlanetCrafter_VR.bat` or pass `-vr` (`--vr` / `/vr`) in Steam Launch Options, and that your OpenXR runtime is active. You can also change `RequireVrFlag` in the config file if you want VR to start automatically.
 - **Wrong eye height or offset seated position:** Open **Options → VR** and press **Recenter View** or **Calibrate Height** (or switch between **Seated** and **Standing** mode).
 - **Screen fades to black with `STEP BACK`:** That is the **Geometry Occlusion Guard** triggering when your physical head clips into a wall or terrain — step back or recenter your view.
+- **Controllers, UI laser, multitool, rover, or position feels off:** Open **Options → VR** and press **Reset Offsets** to restore all calibration offsets to their defaults.
 - **Advanced configuration:** All settings (including fine-tuning values like `VrDragThreshold`, `CursorColor`, `DisableDepthOfField`, and custom multitool offsets) are stored in `BepInEx/config/com.getthenya.theplanetvrafter.cfg`.
 
 ---
@@ -202,6 +204,8 @@ Please check [Troubleshooting](#troubleshooting) and [Known Limitations](#known-
    ```bash
    dotnet build -c Release -p:GameDir="C:\Path\To\The Planet Crafter"
    ```
+
+   When testing a new game build, also update `ModSupportedGameVersion` in `ThePlanetVRafter.csproj` (or pass `-p:ModSupportedGameVersion=<tested-game-version>`) so the in-game compatibility warning matches the build you actually tested.
 
 3. Or create a ready-to-install zip in `dist/`:
    - **Windows:**

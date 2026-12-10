@@ -2,6 +2,24 @@
 
 All notable changes to **Planet VRafter** are documented in this file.
 
+## [0.4.0]
+
+Updated for **The Planet Crafter 2.206**. This release keeps The Planet VRafter working after the game's latest patch, adds a quick way to reset your calibration offsets, and warns you when your game version doesn't match the one the mod was built for.
+
+### Added
+- **In-headset changelog** — when a newer version is available, the main-menu badge now shows a **CHANGELOG** button next to **NEW VERSION**.
+- **Reset Offsets** option in **Options → VR** — resets all offset calibrations (controllers, multitool, and rover seat placement) back to their defaults in one click. Only the offsets are reset — the rest of your VR settings are left untouched.
+- **Game version warning** — a pop-up now appears on startup if your game version doesn't match the version The Planet VRafter supports. If the game has updated, it lets you know the mod may need an update; if the game is older than the mod build, it asks you to update the game.
+- The game version is now shown in the log and on the main-menu badge, so it's easy to check and include in a bug report.
+
+### Fixed
+- Environmental damage now appears correctly on the wrist HUD. The game replaced its old toxic gauge with a new damage gauge, and The Planet VRafter now reads the new one.
+- Fixed camera and movement glitches that could appear after the 2.206 update.
+- Recalibrated the default multitool alignment for the updated game.
+
+### Changed
+- Updated for game version 2.206.
+
 ## [0.3.0]
 
 A big immersion and usability update: real astronaut hands, a rebuilt 360° main
