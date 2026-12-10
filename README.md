@@ -42,7 +42,7 @@ A full 6DOF VR mod for **The Planet Crafter**, built on OpenXR and BepInEx 5.
 ## Current Status
 
 - **Mod version:** latest release — see [Releases](../../releases)
-- **The Planet Crafter:** **2.206** (Steam / GOG, PC). If your game version doesn't match, the mod shows a warning at startup — check [Releases](../../releases) for a compatible mod update, or update the game if it is older than the mod build.
+- **The Planet Crafter:** **2.208** (Steam / GOG, PC). If your game version doesn't match, the mod shows a warning at startup — check [Releases](../../releases) for a compatible mod update, or update the game if it is older than the mod build.
 - **VR runtime:** OpenXR — tested with **Steam Link (OpenXR)** and **Virtual Desktop VDXR**, both wireless. Other OpenXR runtimes may work but are untested.
 - **State:** actively maintained while there is interest.
 

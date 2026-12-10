@@ -11,7 +11,7 @@
 
     <!-- Version & GitHub repo (auto-populated from GitHub Actions tag push or -p:Version=...) -->
     <ModDefaultVersion>0.1.0</ModDefaultVersion>
-    <ModSupportedGameVersion Condition="'$(ModSupportedGameVersion)' == ''">2.206</ModSupportedGameVersion>
+    <ModSupportedGameVersion Condition="'$(ModSupportedGameVersion)' == ''">2.208</ModSupportedGameVersion>
     <ModGitHubRepo Condition="'$(ModGitHubRepo)' == '' And '$(GITHUB_REPOSITORY)' != ''">$(GITHUB_REPOSITORY)</ModGitHubRepo>
     <ModGitHubRepo Condition="'$(ModGitHubRepo)' == ''">GetTheNya/ThePlanetVRafter</ModGitHubRepo>
     <ModVersion Condition="'$(ModVersion)' == '' And '$(Version)' != ''">$(Version)</ModVersion>

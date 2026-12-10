@@ -2,6 +2,13 @@
 
 All notable changes to **Planet VRafter** are documented in this file.
 
+## [0.4.1]
+
+Compatibility update for **The Planet Crafter 2.208**. The game's 2.208 patch only changed DLC-related content, so no mod code changes were required — The Planet VRafter builds and runs normally on 2.208, and all existing VR features should work just as before.
+
+### Changed
+- Updated for game version 2.208. This is a compatibility-only release; gameplay, controls, and VR features are unchanged.
+
 ## [0.4.0]
 
 Updated for **The Planet Crafter 2.206**. This release keeps The Planet VRafter working after the game's latest patch, adds a quick way to reset your calibration offsets, and warns you when your game version doesn't match the one the mod was built for.
