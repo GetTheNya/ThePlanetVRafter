@@ -45,8 +45,11 @@ namespace ThePlanetVRafter.UI
         private TMP_Text? _updateStatusLabel;
         private TMP_Text? _updateBtnLabel;
         private TMP_Text? _githubBtnLabel;
+        private TMP_Text? _resetCalibrationBtnLabel;
+        private float _resetCalibrationConfirmUntil;
 
         private const float SliderSaveDebounceSeconds = 0.4f;
+        private const float ResetCalibrationConfirmSeconds = 6f;
         private const float RowHeight = 96f;
 #if DEBUG
         private const string BuildFlavorTag = " [DEBUG]";
@@ -74,6 +77,11 @@ namespace ThePlanetVRafter.UI
             if (_hasUnsavedSliderChanges && Time.unscaledTime >= _nextSaveTime)
             {
                 FlushConfigSave();
+            }
+
+            if (_resetCalibrationConfirmUntil > 0f && Time.unscaledTime >= _resetCalibrationConfirmUntil)
+            {
+                CancelResetCalibrationConfirm();
             }
         }
 
@@ -182,6 +190,8 @@ namespace ThePlanetVRafter.UI
                 "VR Quick Setup Wizard",
                 "Launch",
                 () => VRSetupWizard.Open(isFirstRun: false, onClosed: SyncAllControlsFromConfig));
+
+            AddResetCalibrationRow(content, dropdownTemplate ?? sliderTemplate ?? toggleTemplate, buttonTemplate);
 
             var options = CollectTaggedOptions();
             string? currentCategory = null;
@@ -627,6 +637,50 @@ namespace ThePlanetVRafter.UI
                 btn.interactable = true;
                 btn.onClick = new Button.ButtonClickedEvent();
                 btn.onClick.AddListener(() => onClick());
+            }
+        }
+
+        private void AddResetCalibrationRow(Transform content, GameObject? rowTemplate, GameObject buttonTemplate)
+        {
+            if (rowTemplate == null)
+                return;
+
+            AddActionButtonRow(
+                content,
+                rowTemplate,
+                buttonTemplate,
+                "Calibration Offsets",
+                "Reset to Defaults",
+                OnResetCalibrationClicked,
+                out _,
+                out _resetCalibrationBtnLabel);
+        }
+
+        private void OnResetCalibrationClicked()
+        {
+            // Two-step confirmation so a stray laser click can't wipe a hand-tuned setup.
+            if (_resetCalibrationConfirmUntil <= 0f)
+            {
+                _resetCalibrationConfirmUntil = Time.unscaledTime + ResetCalibrationConfirmSeconds;
+                if (_resetCalibrationBtnLabel != null)
+                {
+                    _resetCalibrationBtnLabel.text = "Confirm Reset";
+                }
+                return;
+            }
+
+            CancelResetCalibrationConfirm();
+            VRConfig.ResetCalibrationOffsets();
+            SyncAllControlsFromConfig();
+            Plugin.Logger.LogInfo("[VROptionsTab] Calibration offsets reset to defaults (controllers, multitool, rover seat).");
+        }
+
+        private void CancelResetCalibrationConfirm()
+        {
+            _resetCalibrationConfirmUntil = 0f;
+            if (_resetCalibrationBtnLabel != null)
+            {
+                _resetCalibrationBtnLabel.text = "Reset to Defaults";
             }
         }
 

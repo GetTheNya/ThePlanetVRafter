@@ -568,5 +568,49 @@ namespace ThePlanetVRafter.Config {
                     new VRUiOption("VR Comfort", "Teleport Blink Fade", 235))
             );
         }
+
+        /// <summary>
+        /// Restores every calibration offset (controller model, detached multitool, rover seat)
+        /// to the default value it was bound with, then writes the config once.
+        /// All of these entries are read every frame, so the new values apply immediately.
+        /// </summary>
+        public static void ResetCalibrationOffsets() {
+            ConfigFile? file = File;
+            bool prevAutoSave = file != null && file.SaveOnConfigSet;
+            if (file != null) {
+                file.SaveOnConfigSet = false;
+            }
+
+            try {
+                ControllerPositionOffset.Value = GetDefault(ControllerPositionOffset);
+                ControllerRotationOffset.Value = GetDefault(ControllerRotationOffset);
+                MultitoolPositionOffset.Value = GetDefault(MultitoolPositionOffset);
+                MultitoolRotationOffset.Value = GetDefault(MultitoolRotationOffset);
+                MultitoolScale.Value = GetDefault(MultitoolScale);
+                VehicleSeatHeightOffset.Value = GetDefault(VehicleSeatHeightOffset);
+                VehicleSeatForwardOffset.Value = GetDefault(VehicleSeatForwardOffset);
+            }
+            finally {
+                if (file != null) {
+                    file.SaveOnConfigSet = prevAutoSave;
+                }
+            }
+
+#if DEBUG
+            // Drop live calibration overrides from the debug calibrator so the defaults win.
+            Diagnostics.VROffsetCalibrator.ClearSessionOverrides();
+#endif
+
+            try {
+                file?.Save();
+            }
+            catch (System.Exception ex) {
+                Plugin.Logger.LogWarning($"[VRConfig] Failed saving config after calibration reset: {ex.Message}");
+            }
+        }
+
+        private static T GetDefault<T>(ConfigEntry<T> entry) {
+            return entry.DefaultValue is T value ? value : entry.Value;
+        }
     }
 }

@@ -57,6 +57,30 @@ namespace ThePlanetVRafter.Diagnostics
 
         public static bool IsActive => _instance != null && _instance._active;
         public static bool HasSessionOverrides => _instance != null && _instance._hasSessionOverrides;
+
+        /// <summary>
+        /// Drops the in-memory calibration overrides so the offsets from the config file apply again.
+        /// Used by the "Reset Calibration Offsets" button in the VR options tab.
+        /// </summary>
+        public static void ClearSessionOverrides()
+        {
+            if (_instance == null)
+                return;
+
+            if (_instance._active)
+            {
+                _instance.SetActive(false);
+            }
+
+            _instance._hasSessionOverrides = false;
+            for (int i = 0; i < _instance._states.Length; i++)
+            {
+                _instance._states[i].Initialized = false;
+            }
+
+            _log?.LogInfo("[VROffsetCalibrator] Session overrides cleared.");
+        }
+
         public static bool ForceShowControllers => _instance != null && _instance._active && _instance._showControllers;
         public static bool ShowMultitool => !IsActive || _instance!._selected == TargetKind.Multitool;
         public static bool ShowWristWatch => !IsActive || _instance!._selected == TargetKind.WristWatch;
