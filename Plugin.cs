@@ -27,6 +27,7 @@ namespace ThePlanetVRafter
             Logger.LogInfo("========================================");
 
             Logger.LogInfo($"Game version: {UnityEngine.Application.version}");
+            Logger.LogInfo($"Supported game version: {MyPluginInfo.SUPPORTED_GAME_VERSION}");
 
             // Initialize BepInEx Configuration Manager
             VRConfig.Initialize(Config);
@@ -100,6 +101,7 @@ namespace ThePlanetVRafter
 #endif
             VRWristHud.Initialize(Logger);
             VRVirtualKeyboard.Initialize(Logger);
+            VRGameVersionWarning.Initialize(Logger);
             VRSetupWizard.Initialize(Logger);
             VRUpdateChecker.Initialize(Logger);
             VRMainMenuBadge.Initialize(Logger);
@@ -137,6 +139,7 @@ namespace ThePlanetVRafter
             VRMainMenuWing.Shutdown();
             VRMainMenuBadge.Shutdown();
             VRUpdateChecker.Shutdown();
+            VRGameVersionWarning.Shutdown();
             VRSetupWizard.Shutdown();
             VRVirtualKeyboard.Shutdown();
             VRWristHud.Shutdown();

@@ -185,6 +185,7 @@ namespace ThePlanetVRafter.UI
 
             bool shouldShow = VRUIManager.IsIntroScene &&
                               !VRCanvasHandler.IsVideoPlaying &&
+                              !VRGameVersionWarning.IsOpen &&
                               !VRSetupWizard.IsOpen &&
                               VRCameraController.ActiveRig != null &&
                               hasStand;

@@ -287,7 +287,7 @@ namespace ThePlanetVRafter.Patches
         [HarmonyPostfix]
         private static void UpdatePostfix(UiWindowMap __instance)
         {
-            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || VRSetupWizard.IsOpen)
+            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || VRSetupWizard.IsOpen || VRGameVersionWarning.IsOpen)
                 return;
 
             GameObject? cameraView = __instance.cameraView;

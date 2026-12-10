@@ -261,6 +261,7 @@ namespace ThePlanetVRafter.UI
             // Auto-open once before the Main Menu when CompletedSetupVersion < CurrentSetupVersion
             if (!_isOpen &&
                 !_autoOpenTriggeredThisSession &&
+                !VRGameVersionWarning.IsOpen &&
                 VRUIManager.IsIntroScene &&
                 VRConfig.CompletedSetupVersion != null &&
                 VRConfig.CompletedSetupVersion.Value < CurrentSetupVersion)

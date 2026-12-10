@@ -456,6 +456,11 @@ namespace ThePlanetVRafter.VR
 
         private void HandleMenuButtons(bool buttonB, bool buttonX, bool leftMenu, bool rightStickClick)
         {
+            if (UI.VRGameVersionWarning.IsOpen)
+            {
+                return;
+            }
+
             if (UI.VRSetupWizard.IsOpen)
             {
                 if (buttonB && !_prevButtonB)

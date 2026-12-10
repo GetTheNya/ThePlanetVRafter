@@ -582,6 +582,7 @@ namespace ThePlanetVRafter.UI
 
             if (!hasAnchor ||
                 VRCanvasHandler.IsVideoPlaying ||
+                VRGameVersionWarning.IsOpen ||
                 VRSetupWizard.IsOpen ||
                 VRVirtualKeyboard.IsVisible ||
                 VRSaveDeleteModal.IsOpen)

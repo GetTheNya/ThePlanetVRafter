@@ -240,7 +240,23 @@ namespace ThePlanetVRafter.UI
             EventSystem? currentEs = EventSystem.current;
             PointerEventData? probePointerData = currentEs != null ? GetOrCreateProbePointerData(currentEs) : null;
 
-            if (VRSetupWizard.IsOpen && VRSetupWizard.ActiveCanvas != null)
+            if (VRGameVersionWarning.IsOpen && VRGameVersionWarning.ActiveCanvas != null)
+            {
+                EvaluateCanvasHit(
+                    ray,
+                    VRGameVersionWarning.ActiveCanvas,
+                    VRGameVersionWarning.ActiveRectTransform,
+                    VRGameVersionWarning.ActiveRaycaster,
+                    probePointerData,
+                    hasActiveContent: true,
+                    ref hitCanvas,
+                    ref closestDist,
+                    ref bestHitWorld,
+                    ref fallbackHitCanvas,
+                    ref fallbackClosestDist,
+                    ref fallbackHitWorld);
+            }
+            else if (VRSetupWizard.IsOpen && VRSetupWizard.ActiveCanvas != null)
             {
                 EvaluateCanvasHit(
                     ray,

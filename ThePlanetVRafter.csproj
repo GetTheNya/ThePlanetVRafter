@@ -11,6 +11,7 @@
 
     <!-- Version & GitHub repo (auto-populated from GitHub Actions tag push or -p:Version=...) -->
     <ModDefaultVersion>0.1.0</ModDefaultVersion>
+    <ModSupportedGameVersion Condition="'$(ModSupportedGameVersion)' == ''">2.206</ModSupportedGameVersion>
     <ModGitHubRepo Condition="'$(ModGitHubRepo)' == '' And '$(GITHUB_REPOSITORY)' != ''">$(GITHUB_REPOSITORY)</ModGitHubRepo>
     <ModGitHubRepo Condition="'$(ModGitHubRepo)' == ''">GetTheNya/ThePlanetVRafter</ModGitHubRepo>
     <ModVersion Condition="'$(ModVersion)' == '' And '$(Version)' != ''">$(Version)</ModVersion>
@@ -137,6 +138,7 @@
       <_PluginInfoLines Include="        public const string PLUGIN_GUID = &quot;com.getthenya.theplanetvrafter&quot;%3B" />
       <_PluginInfoLines Include="        public const string PLUGIN_NAME = &quot;The Planet VRafter&quot;%3B" />
       <_PluginInfoLines Include="        public const string PLUGIN_VERSION = &quot;$(ModVersion)&quot;%3B" />
+      <_PluginInfoLines Include="        public const string SUPPORTED_GAME_VERSION = &quot;$(ModSupportedGameVersion)&quot;%3B" />
       <_PluginInfoLines Include="        public const string GITHUB_REPO = &quot;$(ModGitHubRepo)&quot;%3B" />
       <_PluginInfoLines Include="    }" />
       <_PluginInfoLines Include="}" />

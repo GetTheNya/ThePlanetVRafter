@@ -294,6 +294,7 @@ namespace ThePlanetVRafter.UI
             if (VRManager.IsShuttingDown ||
                 VRManager.IsQuitting ||
                 !VRUIManager.IsIntroScene ||
+                VRGameVersionWarning.IsOpen ||
                 VRSetupWizard.IsOpen ||
                 VRCanvasHandler.IsVideoPlaying ||
                 _targetDisplayer == null ||

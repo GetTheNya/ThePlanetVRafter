@@ -103,6 +103,9 @@ namespace ThePlanetVRafter.Core
 
         public static bool IsAnyWindowOrMenuOpen()
         {
+            if (VRGameVersionWarning.IsOpen)
+                return true;
+
             if (VRSetupWizard.IsOpen)
                 return true;
 

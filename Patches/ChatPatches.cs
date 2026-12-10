@@ -63,7 +63,7 @@ namespace ThePlanetVRafter.Patches
 
         public static void ToggleChatFromVr()
         {
-            if (VRUIManager.IsIntroScene || VRSetupWizard.IsOpen)
+            if (VRUIManager.IsIntroScene || VRSetupWizard.IsOpen || VRGameVersionWarning.IsOpen)
                 return;
 
             var wh = Managers.GetManager<WindowsHandler>();
