@@ -150,6 +150,8 @@ namespace ThePlanetVRafter.Patches
         private static float s_SmoothedPitch;
         private static bool s_WasSwimming;
         private static float s_WaterEntryVelY;
+        private static Vector3 s_PrefixPosition;
+        private static bool s_PrefixPositionValid;
         public static float LastArtificialHorizSpeed { get; private set; }
 
         static PlayerMovableDirectionPatch()
@@ -187,6 +189,8 @@ namespace ThePlanetVRafter.Patches
             s_SmoothedPitch = 0f;
             s_WasSwimming = false;
             s_WaterEntryVelY = 0f;
+            s_PrefixPosition = Vector3.zero;
+            s_PrefixPositionValid = false;
             LastArtificialHorizSpeed = 0f;
         }
 
@@ -270,6 +274,8 @@ namespace ThePlanetVRafter.Patches
                 return;
 
             LastArtificialHorizSpeed = 0f;
+            s_PrefixPosition = __instance.transform.position;
+            s_PrefixPositionValid = true;
 
             // Smooth buoyancy deceleration on water entry instead of an abrupt 1-frame hard stop
             bool swimming = __instance.isSwimming;
@@ -297,26 +303,37 @@ namespace ThePlanetVRafter.Patches
             if (activePlayer != null && __instance.gameObject != activePlayer.gameObject)
                 return;
 
-            if (s_ControllerRef != null)
+            CharacterController? cc = s_ControllerRef != null ? s_ControllerRef(__instance) : null;
+            if (cc != null && cc.enabled)
             {
-                CharacterController cc = s_ControllerRef(__instance);
-                if (cc != null && cc.enabled)
+                // UpdatePlayerMovement calls CharacterController.Move twice per frame: first for
+                // locomotion, then for _externalForce (usually zero). CharacterController.velocity
+                // only reflects the last Move call, so it reads as 0 during normal walking/sprinting.
+                // Derive horizontal speed from the actual positional displacement across the frame.
+                float frameDt = Time.deltaTime;
+                if (s_PrefixPositionValid && frameDt > 1e-6f)
                 {
-                    Vector3 v = cc.velocity;
-                    LastArtificialHorizSpeed = Mathf.Sqrt(v.x * v.x + v.z * v.z);
-
-                    if (__instance.isSwimming && Mathf.Abs(s_WaterEntryVelY) > 0.05f)
-                    {
-                        float dt = Time.deltaTime;
-                        cc.Move(new Vector3(0f, s_WaterEntryVelY * dt, 0f));
-                        s_WaterEntryVelY = Mathf.Lerp(s_WaterEntryVelY, 0f, 1f - Mathf.Exp(-9.5f * dt));
-                    }
+                    Vector3 delta = __instance.transform.position - s_PrefixPosition;
+                    LastArtificialHorizSpeed = Mathf.Sqrt(delta.x * delta.x + delta.z * delta.z) / frameDt;
                 }
                 else
                 {
-                    s_WaterEntryVelY = 0f;
+                    LastArtificialHorizSpeed = 0f;
+                }
+
+                if (__instance.isSwimming && Mathf.Abs(s_WaterEntryVelY) > 0.05f)
+                {
+                    float dt = frameDt > 1e-6f ? frameDt : Time.deltaTime;
+                    cc.Move(new Vector3(0f, s_WaterEntryVelY * dt, 0f));
+                    s_WaterEntryVelY = Mathf.Lerp(s_WaterEntryVelY, 0f, 1f - Mathf.Exp(-9.5f * dt));
                 }
             }
+            else
+            {
+                LastArtificialHorizSpeed = 0f;
+                s_WaterEntryVelY = 0f;
+            }
+            s_PrefixPositionValid = false;
         }
 
         public static Transform GetMovementReferenceTransform(PlayerMovable movable)
