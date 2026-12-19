@@ -29,6 +29,17 @@ namespace ThePlanetVRafter.VR
         private static readonly int ZWriteID = Shader.PropertyToID("_ZWrite");
         private static readonly int ReceiveShadowsID = Shader.PropertyToID("_ReceiveShadows");
 
+        // Layering above WorldSpace UI (4000-4070) and laser (4200):
+        // gloves -> wrist clock -> controllers. Both queue and sortingOrder are stepped so the
+        // order holds regardless of which sort key the renderer uses.
+        public const int GloveOverlayRenderQueue = 4230;
+        public const int WristClockHoloRenderQueue = 4240;
+        public const int WristClockFontRenderQueue = 4245;
+        public const int OverlayWorldRenderQueue = 4250;
+        public const int GloveOverlaySortingOrder = 30000;
+        public const int WristClockSortingOrder = 30100;
+        public const int OverlayWorldSortingOrder = 30200;
+
         public static void Shutdown()
         {
             _nativeUrpLitShader = null;
@@ -156,7 +167,7 @@ namespace ThePlanetVRafter.VR
 
         /// <summary>
         /// Fixes up controller materials using sharedMaterials to avoid duplicate allocations in memory,
-        /// enforces renderQueue 4250 / sortingOrder 30000 above WorldSpace UI and laser,
+        /// enforces renderQueue 4250 / sortingOrder 30200 above WorldSpace UI, wrist clock, and laser,
         /// and ensures controller meshes remain visible in dark space environments.
         /// </summary>
         public static void FixupControllerMaterials(GameObject root)
@@ -181,7 +192,7 @@ namespace ThePlanetVRafter.VR
 
                 // Above WorldSpace UI (sortingOrder 1000+) and the laser beam (29000)
                 renderer.sortingLayerID = 0;
-                renderer.sortingOrder = 30000;
+                renderer.sortingOrder = OverlayWorldSortingOrder;
                 renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 renderer.receiveShadows = false;
 
@@ -221,21 +232,10 @@ namespace ThePlanetVRafter.VR
                         }
                     }
 
-                    if (mat.renderQueue != 4250)
+                    if (ConfigureOverlayWorldMaterial(mat, OverlayWorldRenderQueue))
                     {
-                        mat.renderQueue = 4250;
-                        if (mat.HasProperty(SurfaceID)) mat.SetFloat(SurfaceID, 0f);
-                        if (mat.HasProperty(BlendID)) mat.SetFloat(BlendID, 0f);
-                        if (mat.HasProperty(SrcBlendID)) mat.SetInt(SrcBlendID, (int)UnityEngine.Rendering.BlendMode.One);
-                        if (mat.HasProperty(DstBlendID)) mat.SetInt(DstBlendID, (int)UnityEngine.Rendering.BlendMode.Zero);
-                        if (mat.HasProperty(ZWriteID)) mat.SetInt(ZWriteID, 1);
-                        // Enable the keyword so URP/Lit does NOT sample background SSAO and Screen-Space Shadows,
-                        // while Src=One, Dst=Zero, ZWrite=1 keep the mesh 100% opaque
-                        mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                         mat.EnableKeyword("_RECEIVE_SHADOWS_OFF");
                         if (mat.HasProperty(ReceiveShadowsID)) mat.SetFloat(ReceiveShadowsID, 0f);
-                        mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                        mat.DisableKeyword("_ALPHABLEND_ON");
 
                         if (mat.HasProperty(BaseColorID))
                         {
@@ -277,6 +277,43 @@ namespace ThePlanetVRafter.VR
                 }
             }
             s_RendererBuffer.Clear();
+        }
+
+        /// <summary>
+        /// Creates an isolated runtime material clone rendered in the requested above-UI
+        /// render queue (default 4250) while keeping opaque color output and depth writes.
+        /// The source material is never modified.
+        /// </summary>
+        public static Material? CreateOverlayWorldMaterialClone(Material sourceMat, int renderQueue = OverlayWorldRenderQueue)
+        {
+            if (sourceMat == null)
+                return null;
+
+            var clone = new Material(sourceMat)
+            {
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            ConfigureOverlayWorldMaterial(clone, renderQueue);
+            return clone;
+        }
+
+        private static bool ConfigureOverlayWorldMaterial(Material mat, int renderQueue)
+        {
+            if (mat == null || mat.renderQueue == renderQueue)
+                return false;
+
+            mat.renderQueue = renderQueue;
+            if (mat.HasProperty(SurfaceID)) mat.SetFloat(SurfaceID, 0f);
+            if (mat.HasProperty(BlendID)) mat.SetFloat(BlendID, 0f);
+            if (mat.HasProperty(SrcBlendID)) mat.SetInt(SrcBlendID, (int)UnityEngine.Rendering.BlendMode.One);
+            if (mat.HasProperty(DstBlendID)) mat.SetInt(DstBlendID, (int)UnityEngine.Rendering.BlendMode.Zero);
+            if (mat.HasProperty(ZWriteID)) mat.SetInt(ZWriteID, 1);
+            // Enable the keyword so URP/Lit does NOT sample background SSAO and Screen-Space Shadows,
+            // while Src=One, Dst=Zero, ZWrite=1 keep the mesh 100% opaque
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            mat.DisableKeyword("_ALPHABLEND_ON");
+            return true;
         }
     }
 }

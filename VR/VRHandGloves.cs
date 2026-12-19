@@ -498,6 +498,8 @@ namespace ThePlanetVRafter.VR
             private readonly float[] _curls = new float[5];
             private float _vanillaGripBlend;
             private bool _capturedVanillaGrip;
+            private Material? _sourceMaterial;
+            private Material? _overlayMaterial;
 
             public bool IsVisible => _rootGo != null && _rootGo.activeSelf;
             public bool HasVanillaGrip => _capturedVanillaGrip;
@@ -625,7 +627,9 @@ namespace ThePlanetVRafter.VR
 
                 log?.LogInfo($"[VRHandGloves] Created {rootGo.name}: bindposes={hasBindposes} | alignEuler={alignRot.eulerAngles} | scale={cloneHand.localScale}");
 
-                return new GloveRig(rootGo, smr, handSign, fingers);
+                var rig = new GloveRig(rootGo, smr, handSign, fingers);
+                rig.SetMaterial(origSmr.sharedMaterial);
+                return rig;
             }
 
             private static void ApplyRootOffset(Transform root, float handSign)
@@ -778,10 +782,47 @@ namespace ThePlanetVRafter.VR
 
             public void SetMaterial(Material mat)
             {
-                if (_smr != null)
+                if (_smr == null || mat == null)
+                    return;
+
+                if (ReferenceEquals(_sourceMaterial, mat))
                 {
-                    _smr.sharedMaterial = mat;
+                    RefreshMaterial();
+                    return;
                 }
+
+                _sourceMaterial = mat;
+                if (_overlayMaterial != null)
+                {
+                    UnityEngine.Object.Destroy(_overlayMaterial);
+                    _overlayMaterial = null;
+                }
+                RefreshMaterial();
+            }
+
+            private void RefreshMaterial()
+            {
+                if (_smr == null || _sourceMaterial == null)
+                    return;
+
+                // Clone the suit skin material so both gloves render above general WorldSpace UI
+                // without mutating the shared FPCharacter_Model material, while staying below the
+                // wrist clock canvas in queue 4240/4245 so either hand passes through the watch HUD.
+                if (_overlayMaterial == null || _overlayMaterial.renderQueue != VRShaderFixup.GloveOverlayRenderQueue)
+                {
+                    if (_overlayMaterial != null)
+                    {
+                        UnityEngine.Object.Destroy(_overlayMaterial);
+                    }
+
+                    _overlayMaterial = VRShaderFixup.CreateOverlayWorldMaterialClone(
+                        _sourceMaterial,
+                        VRShaderFixup.GloveOverlayRenderQueue);
+                }
+
+                _smr.sharedMaterial = _overlayMaterial != null ? _overlayMaterial : _sourceMaterial;
+                _smr.sortingLayerID = 0;
+                _smr.sortingOrder = _overlayMaterial != null ? VRShaderFixup.GloveOverlaySortingOrder : 0;
             }
 
             public void SetVisible(bool visible)
@@ -882,10 +923,21 @@ namespace ThePlanetVRafter.VR
 
             public void Destroy()
             {
+                DestroyOverlayMaterial();
                 if (_rootGo != null)
                 {
                     UnityEngine.Object.Destroy(_rootGo);
                 }
+            }
+
+            private void DestroyOverlayMaterial()
+            {
+                if (_overlayMaterial != null)
+                {
+                    UnityEngine.Object.Destroy(_overlayMaterial);
+                }
+                _overlayMaterial = null;
+                _sourceMaterial = null;
             }
         }
     }

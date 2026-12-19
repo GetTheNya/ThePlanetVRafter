@@ -2014,7 +2014,7 @@ namespace ThePlanetVRafter.UI
             _watchCanvas = watchGo.GetComponent<Canvas>();
             _watchCanvas.renderMode = RenderMode.WorldSpace;
             _watchCanvas.overrideSorting = true;
-            _watchCanvas.sortingOrder = 50;
+            _watchCanvas.sortingOrder = VRShaderFixup.WristClockSortingOrder;
 
             _watchRect = watchGo.GetComponent<RectTransform>();
             _watchRect.sizeDelta = new Vector2(440f, 280f);
@@ -2101,7 +2101,7 @@ namespace ThePlanetVRafter.UI
             _wingCanvas = wingGo.GetComponent<Canvas>();
             _wingCanvas.renderMode = RenderMode.WorldSpace;
             _wingCanvas.overrideSorting = true;
-            _wingCanvas.sortingOrder = 50;
+            _wingCanvas.sortingOrder = VRShaderFixup.WristClockSortingOrder;
 
             _wingRect = wingGo.GetComponent<RectTransform>();
             _wingRect.sizeDelta = new Vector2(340f, 260f);
@@ -2510,7 +2510,7 @@ namespace ThePlanetVRafter.UI
                     DestroyMat(ref _watchFontMaterial);
                     _watchFontMaterial = new Material(font.material) { hideFlags = HideFlags.HideAndDontSave };
                     _watchFontMaterial.SetInt(UnityGuizTestModeID, (int)CompareFunction.LessEqual);
-                    _watchFontMaterial.renderQueue = 3060;
+                    _watchFontMaterial.renderQueue = VRShaderFixup.WristClockFontRenderQueue;
                     targetMat = _watchFontMaterial;
                 }
             }
@@ -2617,7 +2617,7 @@ namespace ThePlanetVRafter.UI
                     s_HoloUiMaterial = new Material(uiShader)
                     {
                         hideFlags = HideFlags.HideAndDontSave,
-                        renderQueue = 3050
+                        renderQueue = VRShaderFixup.WristClockHoloRenderQueue
                     };
                     s_HoloUiMaterial.SetInt(UnityGuizTestModeID, (int)CompareFunction.LessEqual);
 
