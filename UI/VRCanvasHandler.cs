@@ -19,6 +19,7 @@ namespace ThePlanetVRafter.UI
         private Canvas? _canvas;
         private GraphicRaycaster? _raycaster;
         private RectTransform? _rectTransform;
+        private RectTransform? _backdropRect;
 
         private bool _isAnchored;
         private bool _needsSanitizeOnEnable;
@@ -37,6 +38,8 @@ namespace ThePlanetVRafter.UI
         private float _nextSanitizeTime;
         private int _initialSanitizeFrames;
         private const float UiSanitizeInterval = 0.1f;
+        private const string BackdropObjectName = "VRWindowBackdrop";
+        private static readonly Color BackdropColor = new Color(0.02f, 0.03f, 0.05f, 0.72f);
 
         private static Material? s_OverlayDefaultMat;
         private static readonly HashSet<Material> s_OwnedOverlayMaterials = new HashSet<Material>();
@@ -114,7 +117,10 @@ namespace ThePlanetVRafter.UI
             for (int i = 0; i < s_GraphicList.Count; i++)
             {
                 var g = s_GraphicList[i];
-                if (g != null && g.enabled && g.gameObject.activeInHierarchy)
+                if (g != null &&
+                    g.enabled &&
+                    g.gameObject.activeInHierarchy &&
+                    g.gameObject.name != BackdropObjectName)
                 {
                     hasContent = true;
                     break;
@@ -192,6 +198,8 @@ namespace ThePlanetVRafter.UI
                 _rectTransform.sizeDelta = targetSize;
             }
 
+            EnsureBackdrop();
+
             // Apply ZTest Always to avoid terrain/prop clipping without mutating global materials
             ApplyOverlayShader(_canvas);
             _lastHierarchyCount = _canvas.transform.hierarchyCount;
@@ -204,6 +212,12 @@ namespace ThePlanetVRafter.UI
         {
             _needsSanitizeOnEnable = true;
             _initialSanitizeFrames = 3;
+
+            if (_backdropRect != null)
+            {
+                _backdropRect.SetAsFirstSibling();
+            }
+
             if (!VRGameContext.IsAnyWindowOrMenuOpen())
             {
                 _isAnchored = false;
@@ -657,6 +671,58 @@ namespace ThePlanetVRafter.UI
             transform.position = _anchorPosition;
             transform.rotation = _anchorRotation;
             transform.localScale = Vector3.one * VRConfig.MenuScale.Value;
+        }
+
+        private void EnsureBackdrop()
+        {
+            if (_canvas == null || _backdropRect != null || !CheckNeedsBackdrop(_canvas))
+                return;
+
+            Transform existing = _canvas.transform.Find(BackdropObjectName);
+            if (existing != null)
+            {
+                _backdropRect = existing as RectTransform;
+                _backdropRect?.SetAsFirstSibling();
+                return;
+            }
+
+            var img = VRUiOverlayPrimitives.CreateImage(
+                _canvas.transform,
+                BackdropObjectName,
+                VRUiOverlayPrimitives.WhiteSprite,
+                BackdropColor,
+                panelMaterial: null,
+                raycastTarget: false);
+
+            var rt = img.rectTransform;
+            VRUiOverlayPrimitives.StretchFill(rt);
+            rt.localPosition = Vector3.zero;
+            rt.localRotation = Quaternion.identity;
+            rt.localScale = Vector3.one;
+
+            var le = img.gameObject.AddComponent<LayoutElement>();
+            le.ignoreLayout = true;
+
+            rt.SetAsFirstSibling();
+            _backdropRect = rt;
+        }
+
+        private bool CheckNeedsBackdrop(Canvas canvas)
+        {
+            if (canvas == null || VRUIManager.IsIntroScene || IsScreenOverlay || IsTooltipCanvas || IsHud)
+                return false;
+
+            var win = canvas.GetComponent<SpaceCraft.UiWindow>() ??
+                    canvas.GetComponentInChildren<SpaceCraft.UiWindow>(true);
+            if (win == null)
+                return false;
+
+            if (win is SpaceCraft.UiWindowPause ||
+                win is SpaceCraft.UiWindowOptions ||
+                win is SpaceCraft.UiWindowFeedback)
+                return false;
+
+            return true;
         }
 
         public static void SyncRigAttachedCanvases(Transform? rig)
