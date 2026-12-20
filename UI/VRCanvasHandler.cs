@@ -39,6 +39,8 @@ namespace ThePlanetVRafter.UI
         private int _initialSanitizeFrames;
         private const float UiSanitizeInterval = 0.1f;
         private const string BackdropObjectName = "VRWindowBackdrop";
+        private const int TooltipBaseSortingOrder = 25000;
+        private const int MaxCanvasSortingOrder = 32760;
         private static readonly Color BackdropColor = new Color(0.02f, 0.03f, 0.05f, 0.72f);
 
         private static Material? s_OverlayDefaultMat;
@@ -161,10 +163,14 @@ namespace ThePlanetVRafter.UI
                 _canvas.renderMode = RenderMode.WorldSpace;
             }
 
-            // Preserve relative sorting order while boosting above standard 3D opaque geometry
+            /// Preserve relative sorting order while boosting above standard 3D opaque geometry
             _canvas.overrideSorting = true;
             _canvas.sortingLayerID = 0;
-            if (_canvas.sortingOrder < 1000)
+            if (IsTooltipCanvas)
+            {
+                ElevateCanvasSorting(_canvas, TooltipBaseSortingOrder);
+            }
+            else if (_canvas.sortingOrder < 1000)
             {
                 _canvas.sortingOrder += 1000;
             }
@@ -725,6 +731,29 @@ namespace ThePlanetVRafter.UI
             return true;
         }
 
+        private static void ElevateCanvasSorting(Canvas rootCanvas, int targetOrder)
+        {
+            int clampedTarget = Mathf.Clamp(targetOrder, 0, MaxCanvasSortingOrder);
+            int delta = clampedTarget - rootCanvas.sortingOrder;
+            if (delta <= 0)
+                return;
+
+            rootCanvas.overrideSorting = true;
+            rootCanvas.sortingOrder = clampedTarget;
+
+            s_CanvasList.Clear();
+            rootCanvas.GetComponentsInChildren(true, s_CanvasList);
+            for (int i = 0; i < s_CanvasList.Count; i++)
+            {
+                var nested = s_CanvasList[i];
+                if (nested == null || nested == rootCanvas || !nested.overrideSorting)
+                    continue;
+
+                nested.sortingOrder = Mathf.Clamp(nested.sortingOrder + delta, -MaxCanvasSortingOrder, MaxCanvasSortingOrder);
+            }
+            s_CanvasList.Clear();
+        }
+
         public static void SyncRigAttachedCanvases(Transform? rig)
         {
             if (rig == null)
@@ -784,6 +813,21 @@ namespace ThePlanetVRafter.UI
             Transform hostT = hostCanvas.transform;
             tooltipTransform.SetPositionAndRotation(hostT.position - hostT.forward * 0.028f, hostT.rotation);
             tooltipTransform.localScale = hostT.lossyScale;
+
+            if (tooltipTransform.TryGetComponent<Canvas>(out var tooltipCanvas) && tooltipCanvas.isRootCanvas)
+            {
+                int hostOrder = hostCanvas.rootCanvas != null
+                    ? Mathf.Max(hostCanvas.sortingOrder, hostCanvas.rootCanvas.sortingOrder)
+                    : hostCanvas.sortingOrder;
+                int requiredOrder = Mathf.Clamp(
+                    Mathf.Max(TooltipBaseSortingOrder, hostOrder + 50),
+                    TooltipBaseSortingOrder,
+                    MaxCanvasSortingOrder);
+                if (tooltipCanvas.sortingOrder < requiredOrder)
+                {
+                    ElevateCanvasSorting(tooltipCanvas, requiredOrder);
+                }
+            }
         }
 
         public static bool CheckSuppressedByWristHud(Canvas canvas)
@@ -855,9 +899,10 @@ namespace ThePlanetVRafter.UI
                 if (uiLayer >= 0 && nested.gameObject.layer != uiLayer)
                     nested.gameObject.layer = uiLayer;
 
-                if (nested != rootCanvas && nested.overrideSorting && nested.sortingOrder < 1000)
+                if (nested != rootCanvas && nested.overrideSorting && nested.sortingOrder >= 0 && nested.sortingOrder < 1000)
                 {
-                    nested.sortingOrder += 1000;
+                    int baseOrder = Mathf.Max(1000, rootCanvas.sortingOrder + 1);
+                    nested.sortingOrder = Mathf.Clamp(baseOrder + nested.sortingOrder, 0, MaxCanvasSortingOrder);
                 }
             }
             s_CanvasList.Clear();
