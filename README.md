@@ -1,16 +1,19 @@
-<img align="left" width="190" height="190" src="https://raw.githubusercontent.com/GetTheNya/mods-media/main/the-planet-vrafter/logo.webp" alt="The Planet VRafter Logo">
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/GetTheNya/mods-media/main/the-planet-vrafter/logo.webp" width="230" alt=""><br>
+  The Planet VRafter
+</h1>
 
-# The Planet VRafter
+<p align="center">
+  A full 6DOF VR mod for <strong>The Planet Crafter</strong>, built on OpenXR and BepInEx 5.
+</p>
 
-A full 6DOF VR mod for **The Planet Crafter**, built on OpenXR and BepInEx 5.
-
-[![Latest Release](https://img.shields.io/github/v/release/GetTheNya/ThePlanetVRafter?label=Release&color=00b4d8)](../../releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-d96b38.svg)](LICENSE)
-
-<br clear="left"/>
+<p align="center">
+  <a href="../../releases"><img src="https://img.shields.io/github/v/release/GetTheNya/ThePlanetVRafter?label=Release&color=00b4d8" alt="Latest Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-d96b38.svg" alt="License: MIT"></a>
+</p>
 
 > [!NOTE]
-> This mod is in active development. Core 6DOF gameplay, astronaut gloves, VR UI, wrist HUD, comfort suite, rover driving, and haptics are working, while some stereo shader polish and co-op verification are still in progress (see [TODO.MD](TODO.MD)). Not every game feature or screen has been tested in VR yet — see [Known Limitations](#known-limitations).
+> This mod is in active development. The core solo base game is playable in VR — including 6DOF gameplay, astronaut gloves, VR UI, wrist HUD, comfort suite, rover driving, and haptics. Some visual/stereo polish, co-op verification, and paid DLC testing are still in progress (see [TODO.MD](TODO.MD) and [Known Limitations](#known-limitations)).
 
 | Interactive Wrist Watch & Gloves | Nomad Rover VR Cockpit |
 | :---: | :---: |
@@ -24,7 +27,7 @@ A full 6DOF VR mod for **The Planet Crafter**, built on OpenXR and BepInEx 5.
 
 ## Features
 
-- **Full 6DOF VR** — Play entirely in VR with tracked head and hands.
+- **Full 6DOF VR & Astronaut Gloves** — Play entirely in VR with tracked head, hands, and 6DOF astronaut suit gloves.
 - **6DOF Multitool & Base Building** — Aim multitool, and place, rotate, and adjust base structure distance directly in 3D space.
 - **Interactive Holographic Wrist Watch HUD** — Vital stats (oxygen, water, health, coordinates, compass, terraformation progress, objectives, and pinned recipes) live on a smartwatch on your offhand wrist. Raise your wrist and look at the dial to activate it.
 - **VR Menu Pointer & Virtual Keyboard** — Navigate all game menus with a laser pointer (instantly hand off the laser to the other hand by pulling its trigger), scroll/nudge sliders with the thumbstick, and type names for lockers, beacons, signs, and saves using a floating VR keyboard.
@@ -34,6 +37,8 @@ A full 6DOF VR mod for **The Planet Crafter**, built on OpenXR and BepInEx 5.
 - **Nomad Rover VR Support** — Drive the Nomad Rover from a calibrated first-person driver seat with horizon stabilization over rough terrain, analog throttle/brake, and cockpit view turning.
 - **OpenXR Haptic Feedback** — Tactile feedback for mining, deconstructing, jetpack thrust, rover driving, UI interactions, impacts, and low-oxygen warnings.
 - **Desktop Monitor VR Mirror & Status Badge** — Clean left-eye VR mirror on your desktop monitor for OBS recording/streaming, plus a main menu status badge displaying mod version, active OpenXR headset/resolution/refresh rate, and GitHub release update alerts.
+- **360° Main Menu Environment** — Immersive procedural Martian-to-space atmospheric dome, orbital relay station, and holographic console terminal behind the main menu.
+- **Flatscreen Startup Diagnostics** — If VR fails to initialize (missing DLLs, missing `-vr` flag, or incomplete `boot.config`), an on-screen status overlay shows what went wrong and how to fix it.
 - **In-Game VR Settings** — Tweak VR options live under **Options → VR** without manually editing config files.
 - **Game Version Check** — A startup pop-up warns you if your game version doesn't match the version The Planet VRafter supports: either the mod needs an update for a newer game build, or the game needs to be updated to match the mod.
 
@@ -42,7 +47,8 @@ A full 6DOF VR mod for **The Planet Crafter**, built on OpenXR and BepInEx 5.
 ## Current Status
 
 - **Mod version:** latest release — see [Releases](../../releases)
-- **The Planet Crafter:** **2.208** (Steam / GOG, PC). If your game version doesn't match, the mod shows a warning at startup — check [Releases](../../releases) for a compatible mod update, or update the game if it is older than the mod build.
+- **The Planet Crafter:** **2.210** (Steam, PC). GOG should work on the same build but is untested. If your game version doesn't match, the mod shows a warning at startup — check [Releases](../../releases) for a compatible mod update, or update the game if it is older than the mod build.
+- **DLCs:** Tested on the base game (Prime & free moons). Paid DLCs (*Planet Humble*, *Toxicity*, *Magnetaris*) have not been tested by the author yet — feedback is welcome.
 - **VR runtime:** OpenXR — tested with **Steam Link (OpenXR)** and **Virtual Desktop VDXR**, both wireless. Other OpenXR runtimes may work but are untested.
 - **State:** actively maintained while there is interest.
 
@@ -56,16 +62,21 @@ A full 6DOF VR mod for **The Planet Crafter**, built on OpenXR and BepInEx 5.
 
 ## Installation
 
+> [!IMPORTANT]
+> **Manual installation only.** Do **not** use Vortex or other mod managers — they may place files in the wrong folder or skip updating `boot.config`.
+
 1. **Install BepInEx 5**
    Download the latest `BepInEx_win_x64_5.4.x.zip` from the [BepInEx releases page](https://github.com/BepInEx/BepInEx/releases), extract it into your **The Planet Crafter** game folder (where `Planet Crafter.exe` is located), and launch the game once so BepInEx creates its folders.
 2. **Download The Planet VRafter**
    Grab the latest `ThePlanetVRafter-vX.Y.Z.zip` from the [Releases](../../releases) page.
 3. **Unpack into the game folder**
-   Extract the zip directly into your **The Planet Crafter** game folder. Merge folders and replace files (such as `boot.config`) if prompted.
+   Extract the zip directly into your **The Planet Crafter** game folder. Merge folders and choose **Replace / Overwrite** for existing files (such as `boot.config`) when prompted.
 4. **Launch in VR**
    Run **`Run_PlanetCrafter_VR.bat`** in your game folder, or add `-vr` to the game's Steam Launch Options.
    - Launching the game normally without `-vr` starts standard flatscreen mode.
    - On first VR launch, the **VR Quick Setup Wizard** will guide you through handedness, play mode, height calibration, and comfort settings.
+   - If the game starts on flatscreen with a mod status overlay, follow the on-screen hint — it detects missing `-vr` flags, missing DLLs, and `boot.config` issues.
+   - Note: if Steam updates the game or verifies game files, `boot.config` may be reset. Simply re-extract the mod zip into the game folder to restore VR.
 
 ### Updating
 
@@ -150,9 +161,9 @@ Run **`Uninstall_ThePlanetVRafter.bat`** inside your game folder to remove the m
 ## Known Limitations
 
 - **OpenXR MultiPass Rendering:** The mod enforces OpenXR MultiPass rendering because the game's built-in shaders do not include Single-Pass Instanced stereo variants.
-- **Not Every Feature Tested:** The core game works in VR, but not every feature, menu, or edge-case interaction has been verified. Some things may be rough, missing, or behave differently from flatscreen — bug reports help improve coverage.
-- **Visual Polish WIP:** Some complex stereo effects are still being refined.
-- **Co-op Multiplayer:** Core solo gameplay is the primary target right now; co-op avatar synchronization still needs further testing.
+- **Base Game Focus (DLCs Untested):** The base game solo experience is the main tested target. Paid DLCs (*Planet Humble*, *Toxicity*, *Magnetaris*) have not been tested by the author yet — bug reports are welcome.
+- **Visual Polish WIP:** Some complex stereo effects and edge-case UI or cutscene interactions are still being refined.
+- **Co-op Multiplayer:** Solo gameplay is the primary target right now; co-op avatar synchronization still needs further testing.
 
 ---
 
@@ -177,7 +188,7 @@ Please check [Troubleshooting](#troubleshooting) and [Known Limitations](#known-
 
 ## Troubleshooting
 
-- **Game launches on flatscreen instead of VR:** Make sure you launch via `Run_PlanetCrafter_VR.bat` or pass `-vr` (`--vr` / `/vr`) in Steam Launch Options, and that your OpenXR runtime is active. You can also change `RequireVrFlag` in the config file if you want VR to start automatically.
+- **Game launches on flatscreen instead of VR:** Check the on-screen mod status hint first — it detects common setup issues such as a missing `-vr` flag, missing DLLs, or incomplete `boot.config` entries. Also make sure your OpenXR runtime is active and that you launch via `Run_PlanetCrafter_VR.bat` (or pass `-vr` / `--vr` / `/vr` in Steam Launch Options). You can change `RequireVrFlag` in the config file if you want VR to start automatically.
 - **Wrong eye height or offset seated position:** Open **Options → VR** and press **Recenter View** or **Calibrate Height** (or switch between **Seated** and **Standing** mode).
 - **Screen fades to black with `STEP BACK`:** That is the **Geometry Occlusion Guard** triggering when your physical head clips into a wall or terrain — step back or recenter your view.
 - **Controllers, UI laser, multitool, rover, or position feels off:** Open **Options → VR** and press **Reset Offsets** to restore all calibration offsets to their defaults.
