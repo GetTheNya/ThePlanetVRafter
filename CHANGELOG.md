@@ -2,6 +2,27 @@
 
 All notable changes to **Planet VRafter** are documented in this file.
 
+## [1.0.0]
+
+First stable release of **The Planet VRafter**, updated for **The Planet Crafter 2.210**. Almost everything in the base game has now been tested in VR and works, so the mod is ready for normal play. This release also adds startup troubleshooting for flatscreen launches and fixes a batch of comfort, UI, marker, glove, and cutscene issues.
+
+### Added
+- **VR startup status badge and diagnostics** — if the game starts in flatscreen instead of VR, the main menu now shows a small status badge. Open its status log to see which startup step failed and how to fix it, such as a missing `-vr` flag, missing mod DLLs or asset bundles, a reset `boot.config`, missing OpenXR game files, or no active OpenXR runtime. It also lists the checks that passed and shows your game and mod versions.
+- **Copy report** — the status log has a **COPY REPORT** button that copies a complete plain-text summary for bug reports.
+
+### Fixed
+- The comfort vignette now works again while walking and sprinting, not just during other movement.
+- In-game windows have their dark background back, making menus and text easier to read.
+- VR hand gloves now draw in front of VR menus and UI, while the wrist watch still stays on top of the gloves.
+- VR tooltips now stay visible above menus and other VR UI instead of being hidden behind them.
+- Beacon markers no longer get distorted or mis-sized when their parent object has uneven scaling.
+- The astronaut gloves no longer get darkened by shadows or ambient occlusion.
+- Scripted third-person cutscenes, such as the departure platform sequence, now work properly in VR. The camera follows the game's intended view without getting pulled away by wall collision, and emote controls no longer interfere or cancel the sequence. The left menu button still opens the pause menu during a cutscene.
+
+### Changed
+- Updated for game version 2.210.
+- Refreshed the README with a clearer layout, current feature list, manual-install notes, and DLC status.
+
 ## [0.4.1]
 
 Compatibility update for **The Planet Crafter 2.208**. The game's 2.208 patch only changed DLC-related content, so no mod code changes were required — The Planet VRafter builds and runs normally on 2.208, and all existing VR features should work just as before.
