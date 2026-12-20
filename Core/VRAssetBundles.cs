@@ -71,15 +71,13 @@ namespace ThePlanetVRafter.Core
             if (s_FailedBundles.Contains(bundleName))
                 return null;
 
-            string bundlePath = Path.Combine(_pluginDir, bundleName);
-
-            if (!File.Exists(bundlePath))
+            string? bundlePath = ResolveBundlePath(_pluginDir, bundleName);
+            
+            if (string.IsNullOrEmpty(bundlePath) || !File.Exists(bundlePath))
             {
-                string subPath = Path.Combine(_pluginDir, "Assets", bundleName);
-                if (File.Exists(subPath))
-                {
-                    bundlePath = subPath;
-                }
+                s_FailedBundles.Add(bundleName);
+                _log?.LogWarning($"[VRAssetBundles] AssetBundle '{bundleName}' not found at '{bundlePath}'.");
+                return null;
             }
 
             if (!File.Exists(bundlePath))
@@ -159,6 +157,22 @@ namespace ThePlanetVRafter.Core
                 return Array.Empty<Shader>();
 
             return bundle.LoadAllAssets<Shader>();
+        }
+
+        public static string? ResolveBundlePath(string? pluginDir, string bundleName)
+        {
+            if (string.IsNullOrEmpty(pluginDir) || string.IsNullOrEmpty(bundleName))
+                return null;
+
+            string bundlePath = Path.Combine(pluginDir, bundleName);
+            if (File.Exists(bundlePath))
+                return bundlePath;
+
+            string subPath = Path.Combine(pluginDir, "Assets", bundleName);
+            if (File.Exists(subPath))
+                return subPath;
+
+            return bundlePath;
         }
     }
 }

@@ -49,19 +49,11 @@ namespace ThePlanetVRafter.UI
 
         private bool _isOpen;
         private bool _versionMismatch;
-        private VersionRelation _versionRelation = VersionRelation.Match;
+        private VrVersionRelation _versionRelation = VrVersionRelation.Match;
         private bool _autoOpenTriggeredThisSession;
         private float _introSettleTimer;
         private string _gameVersion = "unknown";
         private string _supportedVersion = string.Empty;
-
-        private enum VersionRelation
-        {
-            Match,
-            GameNewer,
-            GameOlder,
-            Unknown
-        }
 
         public static void Initialize(ManualLogSource log)
         {
@@ -96,18 +88,18 @@ namespace ThePlanetVRafter.UI
         {
             _gameVersion = string.IsNullOrWhiteSpace(Application.version) ? "unknown" : Application.version.Trim();
             _supportedVersion = MyPluginInfo.SUPPORTED_GAME_VERSION;
-            _versionRelation = CompareVersions(_gameVersion, _supportedVersion);
-            _versionMismatch = _versionRelation != VersionRelation.Match;
+            _versionRelation = VRStartupDiagnostics.CompareVersions(_gameVersion, _supportedVersion);
+            _versionMismatch = _versionRelation != VrVersionRelation.Match;
 
-            if (_versionRelation == VersionRelation.GameOlder)
+            if (_versionRelation == VrVersionRelation.GameOlder)
             {
                 _log?.LogWarning($"[VRGameVersionWarning] Installed game v{_gameVersion} is OLDER than the supported build v{_supportedVersion}. The game needs an update before the mod can be fully supported.");
             }
-            else if (_versionRelation == VersionRelation.GameNewer)
+            else if (_versionRelation == VrVersionRelation.GameNewer)
             {
                 _log?.LogWarning($"[VRGameVersionWarning] Installed game v{_gameVersion} is NEWER than the supported build v{_supportedVersion}. The mod may need an update.");
             }
-            else if (_versionRelation == VersionRelation.Unknown)
+            else if (_versionRelation == VrVersionRelation.Unknown)
             {
                 _log?.LogWarning($"[VRGameVersionWarning] Could not compare installed game v{_gameVersion} with supported build v{_supportedVersion}. A warning will be shown.");
             }
@@ -296,7 +288,7 @@ namespace ThePlanetVRafter.UI
             string bodyText;
             string hintText;
 
-            if (_versionRelation == VersionRelation.GameOlder)
+            if (_versionRelation == VrVersionRelation.GameOlder)
             {
                 titleText = "GAME UPDATE REQUIRED";
                 headlineText = "Your game is older than this mod build.";
@@ -304,7 +296,7 @@ namespace ThePlanetVRafter.UI
                            $"but your game is v{_gameVersion}. Please update The Planet Crafter before playing with the mod.";
                 hintText = "Your saves and settings are safe. Update the game, then relaunch the mod.";
             }
-            else if (_versionRelation == VersionRelation.GameNewer)
+            else if (_versionRelation == VrVersionRelation.GameNewer)
             {
                 titleText = "GAME VERSION WARNING";
                 headlineText = "The Planet Crafter has been updated.";
@@ -321,7 +313,7 @@ namespace ThePlanetVRafter.UI
                 hintText = "Your saves and settings are safe. Check your game and mod versions before playing.";
             }
 
-            string supportedLineText = _versionRelation == VersionRelation.GameOlder
+            string supportedLineText = _versionRelation == VrVersionRelation.GameOlder
                 ? $"{MyPluginInfo.PLUGIN_NAME} v{MyPluginInfo.PLUGIN_VERSION} requires game: v{_supportedVersion}"
                 : $"{MyPluginInfo.PLUGIN_NAME} v{MyPluginInfo.PLUGIN_VERSION} was built for: v{_supportedVersion}";
 
@@ -507,65 +499,6 @@ namespace ThePlanetVRafter.UI
         private static void EnsureStaticAssets()
         {
             VRUiOverlayPrimitives.EnsureSharedSprites();
-        }
-
-        private static VersionRelation CompareVersions(string installed, string supported)
-        {
-            if (string.IsNullOrWhiteSpace(installed) || string.IsNullOrWhiteSpace(supported))
-            {
-                return string.Equals(installed, supported, StringComparison.OrdinalIgnoreCase)
-                    ? VersionRelation.Match
-                    : VersionRelation.Unknown;
-            }
-
-            if (TryNormalizeVersion(installed, out Version? installedVersion) &&
-                TryNormalizeVersion(supported, out Version? supportedVersion))
-            {
-                int comparison = installedVersion!.CompareTo(supportedVersion!);
-                if (comparison == 0)
-                    return VersionRelation.Match;
-
-                return comparison > 0
-                    ? VersionRelation.GameNewer
-                    : VersionRelation.GameOlder;
-            }
-
-            return string.Equals(installed.Trim(), supported.Trim(), StringComparison.OrdinalIgnoreCase)
-                ? VersionRelation.Match
-                : VersionRelation.Unknown;
-        }
-
-        private static bool TryNormalizeVersion(string raw, out Version? version)
-        {
-            version = null;
-            if (string.IsNullOrWhiteSpace(raw))
-                return false;
-
-            string cleaned = raw.Trim();
-            if (cleaned.StartsWith("v", StringComparison.OrdinalIgnoreCase))
-            {
-                cleaned = cleaned.Substring(1);
-            }
-
-            int suffixIndex = cleaned.IndexOfAny(new[] { '-', '+', ' ' });
-            if (suffixIndex >= 0)
-            {
-                cleaned = cleaned.Substring(0, suffixIndex);
-            }
-
-            // Treat 2.206 and 2.206.0.0 as the same build.
-            int dotCount = 0;
-            for (int i = 0; i < cleaned.Length; i++)
-            {
-                if (cleaned[i] == '.') dotCount++;
-            }
-            while (dotCount < 3)
-            {
-                cleaned += ".0";
-                dotCount++;
-            }
-
-            return Version.TryParse(cleaned, out version);
         }
     }
 }

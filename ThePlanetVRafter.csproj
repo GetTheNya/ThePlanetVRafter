@@ -70,6 +70,10 @@
       <HintPath>$(GameManagedDir)\UnityEngine.UIModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>$(GameManagedDir)\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <Reference Include="UnityEngine.VideoModule">
       <HintPath>$(GameManagedDir)\UnityEngine.VideoModule.dll</HintPath>
       <Private>false</Private>

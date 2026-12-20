@@ -32,18 +32,36 @@ namespace ThePlanetVRafter
             // Initialize BepInEx Configuration Manager
             VRConfig.Initialize(Config);
 
-            // Check for -vr launch argument
+            // Always run read-only pre-flight checks (files, bundles, boot.config, OpenXR runtime, -vr flag)
             bool hasVrArg = HasVrArgument();
+            VRStartupDiagnostics.RunPreFlightChecks(Info.Location, hasVrArg, VRConfig.RequireVrFlag.Value, Logger);
+
+            // Check for -vr launch argument
             if (VRConfig.RequireVrFlag.Value && !hasVrArg)
             {
                 Logger.LogInfo("No '-vr' launch flag detected. VR mode disabled; running in standard flat desktop mode.");
                 IsVrEnabled = false;
+                VRStartupDiagnostics.RecordSkippedRuntimeStages(Logger);
+                VRStartupDiagnostics.SetOutcome(VrStartupOutcome.SkippedNoVrFlag);
+                VRStartupNoticeOverlay.Show(Logger);
                 return;
             }
 
             IsVrEnabled = true;
             Logger.LogInfo("'-vr' launch flag detected (or forced via config). Initializing VR mode...");
-            NativeLoader.SetupDllDirectory(Info.Location, Logger);
+            if (NativeLoader.SetupDllDirectory(Info.Location, Logger, out int nativeErr))
+            {
+                VRStartupDiagnostics.RecordStep("Native Loader", VrStageStatus.Ok, "Plugin DLL directory registered.", Logger);
+            }
+            else
+            {
+                VRStartupDiagnostics.RecordStep(
+                    "Native Loader",
+                    VrStageStatus.Warning,
+                    $"SetDllDirectory failed (Win32 error: {nativeErr}).",
+                    Logger,
+                    recommendation: "Check plugin folder permissions. OpenXR DLLs in Planet Crafter_Data/Plugins may still load.");
+            }
 
             // Apply Harmony patches
             try
@@ -52,11 +70,33 @@ namespace ThePlanetVRafter
                 _harmony = new HarmonyLib.Harmony(MyPluginInfo.PLUGIN_GUID);
                 _harmony.PatchAll();
                 Patches.PlanetChangerPatch.Initialize();
+                VRStartupDiagnostics.RecordStep("Harmony Patches", VrStageStatus.Ok, "All Harmony patches applied.", Logger);
                 Logger.LogInfo("Harmony patches applied successfully!");
             }
             catch (Exception ex)
             {
                 Logger.LogError($"Failed to apply Harmony patches: {ex.Message}\n{ex.StackTrace}");
+                VRStartupDiagnostics.RecordStep(
+                    "Harmony Patches",
+                    VrStageStatus.Failed,
+                    $"Harmony patching failed: {ex.GetType().Name}.",
+                    Logger,
+                    ex.Message,
+                    "Make sure the mod matches your game version and check BepInEx/LogOutput.log.");
+
+                try
+                {
+                    _harmony?.UnpatchSelf();
+                    Patches.PlanetChangerPatch.Shutdown();
+                }
+                catch
+                {
+                    // Ignore rollback errors during failed partial patch
+                }
+
+                IsVrEnabled = false;
+                VRStartupDiagnostics.SetOutcome(VrStartupOutcome.Failed);
+                VRStartupNoticeOverlay.Show(Logger);
             }
         }
 
@@ -81,10 +121,21 @@ namespace ThePlanetVRafter
             {
                 Logger.LogError("VRManager initialization failed! Reverting VR patches and falling back to flat mode.");
                 IsVrEnabled = false;
-                _harmony?.UnpatchSelf();
+                try
+                {
+                    _harmony?.UnpatchSelf();
+                }
+                catch (Exception ex)
+                {
+                    Logger.LogWarning($"Exception while unpatching Harmony after VR failure: {ex.Message}");
+                }
                 Patches.PlanetChangerPatch.Shutdown();
+                VRStartupDiagnostics.SetOutcome(VrStartupOutcome.Failed);
+                VRStartupNoticeOverlay.Show(Logger);
                 yield break;
             }
+
+            VRStartupDiagnostics.SetOutcome(VrStartupOutcome.Ok);
 
             VRAssetBundles.Initialize(Logger);
             VRPostProcessFixup.Initialize(Logger);
@@ -121,6 +172,8 @@ namespace ThePlanetVRafter
         private void OnDestroy()
         {
             Application.quitting -= OnAppQuitting;
+            VRStartupNoticeOverlay.Shutdown();
+            VRUiOverlayPrimitives.Shutdown();
 
             if (!IsVrEnabled)
                 return;

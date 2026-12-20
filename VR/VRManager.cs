@@ -8,6 +8,7 @@ using UnityEngine.XR.OpenXR.Features;
 using UnityEngine.XR.OpenXR.Features.Interactions;
 using BepInEx.Logging;
 using ThePlanetVRafter.Config;
+using ThePlanetVRafter.Core;
 
 namespace ThePlanetVRafter.VR
 {
@@ -60,6 +61,19 @@ namespace ThePlanetVRafter.VR
 
             try
             {
+                var openXrSettings = OpenXRSettings.Instance;
+                if (openXrSettings == null)
+                {
+                    VRStartupDiagnostics.RecordStep(
+                        "OpenXR Loader",
+                        VrStageStatus.Failed,
+                        "OpenXRSettings.Instance is null.",
+                        log,
+                        recommendation: "Ensure Unity.XR.OpenXR.dll and OpenXR files in Planet Crafter_Data are intact, then reinstall the mod.");
+                    Shutdown(log);
+                    return false;
+                }
+
                 _generalSettings = ScriptableObject.CreateInstance<XRGeneralSettings>();
                 _generalSettings.hideFlags = HideFlags.HideAndDontSave;
 
@@ -70,8 +84,8 @@ namespace ThePlanetVRafter.VR
                 _openXrLoader = ScriptableObject.CreateInstance<OpenXRLoader>();
                 _openXrLoader.hideFlags = HideFlags.HideAndDontSave;
 
-                OpenXRSettings.Instance.renderMode = OpenXRSettings.RenderMode.MultiPass;
-                log.LogInfo($"Configured OpenXR RenderMode: {OpenXRSettings.Instance.renderMode}");
+                openXrSettings.renderMode = OpenXRSettings.RenderMode.MultiPass;
+                log.LogInfo($"Configured OpenXR RenderMode: {openXrSettings.renderMode}");
 
                 // Register standard Unity OpenXR interaction profiles
                 // for native 6DOF controller pose & button tracking across all OpenXR runtimes (VDXR, Oculus, SteamVR)
@@ -101,15 +115,23 @@ namespace ThePlanetVRafter.VR
                     f.enabled = true;
                 }
 
-                var featuresField = typeof(OpenXRSettings).GetField("features", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+                var featuresField = typeof(OpenXRSettings).GetField(
+                    "features",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
+
                 if (featuresField != null)
                 {
-                    featuresField.SetValue(OpenXRSettings.Instance, _features);
+                    featuresField.SetValue(openXrSettings, _features);
                     log.LogInfo($"[VRManager] Successfully registered {_features.Length} standard OpenXR interaction profiles (QuestTouchPlus, QuestTouchPro, OculusTouch, KHRSimple, ValveIndex, HTCVive, WMR).");
                 }
                 else
                 {
-                    log.LogWarning("[VRManager] Could not find 'features' field on OpenXRSettings");
+                    VRStartupDiagnostics.RecordStep(
+                        "OpenXR Profiles",
+                        VrStageStatus.Warning,
+                        "Could not find 'features' field on OpenXRSettings.",
+                        log,
+                        recommendation: "VR may still render, but controller bindings may not register correctly.");
                 }
 
 #pragma warning disable CS0618
@@ -120,16 +142,43 @@ namespace ThePlanetVRafter.VR
 
                 if (_managerSettings.activeLoader == null)
                 {
-                    log.LogError("Failed to initialize OpenXR loader. Make sure your headset or OpenXR runtime is active.");
+                    VRStartupDiagnostics.RecordStep(
+                        "OpenXR Loader",
+                        VrStageStatus.Failed,
+                        "OpenXR loader failed to initialize (activeLoader is null).",
+                        log,
+                        VRStartupDiagnostics.DetectedRuntime,
+                        "Make sure your headset is connected/streaming and an OpenXR runtime (SteamVR, VDXR, Meta Quest Link) is active.");
                     Shutdown(log);
                     return false;
                 }
 
-                log.LogInfo($"Active XR Loader: {_managerSettings.activeLoader.GetType().Name}");
+                string? runtimeDetail = null;
+                try
+                {
+                    string rtName = OpenXRRuntime.name;
+                    string rtVer = OpenXRRuntime.version;
+                    if (!string.IsNullOrWhiteSpace(rtName))
+                    {
+                        runtimeDetail = string.IsNullOrWhiteSpace(rtVer) ? rtName : $"{rtName} v{rtVer}";
+                        VRStartupDiagnostics.SetDetectedRuntime(runtimeDetail);
+                    }
+                }
+                catch
+                {
+                    // Runtime metadata is optional
+                }
+
+                VRStartupDiagnostics.RecordStep(
+                    "OpenXR Loader",
+                    VrStageStatus.Ok,
+                    $"Active loader: {_managerSettings.activeLoader.GetType().Name}.",
+                    log,
+                    runtimeDetail);
 
                 _managerSettings.StartSubsystems();
 
-                // Retrieve active display subsystem
+                // Display subsystem
                 var displays = new List<XRDisplaySubsystem>();
                 SubsystemManager.GetSubsystems(displays);
                 if (displays.Count > 0)
@@ -142,7 +191,24 @@ namespace ThePlanetVRafter.VR
                     log.LogInfo($"XR Display Subsystem: {DisplaySubsystem.subsystemDescriptor?.id} (running: {DisplaySubsystem.running})");
                 }
 
-                // Retrieve active input subsystem
+                if (DisplaySubsystem == null || !DisplaySubsystem.running)
+                {
+                    string detail = DisplaySubsystem == null
+                        ? "No XRDisplaySubsystem returned by SubsystemManager."
+                        : $"Display subsystem '{DisplaySubsystem.subsystemDescriptor?.id}' failed to enter running state.";
+
+                    VRStartupDiagnostics.RecordStep(
+                        "XR Subsystems",
+                        VrStageStatus.Failed,
+                        "VR display subsystem is unavailable or not running.",
+                        log,
+                        detail,
+                        "Verify headset connection/streaming (Link, Air Link, VDXR, SteamVR) and check UnitySubsystemsManifest.json.");
+                    Shutdown(log);
+                    return false;
+                }
+
+                // Input subsystem
                 var inputs = new List<XRInputSubsystem>();
                 SubsystemManager.GetSubsystems(inputs);
                 if (inputs.Count > 0)
@@ -159,6 +225,24 @@ namespace ThePlanetVRafter.VR
                     ApplyTrackingOriginMode(log);
                 }
 
+                if (InputSubsystem == null || !InputSubsystem.running)
+                {
+                    VRStartupDiagnostics.RecordStep(
+                        "XR Subsystems",
+                        VrStageStatus.Warning,
+                        "VR display is running, but XR input subsystem is unavailable or not running.",
+                        log,
+                        recommendation: "Wake your controllers and check OpenXR runtime status.");
+                }
+                else
+                {
+                    VRStartupDiagnostics.RecordStep(
+                        "XR Subsystems",
+                        VrStageStatus.Ok,
+                        $"Display '{DisplaySubsystem.subsystemDescriptor?.id}' and Input '{InputSubsystem.subsystemDescriptor?.id}' running.",
+                        log);
+                }
+
                 IsShuttingDown = false;
                 IsQuitting = false;
                 _subsystemsRunning = false;
@@ -170,6 +254,13 @@ namespace ThePlanetVRafter.VR
             catch (Exception ex)
             {
                 log.LogError($"Exception during VR initialization: {ex.Message}\n{ex.StackTrace}");
+                VRStartupDiagnostics.RecordStep(
+                    "OpenXR Loader",
+                    VrStageStatus.Failed,
+                    $"Exception during VR initialization: {ex.GetType().Name}.",
+                    log,
+                    ex.Message,
+                    "Check BepInEx/LogOutput.log for the full stack trace; ensure headset software and GPU drivers are up to date.");
                 Shutdown(log);
                 return false;
             }
