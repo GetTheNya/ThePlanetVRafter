@@ -284,7 +284,10 @@ namespace ThePlanetVRafter.VR
         /// render queue (default 4250) while keeping opaque color output and depth writes.
         /// The source material is never modified.
         /// </summary>
-        public static Material? CreateOverlayWorldMaterialClone(Material sourceMat, int renderQueue = OverlayWorldRenderQueue)
+        public static Material? CreateOverlayWorldMaterialClone(
+            Material sourceMat,
+            int renderQueue = OverlayWorldRenderQueue,
+            bool disableReceiveShadows = false)
         {
             if (sourceMat == null)
                 return null;
@@ -294,6 +297,16 @@ namespace ThePlanetVRafter.VR
                 hideFlags = HideFlags.HideAndDontSave
             };
             ConfigureOverlayWorldMaterial(clone, renderQueue);
+
+            if (disableReceiveShadows)
+            {
+                clone.EnableKeyword("_RECEIVE_SHADOWS_OFF");
+                if (clone.HasProperty(ReceiveShadowsID))
+                {
+                    clone.SetFloat(ReceiveShadowsID, 0f);
+                }
+            }
+
             return clone;
         }
 

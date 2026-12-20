@@ -42,6 +42,9 @@ namespace ThePlanetVRafter.VR
         private static readonly float[] IndexVanillaRestOffset = { -18f, -14f, -6f };
         private static readonly float[] TriggerPressDelta = { 5f, 7f, 4f };
 
+        private static readonly int SmoothnessID = Shader.PropertyToID("_Smoothness");
+        private static readonly int EnvironmentReflectionsID = Shader.PropertyToID("_EnvironmentReflections");
+
         private static ManualLogSource? _log;
         private static GameObject? _go;
         private static VRHandGloves? _instance;
@@ -623,7 +626,7 @@ namespace ThePlanetVRafter.VR
                 smr.localBounds = new Bounds(new Vector3(0f, 0f, 0.06f), new Vector3(0.40f, 0.40f, 0.40f));
                 smr.updateWhenOffscreen = false;
                 smr.shadowCastingMode = ShadowCastingMode.Off;
-                smr.receiveShadows = true;
+                smr.receiveShadows = false;
 
                 log?.LogInfo($"[VRHandGloves] Created {rootGo.name}: bindposes={hasBindposes} | alignEuler={alignRot.eulerAngles} | scale={cloneHand.localScale}");
 
@@ -817,7 +820,17 @@ namespace ThePlanetVRafter.VR
 
                     _overlayMaterial = VRShaderFixup.CreateOverlayWorldMaterialClone(
                         _sourceMaterial,
-                        VRShaderFixup.GloveOverlayRenderQueue);
+                        VRShaderFixup.GloveOverlayRenderQueue,
+                        disableReceiveShadows: true);
+
+                    if (_overlayMaterial != null)
+                    {
+                        if (_overlayMaterial.HasProperty(SmoothnessID))
+                        {
+                            float cur = _overlayMaterial.GetFloat(SmoothnessID);
+                            _overlayMaterial.SetFloat(SmoothnessID, Mathf.Min(cur, 0.25f));
+                        }
+                    }
                 }
 
                 _smr.sharedMaterial = _overlayMaterial != null ? _overlayMaterial : _sourceMaterial;
