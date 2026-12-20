@@ -13,7 +13,7 @@
 </p>
 
 > [!NOTE]
-> This mod is in active development. The core solo base game is playable in VR — including 6DOF gameplay, astronaut gloves, VR UI, wrist HUD, comfort suite, rover driving, and haptics. Some visual/stereo polish, co-op verification, and paid DLC testing are still in progress (see [TODO.MD](TODO.MD) and [Known Limitations](#known-limitations)).
+> **v1.0.0 is live.** The full solo base game is playable in VR with 6DOF gameplay, astronaut gloves, VR UI, wrist HUD, comfort suite, rover driving, and haptics. Co-op and paid DLCs are untested, and minor bugs are still possible — see [Known Limitations](#known-limitations).
 
 | Interactive Wrist Watch & Gloves | Nomad Rover VR Cockpit |
 | :---: | :---: |
@@ -49,8 +49,8 @@
 - **Mod version:** latest release — see [Releases](../../releases)
 - **The Planet Crafter:** **2.210** (Steam, PC). GOG should work on the same build but is untested. If your game version doesn't match, the mod shows a warning at startup — check [Releases](../../releases) for a compatible mod update, or update the game if it is older than the mod build.
 - **DLCs:** Tested on the base game (Prime & free moons). Paid DLCs (*Planet Humble*, *Toxicity*, *Magnetaris*) have not been tested by the author yet — feedback is welcome.
-- **VR runtime:** OpenXR — tested with **Steam Link (OpenXR)** and **Virtual Desktop VDXR**, both wireless. Other OpenXR runtimes may work but are untested.
-- **State:** actively maintained while there is interest.
+- **VR runtime:** OpenXR — tested with **Steam Link (OpenXR)** and **Virtual Desktop VDXR** (both wireless), and community-confirmed working with **Meta Quest 3 via Link cable**. Other OpenXR runtimes may work but are untested.
+- **State:** feature-complete for the solo base game; maintained casually while there is interest.
 
 ## Requirements
 
