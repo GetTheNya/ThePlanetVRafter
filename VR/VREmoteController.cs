@@ -53,6 +53,7 @@ namespace ThePlanetVRafter.VR
         private Vector3 _entryHmdPos;
         private float _entryHmdYaw;
         private float _emoteStartTime;
+        private bool _isCutscene;
 
         public static bool IsActive =>
             _instance != null &&
@@ -60,8 +61,18 @@ namespace ThePlanetVRafter.VR
             _instance._activeTpv.GetIsActive() &&
             !VRVehicleController.IsDriving;
 
+        private bool IsExternalCameraActive =>
+            _boundBrain != null &&
+            _boundBrain.ActiveVirtualCamera != null &&
+            _vCam != null &&
+            !ReferenceEquals(_boundBrain.ActiveVirtualCamera, _vCam);
+
+        public static bool IsCutsceneActive =>
+            IsActive && _instance != null && (_instance._isCutscene || _instance.IsExternalCameraActive);
+
         public static bool CanCancelWithStick =>
             _instance != null &&
+            !IsCutsceneActive &&
             (Time.unscaledTime - _instance._emoteStartTime) >= StickCancelGraceSeconds;
 
         public static void Initialize(ManualLogSource log)
@@ -164,6 +175,7 @@ namespace ThePlanetVRafter.VR
             _vCam = null;
             _pov = null;
             _hasSavedState = false;
+            _isCutscene = false;
             _savedPlayerTransform = null;
             _savedRigTransform = null;
         }
@@ -260,13 +272,14 @@ namespace ThePlanetVRafter.VR
             }
         }
 
-        public static void NotifyEmoteStarted(PlayerThirdPersonView tpv)
+        public static void NotifyEmoteStarted(PlayerThirdPersonView tpv, bool isCutscene = false)
         {
             var inst = _instance;
             if (inst == null || tpv == null || VRVehicleController.IsDriving)
                 return;
 
             inst._activeTpv = tpv;
+            inst._isCutscene = isCutscene;
             inst._vCam = tpv.GetVirtualCamera();
             if (inst._vCam != null)
             {
@@ -278,7 +291,9 @@ namespace ThePlanetVRafter.VR
             inst._emoteStartTime = Time.unscaledTime;
 
             VRComfortOverlay.NotifyTeleported();
-            _log?.LogInfo("[VREmoteController] Entered 3rd-person VR emote view.");
+            _log?.LogInfo(isCutscene
+                ? "[VREmoteController] Entered VR departure cutscene view."
+                : "[VREmoteController] Entered 3rd-person VR emote view.");
         }
 
         public static void NotifyEmoteStopped(PlayerThirdPersonView tpv)
@@ -401,7 +416,9 @@ namespace ThePlanetVRafter.VR
                 ? _vCam.LookAt.position
                 : (player.transform.position + Vector3.up * 1.4f);
 
-            Vector3 finalPos = ResolveWallCollision(lookOrigin, desiredPos, player.transform);
+            Vector3 finalPos = (_isCutscene || IsExternalCameraActive)
+                ? desiredPos
+                : ResolveWallCollision(lookOrigin, desiredPos, player.transform);
 
             // Keep VR horizon strictly level (Yaw only) while matching Cinemachine's orbit direction
             Vector3 fwd = desiredRot * Vector3.forward;
@@ -525,7 +542,7 @@ namespace ThePlanetVRafter.VR
 
         public static void TriggerExitEmote()
         {
-            if (_instance == null || !IsActive)
+            if (_instance == null || !IsActive || IsCutsceneActive)
                 return;
 
             _instance._activeTpv?.StopAnimation(forced: false);

@@ -12,6 +12,7 @@ namespace ThePlanetVRafter.Patches
     public static class ThirdPersonPatches
     {
         private static int s_PlayAnimationDepth;
+        private static bool s_PendingCutscene;
 
         /// <summary>
         /// Prevents toggling into 3rd-person gameplay mode (F4 / flat save cameraView == 1) in VR.
@@ -40,6 +41,11 @@ namespace ThePlanetVRafter.Patches
                 return false;
             }
 
+            if (IsDeparturePlatformCaller())
+            {
+                s_PendingCutscene = true;
+            }
+
             s_PlayAnimationDepth++;
             return true;
         }
@@ -56,7 +62,7 @@ namespace ThePlanetVRafter.Patches
 
             if (__result && emoteIndex != 0 && !VRVehicleController.IsDriving)
             {
-                VREmoteController.NotifyEmoteStarted(__instance);
+                VREmoteController.NotifyEmoteStarted(__instance, isCutscene: s_PendingCutscene);
             }
         }
 
@@ -67,6 +73,11 @@ namespace ThePlanetVRafter.Patches
             if (s_PlayAnimationDepth > 0)
             {
                 s_PlayAnimationDepth--;
+            }
+
+            if (s_PlayAnimationDepth == 0)
+            {
+                s_PendingCutscene = false;
             }
         }
 
@@ -136,6 +147,23 @@ namespace ThePlanetVRafter.Patches
             {
                 VREmoteController.SuppressMousePov(__instance);
             }
+        }
+
+        private static bool IsDeparturePlatformCaller()
+        {
+            var st = new System.Diagnostics.StackTrace(1, false);
+            int limit = System.Math.Min(st.FrameCount, 12);
+            for (int i = 0; i < limit; i++)
+            {
+                var t = st.GetFrame(i)?.GetMethod()?.DeclaringType;
+                while (t != null)
+                {
+                    if (t == typeof(MachineDeparturePlatform))
+                        return true;
+                    t = t.DeclaringType;
+                }
+            }
+            return false;
         }
     }
 }

@@ -684,6 +684,19 @@ namespace ThePlanetVRafter.VR
             bool buttonB,
             bool leftMenu)
         {
+            if (VREmoteController.IsCutsceneActive)
+            {
+                if (leftMenu && !_prevLeftMenu)
+                {
+                    var dispatcher = VRGameContext.GetActiveDispatcher();
+                    if (dispatcher != null)
+                    {
+                        s_OnEscape?.Invoke(dispatcher);
+                    }
+                }
+                return;
+            }
+
             // Right Stick X -> Orbit 3rd-person camera around the emoting character
             float deltaYaw = ComputeTurnDeltaYaw(rightStick.x);
             if (Mathf.Abs(deltaYaw) > 0.0001f)
