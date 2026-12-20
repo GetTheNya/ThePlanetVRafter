@@ -74,7 +74,7 @@ namespace ThePlanetVRafter.Patches
             int canvasId = rootCanvas.GetInstanceID();
             if (!ConfiguredCanvasIds.Contains(canvasId))
             {
-                ConfigureBeaconCanvasForVR(rootCanvas, activeCam);
+                ConfigureBeaconCanvasForVR(rootCanvas, __instance, activeCam);
                 ConfiguredCanvasIds.Add(canvasId);
             }
             else if (rootCanvas.worldCamera != activeCam)
@@ -161,8 +161,20 @@ namespace ThePlanetVRafter.Patches
                 SafeDiv(worldScale, parentScale.z));
         }
 
-        private static void ConfigureBeaconCanvasForVR(Canvas rootCanvas, Camera activeCam)
+        private static void ConfigureBeaconCanvasForVR(Canvas rootCanvas, MachineBeaconUpdater owner, Camera activeCam)
         {
+            Transform? parent = rootCanvas.transform.parent;
+            if (parent != null && IsNonUniformScale(parent.lossyScale))
+            {
+                rootCanvas.transform.SetParent(null, true);
+                if (!rootCanvas.TryGetComponent<VRBeaconDetachedMarker>(out _))
+                {
+                    rootCanvas.gameObject.AddComponent<VRBeaconDetachedMarker>();
+                }
+                var link = owner.gameObject.AddComponent<VRBeaconOwner>();
+                link.Initialize(rootCanvas.gameObject, rootCanvas.GetInstanceID());
+            }
+
             if (rootCanvas.renderMode != RenderMode.WorldSpace)
                 rootCanvas.renderMode = RenderMode.WorldSpace;
 
@@ -227,6 +239,63 @@ namespace ThePlanetVRafter.Patches
         {
             float abs = Mathf.Abs(denom);
             return abs > 0.0001f ? value / abs : value;
+        }
+
+        private static bool IsNonUniformScale(Vector3 s)
+        {
+            float ax = Mathf.Abs(s.x);
+            float ay = Mathf.Abs(s.y);
+            float az = Mathf.Abs(s.z);
+            return Mathf.Abs(ax - ay) > 0.01f ||
+                    Mathf.Abs(ax - az) > 0.01f ||
+                    Mathf.Abs(ay - az) > 0.01f;
+        }
+
+        internal static void RemoveConfiguredCanvasId(int canvasId)
+        {
+            ConfiguredCanvasIds.Remove(canvasId);
+        }
+    }
+
+    internal sealed class VRBeaconDetachedMarker : MonoBehaviour
+    {
+    }
+
+    internal sealed class VRBeaconOwner : MonoBehaviour
+    {
+        private GameObject? _detachedCanvas;
+        private int _canvasId;
+
+        public void Initialize(GameObject detachedCanvas, int canvasId)
+        {
+            _detachedCanvas = detachedCanvas;
+            _canvasId = canvasId;
+        }
+
+        private void OnEnable()
+        {
+            if (_detachedCanvas != null && !_detachedCanvas.activeSelf)
+            {
+                _detachedCanvas.SetActive(true);
+            }
+        }
+
+        private void OnDisable()
+        {
+            if (_detachedCanvas != null && _detachedCanvas.activeSelf)
+            {
+                _detachedCanvas.SetActive(false);
+            }
+        }
+
+        private void OnDestroy()
+        {
+            VRBeaconPatch.RemoveConfiguredCanvasId(_canvasId);
+            if (_detachedCanvas != null)
+            {
+                Destroy(_detachedCanvas);
+                _detachedCanvas = null;
+            }
         }
     }
 }

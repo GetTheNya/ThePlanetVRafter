@@ -304,6 +304,9 @@ namespace ThePlanetVRafter.UI
             if (VRUIManager.IsExternalToolCanvas(canvas))
                 return false;
 
+            if (canvas.TryGetComponent<Patches.VRBeaconDetachedMarker>(out _))
+                return false;
+
             // Handled as 3D VR billboards by VRBeaconPatch (component may sit on parent, child, or sibling of Canvas)
             if (canvas.GetComponentInParent<SpaceCraft.MachineBeaconUpdater>(true) != null ||
                 canvas.GetComponentInChildren<SpaceCraft.MachineBeaconUpdater>(true) != null ||
