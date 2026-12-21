@@ -23,6 +23,13 @@
 | :---: | :---: |
 | <img src="https://raw.githubusercontent.com/GetTheNya/mods-media/main/the-planet-vrafter/ui.webp" alt="UI" width="450"> | <img src="https://raw.githubusercontent.com/GetTheNya/mods-media/main/the-planet-vrafter/keyboard.webp" alt="Keyboard" width="350"> |
 
+## Showcase
+
+<p align="center">
+  <a href="https://youtu.be/nhfi-zwFjk0"><img src="https://raw.githubusercontent.com/GetTheNya/mods-media/main/the-planet-vrafter/showcase.webp" alt="The Planet VRafter — Full 6DOF VR Mod for The Planet Crafter" width="480"></a><br>
+  <em>Watch the full showcase on YouTube: <a href="https://youtu.be/nhfi-zwFjk0">The Planet VRafter — Full 6DOF VR Mod for The Planet Crafter</a></em>
+</p>
+
 ---
 
 ## Features
