@@ -6,11 +6,13 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace ThePlanetVRafter.Installer
@@ -20,6 +22,15 @@ namespace ThePlanetVRafter.Installer
     {
         [DataMember(Name = "tag_name")]
         public string TagName { get; set; }
+
+        [DataMember(Name = "name")]
+        public string Name { get; set; }
+
+        [DataMember(Name = "body")]
+        public string Body { get; set; }
+
+        [DataMember(Name = "published_at")]
+        public string PublishedAt { get; set; }
 
         [DataMember(Name = "draft")]
         public bool Draft { get; set; }
@@ -39,11 +50,35 @@ namespace ThePlanetVRafter.Installer
 
         [DataMember(Name = "browser_download_url")]
         public string BrowserDownloadUrl { get; set; }
+
+        [DataMember(Name = "size")]
+        public long Size { get; set; }
+
+        [DataMember(Name = "digest")]
+        public string Digest { get; set; }
+    }
+
+    public enum GameCompatibility
+    {
+        Unknown,
+        Compatible,
+        GameNewer,
+        GameOlder
+    }
+
+    public sealed class CompatibilityResult
+    {
+        public GameCompatibility Status { get; set; } = GameCompatibility.Unknown;
+        public string ModTag { get; set; }
+        public string SupportedGameVersion { get; set; }
+        public string InstalledGameVersion { get; set; }
+        public string Message { get; set; }
     }
 
     public sealed class InstallStatus
     {
         public bool GameFound { get; set; }
+        public string GameVersion { get; set; }
         public bool BepInExInstalled { get; set; }
         public bool ModHealthy { get; set; }
         public bool ModPartiallyInstalled { get; set; }
@@ -63,8 +98,20 @@ namespace ThePlanetVRafter.Installer
         private const string BootBackupFileName = "boot.config.vr_backup";
         private const string ShortcutFileName = "Planet Crafter VR.lnk";
 
-        private const string ModLatestReleaseApi = "https://api.github.com/repos/GetTheNya/ThePlanetVRafter/releases/latest";
+        private const string ModReleasesApi = "https://api.github.com/repos/GetTheNya/ThePlanetVRafter/releases?per_page=15";
+        private const string ModRawCsprojTemplate = "https://raw.githubusercontent.com/GetTheNya/ThePlanetVRafter/{0}/ThePlanetVRafter.csproj";
         private const string BepInExReleasesApi = "https://api.github.com/repos/BepInEx/BepInEx/releases?per_page=15";
+
+        private static readonly TimeSpan ReleasesCacheTtl = TimeSpan.FromMinutes(5);
+        private static readonly SemaphoreSlim ReleasesCacheLock = new SemaphoreSlim(1, 1);
+        private static GitHubRelease[] _cachedModReleases;
+        private static DateTime _cachedModReleasesAtUtc = DateTime.MinValue;
+        private static readonly Dictionary<string, string> SupportedGameVersionCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        private static readonly Regex VersionStrictRegex = new Regex(@"^\d+\.\d+(\.\d+)?$", RegexOptions.Compiled);
+        private static readonly Regex BundleVersionRegex = new Regex(@"^\d+\.\d+(\.\d+)*([a-zA-Z0-9._-]*)?$", RegexOptions.Compiled);
+        private static readonly Regex CsprojSupportedVersionRegex = new Regex(@"<ModSupportedGameVersion[^>]*>([^<]+)</ModSupportedGameVersion>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex BodySupportedVersionRegex = new Regex(@"(?:updated for|for game version)\s+(?:\*\*)?(?:The Planet Crafter\s+)?(\d+\.\d+(?:\.\d+)?)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private static readonly string[] CriticalManagedDlls =
         {
@@ -72,6 +119,8 @@ namespace ThePlanetVRafter.Installer
             "Unity.XR.CoreUtils.dll",
             "Unity.XR.Management.dll",
             "Unity.XR.OpenXR.dll",
+            "Unity.XR.OpenXR.Features.MetaQuestSupport.dll",
+            "Unity.XR.OpenXR.Features.OculusQuestSupport.dll",
             "UnityEngine.SpatialTracking.dll"
         };
 
@@ -199,6 +248,220 @@ namespace ThePlanetVRafter.Installer
                 && Directory.Exists(Path.Combine(dir, DataFolderName));
         }
 
+        public static string TryReadGameVersion(string gameDir)
+        {
+            if (!IsValidGameFolder(gameDir))
+                return null;
+
+            string ggmPath = Path.Combine(gameDir, DataFolderName, "globalgamemanagers");
+            if (!File.Exists(ggmPath))
+                return null;
+
+            try
+            {
+                byte[] data = File.ReadAllBytes(ggmPath);
+                if (TryFindPlayerSettingsRange(data, out int psOffset, out int psSize))
+                {
+                    string v = ScanBundleVersion(data, psOffset, psOffset + psSize);
+                    if (!string.IsNullOrEmpty(v))
+                        return v;
+                }
+
+                // Fallback scan in case a future Unity version changes the SerializedFile header
+                return ScanBundleVersion(data, 0, data.Length);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool TryFindPlayerSettingsRange(byte[] data, out int offset, out int size)
+        {
+            offset = 0;
+            size = 0;
+
+            if (data == null || data.Length < 48)
+                return false;
+
+            uint version = ReadUInt32BE(data, 8);
+            if (version < 22 || version > 30)
+                return false;
+
+            bool isBigEndian = data[16] != 0;
+            if (isBigEndian)
+                return false;
+
+            long fileSize = ReadInt64BE(data, 24);
+            long dataOffset = ReadInt64BE(data, 32);
+            if (fileSize != data.Length || dataOffset <= 48 || dataOffset >= data.Length)
+                return false;
+
+            int pos = 48;
+
+            // unityVersion (null-terminated ASCII)
+            int nul = Array.IndexOf(data, (byte)0, pos);
+            if (nul < 0 || nul - pos > 64)
+                return false;
+            pos = nul + 1;
+
+            if (pos + 9 > data.Length)
+                return false;
+
+            pos += 4; // targetPlatform
+            bool enableTypeTree = data[pos++] != 0;
+            if (enableTypeTree)
+                return false;
+
+            int typeCount = BitConverter.ToInt32(data, pos);
+            pos += 4;
+            if (typeCount <= 0 || typeCount > 4096)
+                return false;
+
+            var classIds = new int[typeCount];
+            for (int i = 0; i < typeCount; i++)
+            {
+                if (pos + 23 > data.Length)
+                    return false;
+
+                int classId = BitConverter.ToInt32(data, pos);
+                pos += 4;
+                pos += 1; // isStrippedType
+                pos += 2; // scriptTypeIndex
+                if (classId == 114)
+                    pos += 16; // scriptID
+                pos += 16; // oldTypeHash
+
+                if (pos > data.Length)
+                    return false;
+
+                classIds[i] = classId;
+            }
+
+            if (pos + 4 > data.Length)
+                return false;
+
+            int objectCount = BitConverter.ToInt32(data, pos);
+            pos += 4;
+            if (objectCount <= 0 || objectCount > 65536)
+                return false;
+
+            for (int i = 0; i < objectCount; i++)
+            {
+                pos = (pos + 3) & ~3;
+                if (pos + 24 > data.Length)
+                    return false;
+
+                pos += 8; // pathID
+                long byteStart = BitConverter.ToInt64(data, pos);
+                pos += 8;
+                uint byteSize = BitConverter.ToUInt32(data, pos);
+                pos += 4;
+                int typeId = BitConverter.ToInt32(data, pos);
+                pos += 4;
+
+                if (typeId < 0 || typeId >= classIds.Length)
+                    return false;
+
+                if (classIds[typeId] == 129) // PlayerSettings
+                {
+                    long absOffset = dataOffset + byteStart;
+                    if (absOffset >= dataOffset && byteSize > 0 && absOffset + byteSize <= data.Length)
+                    {
+                        offset = (int)absOffset;
+                        size = (int)byteSize;
+                        return true;
+                    }
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        private static string ScanBundleVersion(byte[] data, int start, int end)
+        {
+            int alignedStart = (Math.Max(0, start) + 3) & ~3;
+            int limit = Math.Min(data.Length, end);
+
+            for (int pos = alignedStart; pos + 24 <= limit; pos += 4)
+            {
+                if (!TryReadAlignedAsciiString(data, pos, limit, out string v1, out int next1))
+                    continue;
+                if (!VersionStrictRegex.IsMatch(v1))
+                    continue;
+
+                if (!TryReadAlignedAsciiString(data, next1, limit, out string v2, out int next2))
+                    continue;
+                if (!VersionStrictRegex.IsMatch(v2))
+                    continue;
+
+                if (!TryReadAlignedAsciiString(data, next2, limit, out string v3, out int next3))
+                    continue;
+                if (!BundleVersionRegex.IsMatch(v3))
+                    continue;
+
+                // Right after bundleVersion in PlayerSettings is preloadedAssets array length (small >= 0 int32)
+                if (next3 + 4 <= limit)
+                {
+                    int preloadedCount = BitConverter.ToInt32(data, next3);
+                    if (preloadedCount >= 0 && preloadedCount <= 1024)
+                        return v3;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool TryReadAlignedAsciiString(byte[] data, int pos, int limit, out string value, out int nextPos)
+        {
+            value = null;
+            nextPos = 0;
+
+            if (pos < 0 || pos + 4 > limit)
+                return false;
+
+            int len = BitConverter.ToInt32(data, pos);
+            if (len <= 0 || len > 32)
+                return false;
+
+            int padded = (len + 3) & ~3;
+            if (pos + 4 + padded > limit)
+                return false;
+
+            for (int i = 0; i < len; i++)
+            {
+                byte b = data[pos + 4 + i];
+                if (b < 0x20 || b > 0x7E)
+                    return false;
+            }
+
+            for (int i = len; i < padded; i++)
+            {
+                if (data[pos + 4 + i] != 0)
+                    return false;
+            }
+
+            value = Encoding.ASCII.GetString(data, pos + 4, len);
+            nextPos = pos + 4 + padded;
+            return true;
+        }
+
+        private static uint ReadUInt32BE(byte[] b, int o)
+        {
+            return ((uint)b[o] << 24)
+                 | ((uint)b[o + 1] << 16)
+                 | ((uint)b[o + 2] << 8)
+                 | b[o + 3];
+        }
+
+        private static long ReadInt64BE(byte[] b, int o)
+        {
+            uint hi = ReadUInt32BE(b, o);
+            uint lo = ReadUInt32BE(b, o + 4);
+            return ((long)hi << 32) | lo;
+        }
+
         public static InstallStatus InspectStatus(string gameDir)
         {
             var status = new InstallStatus();
@@ -211,6 +474,8 @@ namespace ThePlanetVRafter.Installer
                 return status;
 
             status.GameFound = true;
+            status.GameVersion = TryReadGameVersion(gameDir);
+
             string dataPath = Path.Combine(gameDir, DataFolderName);
             string pluginDir = Path.Combine(gameDir, ModPluginFolder);
 
@@ -283,6 +548,121 @@ namespace ThePlanetVRafter.Installer
             return status;
         }
 
+        public static async Task<CompatibilityResult> CheckLatestCompatibilityAsync(string installedGameVersion)
+        {
+            var result = new CompatibilityResult
+            {
+                InstalledGameVersion = installedGameVersion
+            };
+
+            GitHubRelease[] releases = await GetModReleasesAsync(forceRefresh: false).ConfigureAwait(false);
+            GitHubRelease latest = FindLatestStableRelease(releases);
+            if (latest == null)
+                return result;
+
+            result.ModTag = latest.TagName;
+            string supported = await TryGetSupportedGameVersionAsync(latest.TagName, latest.Body).ConfigureAwait(false);
+            result.SupportedGameVersion = supported;
+
+            if (string.IsNullOrWhiteSpace(installedGameVersion) || string.IsNullOrWhiteSpace(supported))
+                return result;
+
+            int cmp = CompareNumericVersions(installedGameVersion, supported);
+            if (cmp == 0)
+            {
+                result.Status = GameCompatibility.Compatible;
+                result.Message = $"Compatible with {latest.TagName} (game v{supported}).";
+            }
+            else if (cmp > 0)
+            {
+                result.Status = GameCompatibility.GameNewer;
+                result.Message = $"Game updated to v{installedGameVersion}, while {latest.TagName} targets v{supported}. The mod may need an update.";
+            }
+            else
+            {
+                result.Status = GameCompatibility.GameOlder;
+                result.Message = $"Your game is v{installedGameVersion}, while {latest.TagName} targets v{supported}. Please update the game in Steam.";
+            }
+
+            return result;
+        }
+
+        private static async Task<string> TryGetSupportedGameVersionAsync(string tag, string releaseBody)
+        {
+            if (string.IsNullOrWhiteSpace(tag))
+                return null;
+
+            lock (SupportedGameVersionCache)
+            {
+                if (SupportedGameVersionCache.TryGetValue(tag, out string cached))
+                    return cached;
+            }
+
+            string found = null;
+            try
+            {
+                string rawUrl = string.Format(ModRawCsprojTemplate, Uri.EscapeDataString(tag));
+                using (var req = new HttpRequestMessage(HttpMethod.Get, rawUrl))
+                {
+                    req.Headers.Accept.ParseAdd("text/plain");
+                    using (HttpResponseMessage resp = await Http.SendAsync(req).ConfigureAwait(false))
+                    {
+                        if (resp.IsSuccessStatusCode)
+                        {
+                            string csproj = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                            Match m = CsprojSupportedVersionRegex.Match(csproj);
+                            if (m.Success)
+                                found = m.Groups[1].Value.Trim();
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (string.IsNullOrEmpty(found) && !string.IsNullOrWhiteSpace(releaseBody))
+            {
+                Match m = BodySupportedVersionRegex.Match(releaseBody);
+                if (m.Success)
+                    found = m.Groups[1].Value.Trim();
+            }
+
+            if (!string.IsNullOrEmpty(found))
+            {
+                lock (SupportedGameVersionCache)
+                {
+                    SupportedGameVersionCache[tag] = found;
+                }
+            }
+
+            return found;
+        }
+
+        private static int CompareNumericVersions(string a, string b)
+        {
+            int[] pa = ParseNumericParts(a);
+            int[] pb = ParseNumericParts(b);
+            int max = Math.Max(pa.Length, pb.Length);
+            for (int i = 0; i < max; i++)
+            {
+                int va = i < pa.Length ? pa[i] : 0;
+                int vb = i < pb.Length ? pb[i] : 0;
+                if (va != vb)
+                    return va.CompareTo(vb);
+            }
+            return 0;
+        }
+
+        private static int[] ParseNumericParts(string version)
+        {
+            var parts = new List<int>();
+            foreach (Match m in Regex.Matches(version ?? "", @"\d+"))
+            {
+                if (int.TryParse(m.Value, out int n))
+                    parts.Add(n);
+            }
+            return parts.ToArray();
+        }
+
         private static string ValidateVrBootConfig(string bootPath)
         {
             try
@@ -330,6 +710,82 @@ namespace ThePlanetVRafter.Installer
                 Path.GetFileNameWithoutExtension(runtimeJson);
 
             return (true, $"{friendly} (active)");
+        }
+
+        public static async Task InstallOrUpdateAsync(
+            string gameDir,
+            bool createShortcut,
+            IProgress<string> status,
+            IProgress<double> progress,
+            bool useDebugBuild = false)
+        {
+            if (!IsValidGameFolder(gameDir))
+                throw new InvalidOperationException("Selected folder does not contain Planet Crafter.exe and Planet Crafter_Data.");
+
+            EnsureGameNotRunning();
+
+            string dataPath = Path.Combine(gameDir, DataFolderName);
+            string bootPath = Path.Combine(dataPath, "boot.config");
+            if (!File.Exists(bootPath))
+                throw new InvalidOperationException("Planet Crafter_Data\\boot.config is missing. Verify game files in Steam first.");
+
+            // 1. BepInEx 5 if missing
+            bool hasBepInEx =
+                FileNonEmpty(Path.Combine(gameDir, "winhttp.dll")) &&
+                FileNonEmpty(Path.Combine(gameDir, @"BepInEx\core\BepInEx.dll"));
+
+            if (!hasBepInEx)
+            {
+                status.Report("Finding latest BepInEx 5 (win_x64) release...");
+                progress.Report(5);
+                GitHubAsset bepAsset = await FindLatestBepInExAssetAsync().ConfigureAwait(false);
+
+                status.Report($"Downloading {bepAsset.Name}...");
+                byte[] bepZip = await DownloadBytesAsync(bepAsset.BrowserDownloadUrl, progress, 10, 38).ConfigureAwait(false);
+
+                status.Report("Verifying BepInEx integrity...");
+                VerifyAssetIntegrity(bepZip, bepAsset);
+
+                status.Report("Extracting BepInEx 5...");
+                ExtractZipSafe(bepZip, gameDir, skipBootConfig: true);
+                progress.Report(45);
+            }
+            else
+            {
+                progress.Report(45);
+            }
+
+            // 2. Latest The Planet VRafter release (Release or Debug)
+            status.Report("Finding latest The Planet VRafter release...");
+            var mod = await FindLatestModAssetAsync(useDebugBuild, forceRefresh: false).ConfigureAwait(false);
+
+            status.Report($"Downloading {mod.asset.Name}...");
+            byte[] modZip = await DownloadBytesAsync(mod.asset.BrowserDownloadUrl, progress, 50, 82).ConfigureAwait(false);
+
+            status.Report("Verifying mod archive integrity (SHA256)...");
+            VerifyAssetIntegrity(modZip, mod.asset);
+
+            status.Report("Extracting mod files...");
+            InstallModZipSafe(modZip, gameDir);
+            progress.Report(92);
+
+            // 3. Patch boot.config cleanly (preserving the game's original build-guid)
+            status.Report("Configuring game for OpenXR...");
+            PatchBootConfig(dataPath);
+
+            string shortcutWarning = null;
+            if (createShortcut)
+            {
+                status.Report("Creating Desktop shortcut...");
+                shortcutWarning = CreateDesktopShortcut(gameDir);
+            }
+
+            progress.Report(100);
+            string channelLabel = useDebugBuild ? " (Debug)" : "";
+            if (!string.IsNullOrEmpty(shortcutWarning))
+                status.Report($"Installed {mod.tag}{channelLabel}. Warning: {shortcutWarning}");
+            else
+                status.Report($"Done! Installed {mod.tag}{channelLabel}. Ready to launch in VR.");
         }
 
         private static void InstallModZipSafe(byte[] modZip, string gameDir)
@@ -409,74 +865,6 @@ namespace ThePlanetVRafter.Installer
 
                 File.Copy(srcFile, fullDst, true);
             }
-        }
-
-        public static async Task InstallOrUpdateAsync(
-            string gameDir,
-            bool createShortcut,
-            IProgress<string> status,
-            IProgress<double> progress)
-        {
-            if (!IsValidGameFolder(gameDir))
-                throw new InvalidOperationException("Selected folder does not contain Planet Crafter.exe and Planet Crafter_Data.");
-
-            EnsureGameNotRunning();
-
-            string dataPath = Path.Combine(gameDir, DataFolderName);
-            string bootPath = Path.Combine(dataPath, "boot.config");
-            if (!File.Exists(bootPath))
-                throw new InvalidOperationException("Planet Crafter_Data\\boot.config is missing. Verify game files in Steam first.");
-
-            // 1. BepInEx 5 if missing
-            bool hasBepInEx =
-                FileNonEmpty(Path.Combine(gameDir, "winhttp.dll")) &&
-                FileNonEmpty(Path.Combine(gameDir, @"BepInEx\core\BepInEx.dll"));
-
-            if (!hasBepInEx)
-            {
-                status.Report("Finding latest BepInEx 5 (win_x64) release...");
-                progress.Report(5);
-                var bepAsset = await FindLatestBepInExAssetAsync().ConfigureAwait(false);
-
-                status.Report($"Downloading {bepAsset.name}...");
-                byte[] bepZip = await DownloadBytesAsync(bepAsset.url, progress, 10, 40).ConfigureAwait(false);
-
-                status.Report("Extracting BepInEx 5...");
-                ExtractZipSafe(bepZip, gameDir, skipBootConfig: true);
-                progress.Report(45);
-            }
-            else
-            {
-                progress.Report(45);
-            }
-
-            // 2. Latest The Planet VRafter release
-            status.Report("Finding latest The Planet VRafter release...");
-            var modAsset = await FindLatestModAssetAsync().ConfigureAwait(false);
-
-            status.Report($"Downloading {modAsset.name}...");
-            byte[] modZip = await DownloadBytesAsync(modAsset.url, progress, 50, 85).ConfigureAwait(false);
-
-            status.Report("Verifying and extracting mod files...");
-            InstallModZipSafe(modZip, gameDir);
-            progress.Report(92);
-
-            // 3. Patch boot.config cleanly (preserving the game's original build-guid)
-            status.Report("Configuring game for OpenXR...");
-            PatchBootConfig(dataPath);
-
-            string shortcutWarning = null;
-            if (createShortcut)
-            {
-                status.Report("Creating Desktop shortcut...");
-                shortcutWarning = CreateDesktopShortcut(gameDir);
-            }
-
-            progress.Report(100);
-            if (!string.IsNullOrEmpty(shortcutWarning))
-                status.Report($"Installed {modAsset.tag}. Warning: {shortcutWarning}");
-            else
-                status.Report($"Done! Installed {modAsset.tag}. Ready to launch in VR.");
         }
 
         public static void Uninstall(string gameDir, bool removeBepInEx, IProgress<string> status)
@@ -772,33 +1160,86 @@ namespace ThePlanetVRafter.Installer
             }
         }
 
-        private static async Task<(string tag, string name, string url)> FindLatestModAssetAsync()
+        internal static async Task<GitHubRelease[]> GetModReleasesAsync(bool forceRefresh)
         {
-            string json = await Http.GetStringAsync(ModLatestReleaseApi).ConfigureAwait(false);
-            var release = DeserializeJson<GitHubRelease>(json);
-
-            string tag = string.IsNullOrWhiteSpace(release?.TagName) ? "latest" : release.TagName;
-            if (release?.Assets == null || release.Assets.Length == 0)
-                throw new InvalidOperationException("No release assets found on GitHub.");
-
-            foreach (var asset in release.Assets)
+            await ReleasesCacheLock.WaitAsync().ConfigureAwait(false);
+            try
             {
-                string name = asset?.Name ?? "";
-                string url = asset?.BrowserDownloadUrl ?? "";
-                bool isDebug = name.IndexOf("-Debug", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
-                    name.IndexOf("ThePlanetVRafter", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                    name.IndexOf("Installer", StringComparison.OrdinalIgnoreCase) < 0 &&
-                    !isDebug)
+                if (!forceRefresh &&
+                    _cachedModReleases != null &&
+                    DateTime.UtcNow - _cachedModReleasesAtUtc < ReleasesCacheTtl)
                 {
-                    return (tag, name, url);
+                    return _cachedModReleases;
                 }
-            }
 
-            throw new InvalidOperationException("Could not find ThePlanetVRafter zip in the latest GitHub release.");
+                string json = await Http.GetStringAsync(ModReleasesApi).ConfigureAwait(false);
+                var releases = DeserializeJson<GitHubRelease[]>(json) ?? Array.Empty<GitHubRelease>();
+                _cachedModReleases = releases;
+                _cachedModReleasesAtUtc = DateTime.UtcNow;
+                return releases;
+            }
+            finally
+            {
+                ReleasesCacheLock.Release();
+            }
         }
 
-        private static async Task<(string name, string url)> FindLatestBepInExAssetAsync()
+        private static GitHubRelease FindLatestStableRelease(GitHubRelease[] releases)
+        {
+            if (releases == null)
+                return null;
+
+            foreach (GitHubRelease release in releases)
+            {
+                if (release == null || release.Draft || release.Prerelease)
+                    continue;
+                return release;
+            }
+            return null;
+        }
+
+        private static async Task<(string tag, GitHubAsset asset)> FindLatestModAssetAsync(bool debugChannel, bool forceRefresh)
+        {
+            GitHubRelease[] releases = await GetModReleasesAsync(forceRefresh).ConfigureAwait(false);
+            GitHubRelease latest = FindLatestStableRelease(releases);
+            if (latest == null)
+                throw new InvalidOperationException("No published releases found on GitHub.");
+
+            GitHubAsset asset = FindModAssetInRelease(latest, debugChannel);
+            if (asset == null)
+            {
+                string kind = debugChannel ? "Debug" : "Release";
+                throw new InvalidOperationException($"Could not find ThePlanetVRafter {kind} zip in {latest.TagName}.");
+            }
+
+            string tag = string.IsNullOrWhiteSpace(latest.TagName) ? "latest" : latest.TagName;
+            return (tag, asset);
+        }
+
+        internal static GitHubAsset FindModAssetInRelease(GitHubRelease release, bool debugChannel)
+        {
+            if (release?.Assets == null)
+                return null;
+
+            foreach (GitHubAsset asset in release.Assets)
+            {
+                string name = asset?.Name ?? "";
+                if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (name.IndexOf("ThePlanetVRafter", StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+                if (name.IndexOf("Installer", StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
+
+                bool isDebug = name.IndexOf("-Debug", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (isDebug == debugChannel)
+                    return asset;
+            }
+
+            return null;
+        }
+
+        private static async Task<GitHubAsset> FindLatestBepInExAssetAsync()
         {
             string json = await Http.GetStringAsync(BepInExReleasesApi).ConfigureAwait(false);
             var releases = DeserializeJson<GitHubRelease[]>(json);
@@ -820,7 +1261,6 @@ namespace ThePlanetVRafter.Installer
                 foreach (var asset in release.Assets)
                 {
                     string name = asset?.Name ?? "";
-                    string url = asset?.BrowserDownloadUrl ?? "";
                     if (!name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                         continue;
 
@@ -832,11 +1272,49 @@ namespace ThePlanetVRafter.Installer
                          name.IndexOf("macos", StringComparison.OrdinalIgnoreCase) < 0);
 
                     if (isWin64)
-                        return (name, url);
+                        return asset;
                 }
             }
 
             throw new InvalidOperationException("Could not find a BepInEx 5.4.x win_x64 zip on GitHub.");
+        }
+
+        private static void VerifyAssetIntegrity(byte[] data, GitHubAsset asset)
+        {
+            if (asset == null)
+                return;
+
+            if (asset.Size > 0 && data.LongLength != asset.Size)
+            {
+                throw new InvalidOperationException(
+                    $"Download size mismatch for {asset.Name} (expected {asset.Size} bytes, got {data.LongLength}). Please try again.");
+            }
+
+            string digest = asset.Digest?.Trim();
+            if (string.IsNullOrEmpty(digest))
+                return;
+
+            const string shaPrefix = "sha256:";
+            if (!digest.StartsWith(shaPrefix, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            string expectedHex = digest.Substring(shaPrefix.Length).Trim();
+            string actualHex = ComputeSha256Hex(data);
+
+            if (!string.Equals(actualHex, expectedHex, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"SHA256 integrity check failed for {asset.Name}. Download may be corrupted — please try again.");
+            }
+        }
+
+        internal static string ComputeSha256Hex(byte[] data)
+        {
+            using (var sha = SHA256.Create())
+            {
+                byte[] hash = sha.ComputeHash(data);
+                return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+            }
         }
 
         private static async Task<byte[]> DownloadBytesAsync(string url, IProgress<double> progress, double startPct, double endPct)
@@ -903,9 +1381,7 @@ namespace ThePlanetVRafter.Installer
             try
             {
                 string exe = Path.Combine(gameDir, GameExeName);
-                string lnkPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-                    ShortcutFileName);
+                string lnkPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), ShortcutFileName);
 
                 Type shellType = Type.GetTypeFromProgID("WScript.Shell");
                 if (shellType == null)

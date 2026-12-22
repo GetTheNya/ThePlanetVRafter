@@ -14,6 +14,8 @@ namespace ThePlanetVRafter.Installer
         private static readonly Brush WarnBrush = new SolidColorBrush(Color.FromRgb(0xD2, 0x99, 0x22));
         private static readonly Brush ErrBrush = new SolidColorBrush(Color.FromRgb(0xF8, 0x51, 0x49));
 
+        private string _compatibilityWarning;
+        private int _compatCheckSeq;
         private bool _isBusy;
 
         public MainWindow()
@@ -29,15 +31,22 @@ namespace ThePlanetVRafter.Installer
             {
                 GamePathBox.Text = detected;
             }
-            RefreshStatus();
+            RefreshStatusAndCheckCompat();
         }
 
         private void GamePathBox_TextChanged(object sender, TextChangedEventArgs e)
         {
             if (IsLoaded)
             {
-                RefreshStatus();
+                RefreshStatusAndCheckCompat();
             }
+        }
+
+        private void RefreshStatusAndCheckCompat()
+        {
+            InstallStatus status = InstallerService.InspectStatus(GamePathBox.Text);
+            RefreshStatus();
+            CheckCompatibilityAsync(GamePathBox.Text, status.GameVersion);
         }
 
         private void BrowseButton_Click(object sender, RoutedEventArgs e)
@@ -64,9 +73,15 @@ namespace ThePlanetVRafter.Installer
         {
             InstallStatus status = InstallerService.InspectStatus(GamePathBox.Text);
 
+            string gameLabel = !status.GameFound
+                ? "Not found — select Planet Crafter.exe"
+                : string.IsNullOrEmpty(status.GameVersion)
+                    ? "Found"
+                    : $"Found (v{status.GameVersion})";
+
             SetRow(GameStatusDot, GameStatusText,
                 status.GameFound ? OkBrush : ErrBrush,
-                status.GameFound ? "Found" : "Not found — select Planet Crafter.exe");
+                gameLabel);
 
             SetRow(BepInExStatusDot, BepInExStatusText,
                 status.BepInExInstalled ? OkBrush : WarnBrush,
@@ -95,6 +110,11 @@ namespace ThePlanetVRafter.Installer
             {
                 BootWarningBorder.Visibility = Visibility.Visible;
                 BootWarningText.Text = status.BootConfigProblem;
+            }
+            else if (!string.IsNullOrEmpty(_compatibilityWarning))
+            {
+                BootWarningBorder.Visibility = Visibility.Visible;
+                BootWarningText.Text = _compatibilityWarning;
             }
             else
             {
@@ -127,6 +147,30 @@ namespace ThePlanetVRafter.Installer
             LaunchButton.IsEnabled = !busy;
             ShortcutCheckBox.IsEnabled = !busy;
             RemoveBepInExCheckBox.IsEnabled = !busy;
+        }
+
+        private async void CheckCompatibilityAsync(string gameDir, string gameVersion)
+        {
+            int seq = ++_compatCheckSeq;
+            _compatibilityWarning = null;
+
+            if (string.IsNullOrEmpty(gameVersion))
+                return;
+
+            try
+            {
+                CompatibilityResult compat = await InstallerService.CheckLatestCompatibilityAsync(gameVersion);
+                if (seq != _compatCheckSeq || !string.Equals(GamePathBox.Text.Trim(), gameDir.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                if (compat.Status == GameCompatibility.GameNewer || compat.Status == GameCompatibility.GameOlder)
+                    _compatibilityWarning = compat.Message;
+                else
+                    _compatibilityWarning = null;
+
+                RefreshStatus();
+            }
+            catch { }
         }
 
         private async void InstallButton_Click(object sender, RoutedEventArgs e)
