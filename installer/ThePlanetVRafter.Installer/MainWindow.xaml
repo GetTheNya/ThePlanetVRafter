@@ -381,10 +381,62 @@
         <StackPanel Margin="22,20,22,20">
             <!-- Header -->
             <StackPanel Margin="0,0,0,12">
-                <TextBlock Text="The Planet VRafter" FontSize="22" FontWeight="Bold" Foreground="#F0F6FC"/>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="The Planet VRafter" FontSize="22" FontWeight="Bold" Foreground="#F0F6FC"/>
+                    <TextBlock x:Name="InstallerVersionText"
+                               FontSize="12"
+                               Foreground="#6E7681"
+                               VerticalAlignment="Bottom"
+                               Margin="8,0,0,3"/>
+                </StackPanel>
                 <TextBlock Text="Online Installer for The Planet Crafter (OpenXR • BepInEx 5)"
                            FontSize="12.5" Foreground="#8B949E" Margin="0,2,0,0"/>
             </StackPanel>
+
+            <!-- Installer Self-Update Banner -->
+            <Border x:Name="InstallerUpdateBanner"
+                    Visibility="Collapsed"
+                    Background="#132A36"
+                    BorderBrush="#0096B4"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="12,9"
+                    Margin="0,0,0,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <TextBlock x:Name="InstallerUpdateText"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#E6EDF3"
+                                   TextWrapping="Wrap"/>
+                        <TextBlock x:Name="InstallerUpdateSubText"
+                                   Text="Downloads, verifies SHA256, and restarts automatically."
+                                   FontSize="11"
+                                   Foreground="#8B949E"
+                                   Margin="0,1,0,0"/>
+                    </StackPanel>
+                    <Button x:Name="UpdateInstallerButton"
+                            Grid.Column="1"
+                            Content="Update &amp; Restart"
+                            Style="{StaticResource PrimaryButton}"
+                            Padding="12,6"
+                            FontSize="12"
+                            Margin="0,0,6,0"
+                            Click="UpdateInstallerButton_Click"/>
+                    <Button x:Name="DismissUpdateButton"
+                            Grid.Column="2"
+                            Content="Later"
+                            Style="{StaticResource SecondaryButton}"
+                            Padding="10,6"
+                            FontSize="12"
+                            Click="DismissUpdateButton_Click"/>
+                </Grid>
+            </Border>
 
             <!-- Tabs -->
             <TabControl x:Name="MainTabs"

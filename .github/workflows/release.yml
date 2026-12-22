@@ -48,6 +48,38 @@ jobs:
         run: |
           .\scripts\publish.ps1 -Both
 
+      - name: Build and stage Installer
+        shell: pwsh
+        run: |
+          $csprojPath = Join-Path $env:GITHUB_WORKSPACE "installer\ThePlanetVRafter.Installer\ThePlanetVRafter.Installer.csproj"
+          if (-not (Test-Path $csprojPath)) {
+              Write-Error "Installer project not found at $csprojPath"
+              exit 1
+          }
+
+          [xml]$csproj = Get-Content -Path $csprojPath
+          $installerVersion = ($csproj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ } | Select-Object -First 1)
+          if ([string]::IsNullOrWhiteSpace($installerVersion)) {
+              Write-Error "Could not read <Version> from $csprojPath"
+              exit 1
+          }
+          $installerVersion = $installerVersion.Trim()
+
+          dotnet build $csprojPath -c Release --nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $builtExe = Get-ChildItem -Path (Join-Path (Split-Path $csprojPath) "bin\Release\net48") -Filter "ThePlanetVRafter-Installer.exe" -Recurse | Select-Object -First 1
+          if (-not $builtExe) {
+              Write-Error "Built ThePlanetVRafter-Installer.exe was not found."
+              exit 1
+          }
+
+          $distDir = Join-Path $env:GITHUB_WORKSPACE "dist"
+          New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+          $outExe = Join-Path $distDir "ThePlanetVRafter-Installer-v$installerVersion.exe"
+          Copy-Item -Path $builtExe.FullName -Destination $outExe -Force
+          Write-Host "Staged installer: $outExe"
+
       - name: Extract release notes from CHANGELOG.md
         shell: pwsh
         run: |
@@ -89,3 +121,4 @@ jobs:
           discussion_category_name: "Announcements"
           files: |
             dist/ThePlanetVRafter-*.zip
+            dist/ThePlanetVRafter-Installer-*.exe

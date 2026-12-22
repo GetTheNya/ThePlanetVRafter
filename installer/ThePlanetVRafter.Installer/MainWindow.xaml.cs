@@ -29,6 +29,7 @@ namespace ThePlanetVRafter.Installer
         private static readonly Regex MdInlineRegex = new Regex(@"(\*\*[^*]+\*\*|`[^`]+`)", RegexOptions.Compiled);
 
         private InstallerSettings _settings = new InstallerSettings();
+        private InstallerUpdateInfo _availableInstallerUpdate;
         private bool _uiReady;
         private bool _isBusy;
         private bool _releasesLoadedOnce;
@@ -63,6 +64,8 @@ namespace ThePlanetVRafter.Installer
             _uiReady = true;
             RefreshBackups();
             RefreshStatusAndCheckCompat();
+            InstallerVersionText.Text = "v" + InstallerUpdateService.GetCurrentVersionString();
+            _ = CheckInstallerUpdateAsync();
         }
 
         private void MainTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -777,6 +780,8 @@ namespace ThePlanetVRafter.Installer
             CollectDiagnosticsButton.IsEnabled = !busy;
             OpenLogsButton.IsEnabled = !busy;
             RecheckDiagnosticsButton.IsEnabled = !busy;
+            UpdateInstallerButton.IsEnabled = !busy;
+            DismissUpdateButton.IsEnabled = !busy;
         }
 
         private async void InstallButton_Click(object sender, RoutedEventArgs e)
@@ -947,6 +952,82 @@ namespace ThePlanetVRafter.Installer
             return null;
         }
 
+        private async Task CheckInstallerUpdateAsync()
+        {
+            try
+            {
+                InstallerUpdateInfo update = await InstallerUpdateService.CheckForUpdateAsync();
+                if (update == null)
+                    return;
+
+                _availableInstallerUpdate = update;
+                InstallerUpdateText.Text = $"Installer update available: v{update.VersionString}";
+                InstallerUpdateBanner.Visibility = Visibility.Visible;
+            }
+            catch { }
+        }
+
+        private async void UpdateInstallerButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_availableInstallerUpdate == null)
+                return;
+
+            SetBusy(true);
+            var status = new Progress<string>(msg => InstallerUpdateSubText.Text = msg);
+
+            try
+            {
+                await InstallerUpdateService.DownloadAndRestartAsync(_availableInstallerUpdate, status);
+                Application.Current.Shutdown();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                SetBusy(false);
+                InstallerUpdateSubText.Text = "No write permission in this folder.";
+
+                var ask = MessageBox.Show(
+                    this,
+                    "Cannot replace the installer in its current folder (no write permission). Save the new version to another folder and launch it?",
+                    "Update Installer",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning);
+
+                if (ask != MessageBoxResult.Yes)
+                    return;
+
+                var dlg = new SaveFileDialog
+                {
+                    Title = "Save Updated Installer",
+                    Filter = "Executable (*.exe)|*.exe",
+                    InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                    FileName = _availableInstallerUpdate.AssetName
+                };
+
+                if (dlg.ShowDialog(this) != true)
+                    return;
+
+                SetBusy(true);
+                InstallerUpdateSubText.Text = $"Downloading {_availableInstallerUpdate.AssetName}...";
+                try
+                {
+                    await InstallerUpdateService.DownloadToPathAndLaunchAsync(_availableInstallerUpdate, dlg.FileName);
+                    Application.Current.Shutdown();
+                }
+                catch (Exception ex2)
+                {
+                    SetBusy(false);
+                    InstallerUpdateSubText.Text = "Update failed: " + ex2.Message;
+                    MessageBox.Show(this, ex2.Message, "Update Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+            catch (Exception ex)
+            {
+                SetBusy(false);
+                InstallerUpdateSubText.Text = "Update failed: " + ex.Message;
+                MessageBox.Show(this, ex.Message, "Update Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
         private void Window_PreviewDragOver(object sender, DragEventArgs e)
         {
             if (_isBusy)
@@ -1063,6 +1144,11 @@ namespace ThePlanetVRafter.Installer
             {
                 MessageBox.Show(this, ex.Message, "Could Not Open Browser", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        private void DismissUpdateButton_Click(object sender, RoutedEventArgs e)
+        {
+            InstallerUpdateBanner.Visibility = Visibility.Collapsed;
         }
 
         private async void Window_PreviewDrop(object sender, DragEventArgs e)

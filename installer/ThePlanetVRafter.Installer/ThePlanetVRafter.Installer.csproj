@@ -8,15 +8,17 @@
     <AssemblyName>ThePlanetVRafter-Installer</AssemblyName>
     <RootNamespace>ThePlanetVRafter.Installer</RootNamespace>
     <Version>1.0.0</Version>
-    <Deterministic>true</Deterministic>
-
-    <!-- Assembly metadata -->
     <Product>The Planet VRafter Installer</Product>
     <AssemblyTitle>The Planet VRafter Installer</AssemblyTitle>
     <Company>GetTheNya</Company>
-    <Description>Installer for The Planet VRafter, a full 6DOF VR mod for The Planet Crafter.</Description>
+    <Description>Online installer, updater, and diagnostics tool for The Planet VRafter VR mod.</Description>
     <Copyright>Copyright © 2026 GetTheNya</Copyright>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <Deterministic>true</Deterministic>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <DebugSymbols Condition="'$(Configuration)' == 'Release'">false</DebugSymbols>
   </PropertyGroup>
 
   <ItemGroup>
