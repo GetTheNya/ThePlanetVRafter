@@ -166,6 +166,24 @@ namespace ThePlanetVRafter.Installer
                     Detail = status.BootConfigProblem
                 });
             }
+            else if (status.ModCorrupted)
+            {
+                checks.Add(new DiagnosticCheck
+                {
+                    Severity = DiagnosticSeverity.Error,
+                    Title = "Corrupted mod files",
+                    Detail = status.ModIssueSummary
+                });
+            }
+            else if (status.ModHealthy && status.ModHashMismatch)
+            {
+                checks.Add(new DiagnosticCheck
+                {
+                    Severity = DiagnosticSeverity.Warning,
+                    Title = "Mod DLL modified (SHA256 mismatch)",
+                    Detail = "ThePlanetVRafter.dll differs from the installed archive (replaced or corrupted). Click Update / Repair on Install & Play to restore."
+                });
+            }
             else if (status.ModHealthy)
             {
                 string ver = string.IsNullOrEmpty(status.ModVersion) ? "" : $" v{status.ModVersion}";

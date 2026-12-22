@@ -35,6 +35,7 @@ namespace ThePlanetVRafter.Installer
         private bool _releasesLoadedOnce;
         private bool _loadingReleases;
         private string _compatibilityWarning;
+        private string _latestModTag;
         private int _compatCheckSeq;
         private int _releaseMetaSeq;
 
@@ -172,19 +173,27 @@ namespace ThePlanetVRafter.Installer
             if (status.ModHealthy)
             {
                 string ver = string.IsNullOrEmpty(status.ModVersion) ? "" : $" v{status.ModVersion}";
-                SetRow(ModStatusDot, ModStatusText, OkBrush, $"Installed{ver}");
+                if (status.ModHashMismatch)
+                {
+                    SetRow(ModStatusDot, ModStatusText, WarnBrush, $"Installed{ver} (modified — SHA256 mismatch)");
+                    badgeText = "MODIFIED";
+                }
+                else
+                {
+                    SetRow(ModStatusDot, ModStatusText, OkBrush, $"Installed{ver}");
 
-                bool isDebugInstalled = string.Equals(status.InstalledChannel, "Debug", StringComparison.OrdinalIgnoreCase);
-                if (isDebugInstalled && status.InstalledFromLocal)
-                    badgeText = "DEBUG • LOCAL";
-                else if (isDebugInstalled)
-                    badgeText = "DEBUG";
-                else if (status.InstalledFromLocal)
-                    badgeText = "LOCAL";
+                    bool isDebugInstalled = string.Equals(status.InstalledChannel, "Debug", StringComparison.OrdinalIgnoreCase);
+                    if (isDebugInstalled && status.InstalledFromLocal)
+                        badgeText = "DEBUG • LOCAL";
+                    else if (isDebugInstalled)
+                        badgeText = "DEBUG";
+                    else if (status.InstalledFromLocal)
+                        badgeText = "LOCAL";
+                }
             }
             else if (status.ModPartiallyInstalled)
             {
-                SetRow(ModStatusDot, ModStatusText, WarnBrush, status.ModIssueSummary);
+                SetRow(ModStatusDot, ModStatusText, status.ModCorrupted ? ErrBrush : WarnBrush, status.ModIssueSummary);
             }
             else
             {
@@ -200,6 +209,19 @@ namespace ThePlanetVRafter.Installer
             {
                 ModBadgeBorder.Visibility = Visibility.Collapsed;
                 ModBadgeText.Text = string.Empty;
+            }
+
+            string installedVerForCompare = !string.IsNullOrEmpty(status.ModVersion) ? status.ModVersion : status.InstalledTag;
+            bool modUpdateAvailable = status.ModHealthy && IsNewerVersion(_latestModTag, installedVerForCompare);
+            if (modUpdateAvailable)
+            {
+                ModUpdateBadgeBorder.Visibility = Visibility.Visible;
+                ModUpdateBadgeText.Text = $"UPDATE {_latestModTag}";
+            }
+            else
+            {
+                ModUpdateBadgeBorder.Visibility = Visibility.Collapsed;
+                ModUpdateBadgeText.Text = string.Empty;
             }
 
             SetRow(RuntimeStatusDot, RuntimeStatusText,
@@ -238,6 +260,8 @@ namespace ThePlanetVRafter.Installer
                             installText = "Switch to Debug";
                         else if (!useDebug && installedDebug)
                             installText = "Switch to Release";
+                        else if (modUpdateAvailable)
+                            installText = useDebug ? $"Update Debug ({_latestModTag})" : $"Update to {_latestModTag}";
                         else
                             installText = useDebug ? "Update Debug" : "Update / Repair";
                     }
@@ -266,14 +290,14 @@ namespace ThePlanetVRafter.Installer
             int seq = ++_compatCheckSeq;
             _compatibilityWarning = null;
 
-            if (string.IsNullOrEmpty(gameVersion))
-                return;
-
             try
             {
                 CompatibilityResult compat = await InstallerService.CheckLatestCompatibilityAsync(gameVersion);
                 if (seq != _compatCheckSeq || !string.Equals(GamePathBox.Text.Trim(), gameDir.Trim(), StringComparison.OrdinalIgnoreCase))
                     return;
+
+                if (!string.IsNullOrWhiteSpace(compat.ModTag))
+                    _latestModTag = compat.ModTag;
 
                 _compatibilityWarning =
                     (compat.Status == GameCompatibility.GameNewer || compat.Status == GameCompatibility.GameOlder)
@@ -756,6 +780,33 @@ namespace ThePlanetVRafter.Installer
         {
             dot.Fill = brush;
             text.Text = message;
+        }
+
+        private static bool IsNewerVersion(string latestTag, string installedVersion)
+        {
+            if (!TryParseNormalizedVersion(latestTag, out Version latest) ||
+                !TryParseNormalizedVersion(installedVersion, out Version installed))
+            {
+                return false;
+            }
+            return latest > installed;
+        }
+
+        private static bool TryParseNormalizedVersion(string raw, out Version version)
+        {
+            version = null;
+            if (string.IsNullOrWhiteSpace(raw))
+                return false;
+
+            Match m = Regex.Match(raw, @"(\d+)\.(\d+)(?:\.(\d+))?");
+            if (!m.Success)
+                return false;
+
+            int major = int.Parse(m.Groups[1].Value);
+            int minor = int.Parse(m.Groups[2].Value);
+            int build = m.Groups[3].Success ? int.Parse(m.Groups[3].Value) : 0;
+            version = new Version(major, minor, build);
+            return true;
         }
 
         private void SetBusy(bool busy)

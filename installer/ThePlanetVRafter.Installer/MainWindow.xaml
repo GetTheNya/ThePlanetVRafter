@@ -522,6 +522,17 @@
                                                 BorderThickness="1">
                                             <TextBlock x:Name="ModBadgeText" FontSize="10" FontWeight="Bold" Foreground="#F0C674"/>
                                         </Border>
+                                        <Border x:Name="ModUpdateBadgeBorder"
+                                                Visibility="Collapsed"
+                                                CornerRadius="4"
+                                                Padding="6,1"
+                                                Margin="6,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Background="#132A36"
+                                                BorderBrush="#0096B4"
+                                                BorderThickness="1">
+                                            <TextBlock x:Name="ModUpdateBadgeText" FontSize="10" FontWeight="Bold" Foreground="#56D4EC"/>
+                                        </Border>
                                     </StackPanel>
                                 </Grid>
 

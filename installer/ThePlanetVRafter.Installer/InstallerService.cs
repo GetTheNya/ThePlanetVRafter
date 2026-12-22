@@ -239,6 +239,8 @@ namespace ThePlanetVRafter.Installer
         public bool OpenXrOk { get; set; }
         public string OpenXrSummary { get; set; }
         public string BootConfigProblem { get; set; }
+        public bool ModHashMismatch { get; set; }
+        public bool ModCorrupted { get; set; }
     }
 
     public static class InstallerService
@@ -395,6 +397,27 @@ namespace ThePlanetVRafter.Installer
             catch { }
 
             return null;
+        }
+
+        private static bool IsValidPeFile(string path)
+        {
+            try
+            {
+                var fi = new FileInfo(path);
+                if (!fi.Exists || fi.Length < 512)
+                    return false;
+
+                using (var fs = File.OpenRead(path))
+                {
+                    int b0 = fs.ReadByte();
+                    int b1 = fs.ReadByte();
+                    return b0 == 'M' && b1 == 'Z';
+                }
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public static bool IsValidGameFolder(string dir)
@@ -655,29 +678,48 @@ namespace ThePlanetVRafter.Installer
                         status.InstalledFromLocal = record.IsLocal;
                         status.InstalledAssetName = record.AssetName;
                     }
+                    else
+                    {
+                        status.ModHashMismatch = true;
+                    }
                 }
             }
 
             var missing = new List<string>();
+            var corrupted = new List<string>();
+
             foreach (string dll in CriticalManagedDlls)
             {
-                if (!FileNonEmpty(Path.Combine(pluginDir, dll)))
+                string p = Path.Combine(pluginDir, dll);
+                if (!FileNonEmpty(p))
                     missing.Add(dll);
+                else if (!IsValidPeFile(p))
+                    corrupted.Add(dll);
             }
             foreach (string bundle in RequiredBundles)
             {
                 if (!FileNonEmpty(Path.Combine(pluginDir, bundle)))
                     missing.Add(bundle);
             }
-            if (!FileNonEmpty(Path.Combine(dataPath, @"Plugins\openxr_loader.dll")))
-                missing.Add("openxr_loader.dll");
-            if (!FileNonEmpty(Path.Combine(dataPath, @"Plugins\UnityOpenXR.dll")))
-                missing.Add("UnityOpenXR.dll");
+            foreach (string nativeDll in new[] { "openxr_loader.dll", "UnityOpenXR.dll" })
+            {
+                string p = Path.Combine(dataPath, "Plugins", nativeDll);
+                if (!FileNonEmpty(p))
+                    missing.Add(nativeDll);
+                else if (!IsValidPeFile(p))
+                    corrupted.Add(nativeDll);
+            }
             if (!FileNonEmpty(Path.Combine(dataPath, @"UnitySubsystems\UnityOpenXR\UnitySubsystemsManifest.json")))
                 missing.Add("UnitySubsystemsManifest.json");
 
             int totalExpected = CriticalManagedDlls.Length + RequiredBundles.Length + 3;
-            if (missing.Count == 0)
+            if (corrupted.Count > 0)
+            {
+                status.ModCorrupted = true;
+                status.ModPartiallyInstalled = true;
+                status.ModIssueSummary = $"Corrupted file(s): {string.Join(", ", corrupted)} — click Update / Repair";
+            }
+            else if (missing.Count == 0)
             {
                 status.ModHealthy = true;
             }
