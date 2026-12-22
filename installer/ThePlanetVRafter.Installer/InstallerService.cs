@@ -58,6 +58,83 @@ namespace ThePlanetVRafter.Installer
         public string Digest { get; set; }
     }
 
+    [DataContract]
+    public sealed class InstallerSettings
+    {
+        [DataMember(Name = "gamePath")]
+        public string GamePath { get; set; }
+
+        [DataMember(Name = "useDebugBuilds")]
+        public bool UseDebugBuilds { get; set; }
+
+        [DataMember(Name = "createShortcut")]
+        public bool CreateShortcut { get; set; } = true;
+
+        [OnDeserializing]
+        private void OnDeserializing(StreamingContext context)
+        {
+            CreateShortcut = true;
+        }
+
+        public static string SettingsDir =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ThePlanetVRafter");
+
+        public static string SettingsFilePath =>
+            Path.Combine(SettingsDir, "installer-settings.json");
+
+        public static InstallerSettings Load()
+        {
+            try
+            {
+                if (!File.Exists(SettingsFilePath))
+                    return new InstallerSettings();
+
+                string json = File.ReadAllText(SettingsFilePath, Encoding.UTF8);
+                return InstallerService.DeserializeJson<InstallerSettings>(json) ?? new InstallerSettings();
+            }
+            catch
+            {
+                return new InstallerSettings();
+            }
+        }
+
+        public void Save()
+        {
+            try
+            {
+                Directory.CreateDirectory(SettingsDir);
+                string json = InstallerService.SerializeJson(this);
+                File.WriteAllText(SettingsFilePath, json, new UTF8Encoding(false));
+            }
+            catch { }
+        }
+    }
+
+    [DataContract]
+    public sealed class InstalledModRecord
+    {
+        [DataMember(Name = "tag")]
+        public string Tag { get; set; }
+
+        [DataMember(Name = "channel")]
+        public string Channel { get; set; }
+
+        [DataMember(Name = "isLocal")]
+        public bool IsLocal { get; set; }
+
+        [DataMember(Name = "assetName")]
+        public string AssetName { get; set; }
+
+        [DataMember(Name = "archiveSha256")]
+        public string ArchiveSha256 { get; set; }
+
+        [DataMember(Name = "mainDllSha256")]
+        public string MainDllSha256 { get; set; }
+
+        [DataMember(Name = "installedAtUtc")]
+        public string InstalledAtUtc { get; set; }
+    }
+
     public enum GameCompatibility
     {
         Unknown,
@@ -83,6 +160,10 @@ namespace ThePlanetVRafter.Installer
         public bool ModHealthy { get; set; }
         public bool ModPartiallyInstalled { get; set; }
         public string ModVersion { get; set; }
+        public string InstalledTag { get; set; }
+        public string InstalledChannel { get; set; }
+        public bool InstalledFromLocal { get; set; }
+        public string InstalledAssetName { get; set; }
         public string ModIssueSummary { get; set; }
         public bool OpenXrOk { get; set; }
         public string OpenXrSummary { get; set; }
@@ -95,6 +176,7 @@ namespace ThePlanetVRafter.Installer
         private const string GameExeName = "Planet Crafter.exe";
         private const string DataFolderName = "Planet Crafter_Data";
         private const string ModPluginFolder = @"BepInEx\plugins\ThePlanetVRafter";
+        private const string InstallRecordFileName = ".tpvr_install.json";
         private const string BootBackupFileName = "boot.config.vr_backup";
         private const string ShortcutFileName = "Planet Crafter VR.lnk";
 
@@ -110,6 +192,7 @@ namespace ThePlanetVRafter.Installer
 
         private static readonly Regex VersionStrictRegex = new Regex(@"^\d+\.\d+(\.\d+)?$", RegexOptions.Compiled);
         private static readonly Regex BundleVersionRegex = new Regex(@"^\d+\.\d+(\.\d+)*([a-zA-Z0-9._-]*)?$", RegexOptions.Compiled);
+        private static readonly Regex FileNameVersionRegex = new Regex(@"v?(\d+\.\d+\.\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex CsprojSupportedVersionRegex = new Regex(@"<ModSupportedGameVersion[^>]*>([^<]+)</ModSupportedGameVersion>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex BodySupportedVersionRegex = new Regex(@"(?:updated for|for game version)\s+(?:\*\*)?(?:The Planet Crafter\s+)?(\d+\.\d+(?:\.\d+)?)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
@@ -267,7 +350,6 @@ namespace ThePlanetVRafter.Installer
                         return v;
                 }
 
-                // Fallback scan in case a future Unity version changes the SerializedFile header
                 return ScanBundleVersion(data, 0, data.Length);
             }
             catch
@@ -288,8 +370,7 @@ namespace ThePlanetVRafter.Installer
             if (version < 22 || version > 30)
                 return false;
 
-            bool isBigEndian = data[16] != 0;
-            if (isBigEndian)
+            if (data[16] != 0) // big endian
                 return false;
 
             long fileSize = ReadInt64BE(data, 24);
@@ -298,8 +379,6 @@ namespace ThePlanetVRafter.Installer
                 return false;
 
             int pos = 48;
-
-            // unityVersion (null-terminated ASCII)
             int nul = Array.IndexOf(data, (byte)0, pos);
             if (nul < 0 || nul - pos > 64)
                 return false;
@@ -309,8 +388,7 @@ namespace ThePlanetVRafter.Installer
                 return false;
 
             pos += 4; // targetPlatform
-            bool enableTypeTree = data[pos++] != 0;
-            if (enableTypeTree)
+            if (data[pos++] != 0) // enableTypeTree
                 return false;
 
             int typeCount = BitConverter.ToInt32(data, pos);
@@ -325,9 +403,7 @@ namespace ThePlanetVRafter.Installer
                     return false;
 
                 int classId = BitConverter.ToInt32(data, pos);
-                pos += 4;
-                pos += 1; // isStrippedType
-                pos += 2; // scriptTypeIndex
+                pos += 4 + 1 + 2; // classID + isStrippedType + scriptTypeIndex
                 if (classId == 114)
                     pos += 16; // scriptID
                 pos += 16; // oldTypeHash
@@ -401,7 +477,6 @@ namespace ThePlanetVRafter.Installer
                 if (!BundleVersionRegex.IsMatch(v3))
                     continue;
 
-                // Right after bundleVersion in PlayerSettings is preloadedAssets array length (small >= 0 int32)
                 if (next3 + 4 <= limit)
                 {
                     int preloadedCount = BitConverter.ToInt32(data, next3);
@@ -493,6 +568,25 @@ namespace ThePlanetVRafter.Installer
                     status.ModVersion = string.IsNullOrWhiteSpace(v) ? null : v.Split('+')[0].Trim();
                 }
                 catch { }
+
+                InstalledModRecord record = ReadInstallRecord(pluginDir);
+                if (record != null)
+                {
+                    bool hashMatches = true;
+                    if (!string.IsNullOrEmpty(record.MainDllSha256))
+                    {
+                        string currentSha = TryComputeFileSha256Hex(mainDll);
+                        hashMatches = string.Equals(currentSha, record.MainDllSha256, StringComparison.OrdinalIgnoreCase);
+                    }
+
+                    if (hashMatches)
+                    {
+                        status.InstalledTag = record.Tag;
+                        status.InstalledChannel = record.Channel;
+                        status.InstalledFromLocal = record.IsLocal;
+                        status.InstalledAssetName = record.AssetName;
+                    }
+                }
             }
 
             var missing = new List<string>();
@@ -524,7 +618,6 @@ namespace ThePlanetVRafter.Installer
                 status.ModIssueSummary = $"Incomplete install ({missing.Count} file(s) missing) — click Update / Repair";
             }
 
-            // Only surface boot.config issues if the mod is installed or boot.config itself is missing/broken
             string bootPath = Path.Combine(dataPath, "boot.config");
             if (!File.Exists(bootPath))
             {
@@ -546,6 +639,32 @@ namespace ThePlanetVRafter.Installer
             }
 
             return status;
+        }
+
+        private static InstalledModRecord ReadInstallRecord(string pluginDir)
+        {
+            try
+            {
+                string path = Path.Combine(pluginDir, InstallRecordFileName);
+                if (!File.Exists(path))
+                    return null;
+                return DeserializeJson<InstalledModRecord>(File.ReadAllText(path, Encoding.UTF8));
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void WriteInstallRecord(string pluginDir, InstalledModRecord record)
+        {
+            try
+            {
+                Directory.CreateDirectory(pluginDir);
+                string path = Path.Combine(pluginDir, InstallRecordFileName);
+                File.WriteAllText(path, SerializeJson(record), new UTF8Encoding(false));
+            }
+            catch { }
         }
 
         public static async Task<CompatibilityResult> CheckLatestCompatibilityAsync(string installedGameVersion)
@@ -719,43 +838,12 @@ namespace ThePlanetVRafter.Installer
             IProgress<double> progress,
             bool useDebugBuild = false)
         {
-            if (!IsValidGameFolder(gameDir))
-                throw new InvalidOperationException("Selected folder does not contain Planet Crafter.exe and Planet Crafter_Data.");
-
-            EnsureGameNotRunning();
-
+            ValidatePreInstall(gameDir);
             string dataPath = Path.Combine(gameDir, DataFolderName);
-            string bootPath = Path.Combine(dataPath, "boot.config");
-            if (!File.Exists(bootPath))
-                throw new InvalidOperationException("Planet Crafter_Data\\boot.config is missing. Verify game files in Steam first.");
+            string pluginDir = Path.Combine(gameDir, ModPluginFolder);
 
-            // 1. BepInEx 5 if missing
-            bool hasBepInEx =
-                FileNonEmpty(Path.Combine(gameDir, "winhttp.dll")) &&
-                FileNonEmpty(Path.Combine(gameDir, @"BepInEx\core\BepInEx.dll"));
+            await EnsureBepInExInstalledAsync(gameDir, status, progress, 5, 42).ConfigureAwait(false);
 
-            if (!hasBepInEx)
-            {
-                status.Report("Finding latest BepInEx 5 (win_x64) release...");
-                progress.Report(5);
-                GitHubAsset bepAsset = await FindLatestBepInExAssetAsync().ConfigureAwait(false);
-
-                status.Report($"Downloading {bepAsset.Name}...");
-                byte[] bepZip = await DownloadBytesAsync(bepAsset.BrowserDownloadUrl, progress, 10, 38).ConfigureAwait(false);
-
-                status.Report("Verifying BepInEx integrity...");
-                VerifyAssetIntegrity(bepZip, bepAsset);
-
-                status.Report("Extracting BepInEx 5...");
-                ExtractZipSafe(bepZip, gameDir, skipBootConfig: true);
-                progress.Report(45);
-            }
-            else
-            {
-                progress.Report(45);
-            }
-
-            // 2. Latest The Planet VRafter release (Release or Debug)
             status.Report("Finding latest The Planet VRafter release...");
             var mod = await FindLatestModAssetAsync(useDebugBuild, forceRefresh: false).ConfigureAwait(false);
 
@@ -767,9 +855,19 @@ namespace ThePlanetVRafter.Installer
 
             status.Report("Extracting mod files...");
             InstallModZipSafe(modZip, gameDir);
-            progress.Report(92);
+            progress.Report(90);
 
-            // 3. Patch boot.config cleanly (preserving the game's original build-guid)
+            WriteInstallRecord(pluginDir, new InstalledModRecord
+            {
+                Tag = mod.tag,
+                Channel = useDebugBuild ? "Debug" : "Release",
+                IsLocal = false,
+                AssetName = mod.asset.Name,
+                ArchiveSha256 = ComputeSha256Hex(modZip),
+                MainDllSha256 = TryComputeFileSha256Hex(Path.Combine(pluginDir, "ThePlanetVRafter.dll")),
+                InstalledAtUtc = DateTime.UtcNow.ToString("o")
+            });
+
             status.Report("Configuring game for OpenXR...");
             PatchBootConfig(dataPath);
 
@@ -782,15 +880,158 @@ namespace ThePlanetVRafter.Installer
 
             progress.Report(100);
             string channelLabel = useDebugBuild ? " (Debug)" : "";
-            if (!string.IsNullOrEmpty(shortcutWarning))
-                status.Report($"Installed {mod.tag}{channelLabel}. Warning: {shortcutWarning}");
-            else
-                status.Report($"Done! Installed {mod.tag}{channelLabel}. Ready to launch in VR.");
+            status.Report(!string.IsNullOrEmpty(shortcutWarning)
+                ? $"Installed {mod.tag}{channelLabel}. Warning: {shortcutWarning}"
+                : $"Done! Installed {mod.tag}{channelLabel}. Ready to launch in VR.");
+        }
+
+        public static async Task InstallFromLocalZipAsync(
+            string gameDir,
+            string zipPath,
+            bool createShortcut,
+            IProgress<string> status,
+            IProgress<double> progress)
+        {
+            ValidatePreInstall(gameDir);
+
+            if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
+                throw new FileNotFoundException("Selected ZIP archive was not found.", zipPath);
+
+            if (!zipPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Please select a .zip archive.");
+
+            string dataPath = Path.Combine(gameDir, DataFolderName);
+            string pluginDir = Path.Combine(gameDir, ModPluginFolder);
+
+            try
+            {
+                await EnsureBepInExInstalledAsync(gameDir, status, progress, 5, 42).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(
+                    $"BepInEx 5 is missing and could not be downloaded automatically ({ex.Message}). Install BepInEx 5 first or check your internet connection.",
+                    ex);
+            }
+
+            string fileName = Path.GetFileName(zipPath);
+            status.Report($"Reading {fileName}...");
+            progress.Report(55);
+            byte[] modZip = await Task.Run(() => File.ReadAllBytes(zipPath)).ConfigureAwait(false);
+
+            status.Report("Verifying and extracting local mod archive...");
+            progress.Report(75);
+            InstallModZipSafe(modZip, gameDir);
+            progress.Report(90);
+
+            string tag = InferTagFromFileNameOrDll(fileName, Path.Combine(pluginDir, "ThePlanetVRafter.dll"));
+            string channel = InferChannelFromFileName(fileName);
+
+            WriteInstallRecord(pluginDir, new InstalledModRecord
+            {
+                Tag = tag,
+                Channel = channel,
+                IsLocal = true,
+                AssetName = fileName,
+                ArchiveSha256 = ComputeSha256Hex(modZip),
+                MainDllSha256 = TryComputeFileSha256Hex(Path.Combine(pluginDir, "ThePlanetVRafter.dll")),
+                InstalledAtUtc = DateTime.UtcNow.ToString("o")
+            });
+
+            status.Report("Configuring game for OpenXR...");
+            PatchBootConfig(dataPath);
+
+            string shortcutWarning = null;
+            if (createShortcut)
+            {
+                status.Report("Creating Desktop shortcut...");
+                shortcutWarning = CreateDesktopShortcut(gameDir);
+            }
+
+            progress.Report(100);
+            status.Report(!string.IsNullOrEmpty(shortcutWarning)
+                ? $"Installed {fileName}. Warning: {shortcutWarning}"
+                : $"Done! Installed {fileName} (local archive). Ready to launch in VR.");
+        }
+
+        private static void ValidatePreInstall(string gameDir)
+        {
+            if (!IsValidGameFolder(gameDir))
+                throw new InvalidOperationException("Selected folder does not contain Planet Crafter.exe and Planet Crafter_Data.");
+
+            EnsureGameNotRunning();
+
+            string bootPath = Path.Combine(gameDir, DataFolderName, "boot.config");
+            if (!File.Exists(bootPath))
+                throw new InvalidOperationException("Planet Crafter_Data\\boot.config is missing. Verify game files in Steam first.");
+        }
+
+        private static async Task EnsureBepInExInstalledAsync(
+            string gameDir,
+            IProgress<string> status,
+            IProgress<double> progress,
+            double startPct,
+            double endPct)
+        {
+            bool hasBepInEx =
+                FileNonEmpty(Path.Combine(gameDir, "winhttp.dll")) &&
+                FileNonEmpty(Path.Combine(gameDir, @"BepInEx\core\BepInEx.dll"));
+
+            if (hasBepInEx)
+            {
+                progress.Report(45);
+                return;
+            }
+
+            status.Report("Finding latest BepInEx 5 (win_x64) release...");
+            progress.Report(startPct);
+            GitHubAsset bepAsset = await FindLatestBepInExAssetAsync().ConfigureAwait(false);
+
+            status.Report($"Downloading {bepAsset.Name}...");
+            byte[] bepZip = await DownloadBytesAsync(bepAsset.BrowserDownloadUrl, progress, startPct + 5, endPct).ConfigureAwait(false);
+
+            status.Report("Verifying BepInEx integrity...");
+            VerifyAssetIntegrity(bepZip, bepAsset);
+
+            status.Report("Extracting BepInEx 5...");
+            ExtractZipSafe(bepZip, gameDir, skipBootConfig: true);
+            progress.Report(45);
+        }
+
+        private static string InferTagFromFileNameOrDll(string fileName, string mainDllPath)
+        {
+            Match m = FileNameVersionRegex.Match(fileName ?? "");
+            if (m.Success)
+                return "v" + m.Groups[1].Value;
+
+            try
+            {
+                if (FileNonEmpty(mainDllPath))
+                {
+                    var fvi = FileVersionInfo.GetVersionInfo(mainDllPath);
+                    string v = !string.IsNullOrWhiteSpace(fvi.ProductVersion) ? fvi.ProductVersion : fvi.FileVersion;
+                    if (!string.IsNullOrWhiteSpace(v))
+                        return "v" + v.Split('+')[0].Trim().TrimStart('v', 'V');
+                }
+            }
+            catch { }
+
+            return "local";
+        }
+
+        private static string InferChannelFromFileName(string fileName)
+        {
+            if (string.IsNullOrEmpty(fileName))
+                return "Unknown";
+            if (fileName.IndexOf("-Debug", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "Debug";
+            if (fileName.IndexOf("ThePlanetVRafter-v", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "Release";
+            return "Unknown";
         }
 
         private static void InstallModZipSafe(byte[] modZip, string gameDir)
         {
-            // Stage on the same volume as the game so Directory.Move is atomic
             string stageDir = Path.Combine(gameDir, ".tpvr_stage_" + Guid.NewGuid().ToString("N"));
             string pluginDir = Path.Combine(gameDir, ModPluginFolder);
             string pluginBackupDir = pluginDir + ".old_tmp";
@@ -821,7 +1062,6 @@ namespace ThePlanetVRafter.Installer
 
                     Directory.Move(stagedPluginDir, pluginDir);
 
-                    // Copy remaining files (Plugins/, UnitySubsystems/, etc.)
                     string expectedBootPath = Path.GetFullPath(Path.Combine(gameDir, DataFolderName, "boot.config"));
                     CopyDirectoryRecursive(stageDir, gameDir, expectedBootPath);
                 }
@@ -962,7 +1202,6 @@ namespace ThePlanetVRafter.Installer
                             exitedAt = null;
                             if (!aliveSince.HasValue)
                                 aliveSince = sw.Elapsed;
-                            // Even without a window handle yet, staying alive 3s confirms launch (e.g. BepInEx preloader)
                             if (sw.Elapsed - aliveSince.Value >= TimeSpan.FromSeconds(3))
                                 return true;
                         }
@@ -979,7 +1218,6 @@ namespace ThePlanetVRafter.Installer
                             {
                                 if (!exitedAt.HasValue)
                                     exitedAt = sw.Elapsed;
-                                // Wait briefly in case Steam restarts the process
                                 if (sw.Elapsed - exitedAt.Value >= TimeSpan.FromSeconds(3))
                                     return false;
                             }
@@ -1005,7 +1243,6 @@ namespace ThePlanetVRafter.Installer
             string[] originalLines = File.ReadAllLines(bootPath);
             var existingMap = ParseBootConfig(originalLines);
 
-            // Refresh clean backup whenever boot.config has no VR keys (e.g. after a Steam update)
             if (!existingMap.ContainsKey("xrsdk-pre-init-library"))
             {
                 File.Copy(bootPath, backupPath, true);
@@ -1041,7 +1278,6 @@ namespace ThePlanetVRafter.Installer
                     continue;
                 }
 
-                // Keep original keys intact (including build-guid!)
                 if (string.Equals(key, "build-guid", StringComparison.OrdinalIgnoreCase))
                     continue;
 
@@ -1092,7 +1328,6 @@ namespace ThePlanetVRafter.Installer
                     return;
                 }
 
-                // Game updated since install — keep new build-guid, drop backup
                 File.Delete(backupPath);
             }
 
@@ -1151,12 +1386,22 @@ namespace ThePlanetVRafter.Installer
             return dict;
         }
 
-        private static T DeserializeJson<T>(string json)
+        internal static T DeserializeJson<T>(string json)
         {
             var serializer = new DataContractJsonSerializer(typeof(T));
             using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(json)))
             {
                 return (T)serializer.ReadObject(ms);
+            }
+        }
+
+        internal static string SerializeJson<T>(T obj)
+        {
+            var serializer = new DataContractJsonSerializer(typeof(T));
+            using (var ms = new MemoryStream())
+            {
+                serializer.WriteObject(ms, obj);
+                return Encoding.UTF8.GetString(ms.ToArray());
             }
         }
 
@@ -1314,6 +1559,25 @@ namespace ThePlanetVRafter.Installer
             {
                 byte[] hash = sha.ComputeHash(data);
                 return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+            }
+        }
+
+        internal static string TryComputeFileSha256Hex(string path)
+        {
+            try
+            {
+                if (!File.Exists(path))
+                    return null;
+                using (var fs = File.OpenRead(path))
+                using (var sha = SHA256.Create())
+                {
+                    byte[] hash = sha.ComputeHash(fs);
+                    return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
+                }
+            }
+            catch
+            {
+                return null;
             }
         }
 
