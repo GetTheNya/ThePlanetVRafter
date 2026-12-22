@@ -62,7 +62,7 @@
 ## Requirements
 
 - **The Planet Crafter** (PC)
-- **BepInEx 5.x** (`win_x64`, `5.4.x`) installed in the game folder
+- **BepInEx 5.x** (`win_x64`, `5.4.x`) in the game folder — the installer sets this up automatically
 - A PCVR headset with an active **OpenXR** runtime (tested with **Virtual Desktop VDXR** and **Steam Link**; other OpenXR runtimes may work)
 
 ---
@@ -70,28 +70,36 @@
 ## Installation
 
 > [!IMPORTANT]
-> **Manual installation only.** Do **not** use Vortex or other mod managers — they may place files in the wrong folder or skip updating `boot.config`.
+> **Recommended: use the official installer.** Do **not** use Vortex or other mod managers — they may place files in the wrong folder or skip updating `boot.config`.
 
-1. **Install BepInEx 5**
-   Download the latest `BepInEx_win_x64_5.4.x.zip` from the [BepInEx releases page](https://github.com/BepInEx/BepInEx/releases), extract it into your **The Planet Crafter** game folder (where `Planet Crafter.exe` is located), and launch the game once so BepInEx creates its folders.
-2. **Download The Planet VRafter**
-   Grab the latest `ThePlanetVRafter-vX.Y.Z.zip` from the [Releases](../../releases) page.
-3. **Unpack into the game folder**
-   Extract the zip directly into your **The Planet Crafter** game folder. Merge folders and choose **Replace / Overwrite** for existing files (such as `boot.config`) when prompted.
-4. **Launch in VR**
-   Run **`Run_PlanetCrafter_VR.bat`** in your game folder, or add `-vr` to the game's Steam Launch Options.
-   - Launching the game normally without `-vr` starts standard flatscreen mode.
-   - On first VR launch, the **VR Quick Setup Wizard** will guide you through handedness, play mode, height calibration, and comfort settings.
-   - If the game starts on flatscreen with a mod status overlay, follow the on-screen hint — it detects missing `-vr` flags, missing DLLs, and `boot.config` issues.
-   - Note: if Steam updates the game or verifies game files, `boot.config` may be reset. Simply re-extract the mod zip into the game folder to restore VR.
+### Recommended: Official Installer (Windows)
 
-### Updating
+1. Download **`ThePlanetVRafter-Installer-vX.Y.Z.exe`** from [Releases](../../releases).
+2. Run it. **Steam** installs are auto-detected; for **GOG**, **Microsoft Store / Xbox Game Pass**, other launchers, or custom folders, click **Browse...** and select the folder containing `Planet Crafter.exe`.
+3. Click **Install VR Mod**.
+4. Click **Launch VR** (or use the Desktop shortcut). Launching without `-vr` starts standard flatscreen mode.
 
-The mod automatically checks GitHub once on startup for newer stable releases (you can disable this or run a manual check in **Options → VR**). To update, download the latest `ThePlanetVRafter-vX.Y.Z.zip` from the [Releases](../../releases) page and extract it directly into your **The Planet Crafter** game folder again, overwriting existing files when prompted.
+On first VR launch, the **VR Quick Setup Wizard** configures handedness, play mode, height, and comfort. If the game starts on flatscreen with a mod status overlay, follow its hint.
 
-### Uninstalling
+**What the installer does:** installs **BepInEx 5** if missing, verifies the downloaded release (size + SHA256), safely replaces mod files with backup/rollback, patches `boot.config` for OpenXR, and creates the **Planet Crafter VR** shortcut.
 
-Run **`Uninstall_ThePlanetVRafter.bat`** inside your game folder to remove the mod files and restore standard flatscreen settings.
+**Why it's better than manual / drag-and-drop:** no missing BepInEx, no corrupted or stale files, and no broken `boot.config` — plus game/mod version checks, release selection, rollback backups, diagnostics ZIP, self-update, and one-click uninstall.
+
+For offline installs or custom builds, use **Install ZIP...** or drag & drop a `.zip` onto the installer; archives get the same validation.
+
+### Manual Installation (Advanced / Offline)
+
+1. Download **`BepInEx_win_x64_5.4.x.zip`** from [BepInEx releases](https://github.com/BepInEx/BepInEx/releases), extract it into the game folder (next to `Planet Crafter.exe`), and launch the game once.
+2. Download **`ThePlanetVRafter-vX.Y.Z.zip`** from [Releases](../../releases).
+3. Extract the zip into the game folder, merging folders and choosing **Replace / Overwrite** when prompted.
+4. Run **`Run_PlanetCrafter_VR.bat`** from the game folder, or add `-vr` to Steam Launch Options. Launching without `-vr` starts flatscreen mode; the first-launch wizard and status hint work the same as above.
+
+### Updating & Uninstalling
+
+When a new mod version comes out, you do **not** need to download a new installer. The installer you already have downloads the new mod release and updates it for you.
+
+- **Installer:** use **Update / Repair** or **Versions & Changelog** to update/switch releases or restore a backup; **Diagnostics & Uninstall** removes the mod and restores flatscreen mode.
+- **Manual:** re-extract the latest zip to update; run **`Uninstall_ThePlanetVRafter.bat`** to remove it. If Steam resets `boot.config`, re-extract the zip or use the installer's **Update / Repair**.
 
 ---
 
@@ -180,13 +188,18 @@ Run **`Uninstall_ThePlanetVRafter.bat`** inside your game folder to remove the m
 - **Bug reports:** open an [Issue](https://github.com/GetTheNya/ThePlanetVRafter/issues/new/choose) using the **Bug Report** template.
 - **Feature ideas:** use the **Feature Request** template.
 
-When reporting a problem, please include:
+When reporting a problem, the fastest way to help is:
+
+1. Open **The Planet VRafter Installer** → **Diagnostics & Uninstall** → click **Collect Diagnostics ZIP**.
+2. Collect it **right after** the problem occurs (game logs are overwritten on each launch). The ZIP is saved to your Desktop by default and includes logs, config, install record, and environment checks with personal paths redacted.
+3. Click **Report Bug (GitHub)** and attach that ZIP to the **Installer Diagnostics Report** field.
+
+If you installed manually, attach `BepInEx/LogOutput.log` instead, plus:
 
 - Mod version (shown in-game, or the zip filename).
 - Game store/platform and game build.
 - Headset and VR runtime (e.g. Quest 3 + Virtual Desktop VDXR).
 - Steps to reproduce.
-- `BepInEx/LogOutput.log` — grab it **right after** the problem occurs, since it is overwritten on each launch.
 - Any other mods or VR tools in use.
 
 Please check [Troubleshooting](#troubleshooting) and [Known Limitations](#known-limitations) first. See [CONTRIBUTING.md](CONTRIBUTING.md) for full details.

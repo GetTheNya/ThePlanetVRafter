@@ -4,6 +4,9 @@ All notable changes to **Planet VRafter** are documented in this file.
 
 ## [1.0.0]
 
+### Post-release Update
+- Added the official **`ThePlanetVRafter-Installer-v1.0.0.exe`** (automatic install/update, Release/Debug switcher, changelog & rollback backups, diagnostics export, and self-update). The mod files themselves are unchanged.
+
 First stable release of **The Planet VRafter**, updated for **The Planet Crafter 2.210**. Almost everything in the base game has now been tested in VR and works, so the mod is ready for normal play. This release also adds startup troubleshooting for flatscreen launches and fixes a batch of comfort, UI, marker, glove, and cutscene issues.
 
 ### Added

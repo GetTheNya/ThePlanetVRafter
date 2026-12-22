@@ -9,6 +9,8 @@ body:
       value: |
         Thanks for taking the time to report an issue! Please fill out the fields below so I can investigate it faster.
 
+        **Using The Planet VRafter Installer?** Open **Diagnostics & Uninstall** → **Collect Diagnostics ZIP**, then attach that ZIP in the **Installer Diagnostics Report** field below. It bundles the logs, config, install record, and environment checks automatically (with personal paths redacted) — no need to hunt for individual files.
+
   - type: input
     id: mod-version
     attributes:
@@ -87,11 +89,24 @@ body:
       required: false
 
   - type: upload
+    id: installer-diagnostics
+    attributes:
+      label: Installer Diagnostics Report (Recommended)
+      description: |
+        In The Planet VRafter Installer, open the **Diagnostics & Uninstall** tab and click **Collect Diagnostics ZIP**. Save the `ThePlanetVRafter-Diagnostics-YYYYMMDD_HHMMSS.zip` file (Desktop by default) and attach it here.
+        It includes `diagnostics_report.txt`, `LogOutput.log`, `LogOutput.log.1`, `Player.log`, `BepInEx.cfg`, `boot.config`, `install_record.json`, and the active diagnostics checks (user paths are redacted).
+        **Tip:** Collect the ZIP **immediately** after the issue occurs — game logs are overwritten on each launch.
+    validations:
+      required: false
+      accept: ".zip"
+
+  - type: upload
     id: logs
     attributes:
-      label: BepInEx Log File (LogOutput.log)
+      label: BepInEx Log File (LogOutput.log) — Manual Install Only
       description: |
-        Attach `The Planet Crafter/BepInEx/LogOutput.log`.
+        If you installed manually (not with the installer), attach `The Planet Crafter/BepInEx/LogOutput.log`.
+        If you attached the Installer Diagnostics ZIP above, this file is already included.
         **IMPORTANT:** Grab this file **immediately** after the issue occurs in VR mode, because it gets overwritten every time the game starts!
     validations:
       required: false
