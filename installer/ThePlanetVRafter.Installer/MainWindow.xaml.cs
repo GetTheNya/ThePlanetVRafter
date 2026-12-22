@@ -76,6 +76,10 @@ namespace ThePlanetVRafter.Installer
                 if (!_releasesLoadedOnce)
                     _ = LoadReleasesAsync(forceRefresh: false);
             }
+            else if (MainTabs.SelectedIndex == 2)
+            {
+                RefreshDiagnostics();
+            }
         }
 
         private void GamePathBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -770,6 +774,9 @@ namespace ThePlanetVRafter.Installer
             BackupComboBox.IsEnabled = !busy;
             RestoreBackupButton.IsEnabled = !busy;
             DeleteBackupButton.IsEnabled = !busy;
+            CollectDiagnosticsButton.IsEnabled = !busy;
+            OpenLogsButton.IsEnabled = !busy;
+            RecheckDiagnosticsButton.IsEnabled = !busy;
         }
 
         private async void InstallButton_Click(object sender, RoutedEventArgs e)
@@ -883,6 +890,7 @@ namespace ThePlanetVRafter.Installer
             {
                 SetBusy(false);
                 RefreshStatusAndCheckCompat();
+                RefreshDiagnostics();
             }
         }
 
@@ -968,6 +976,92 @@ namespace ThePlanetVRafter.Installer
             if (pt.X <= 0 || pt.Y <= 0 || pt.X >= MainGrid.ActualWidth || pt.Y >= MainGrid.ActualHeight)
             {
                 DropOverlay.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void RefreshDiagnostics()
+        {
+            string gameDir = GamePathBox.Text.Trim();
+            DiagnosticsList.ItemsSource = DiagnosticsService.RunChecks(gameDir);
+        }
+
+        private void RecheckDiagnosticsButton_Click(object sender, RoutedEventArgs e)
+        {
+            RefreshDiagnostics();
+            DiagnosticsStatusText.Visibility = Visibility.Visible;
+            DiagnosticsStatusText.Text = $"Checks refreshed at {DateTime.Now:HH:mm:ss}.";
+        }
+
+        private void OpenLogsButton_Click(object sender, RoutedEventArgs e)
+        {
+            string msg = DiagnosticsService.OpenLogsFolder(GamePathBox.Text.Trim());
+            DiagnosticsStatusText.Visibility = Visibility.Visible;
+            DiagnosticsStatusText.Text = msg;
+        }
+
+        private async void CollectDiagnosticsButton_Click(object sender, RoutedEventArgs e)
+        {
+            string gameDir = GamePathBox.Text.Trim();
+            if (!InstallerService.IsValidGameFolder(gameDir))
+            {
+                MessageBox.Show(this, "Please select a valid The Planet Crafter folder first.", "Game Not Found", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var dlg = new SaveFileDialog
+            {
+                Title = "Save Diagnostics Archive",
+                Filter = "ZIP Archive (*.zip)|*.zip",
+                InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                FileName = $"ThePlanetVRafter-Diagnostics-{DateTime.Now:yyyyMMdd_HHmmss}.zip"
+            };
+
+            if (dlg.ShowDialog(this) != true)
+                return;
+
+            SetBusy(true);
+            DiagnosticsStatusText.Visibility = Visibility.Visible;
+            DiagnosticsStatusText.Text = "Collecting logs and environment info (redacting user paths)...";
+
+            try
+            {
+                await DiagnosticsService.ExportDiagnosticsZipAsync(gameDir, dlg.FileName);
+                DiagnosticsStatusText.Text = $"Saved diagnostics archive: {Path.GetFileName(dlg.FileName)}";
+                DiagnosticsService.RevealFileInExplorer(dlg.FileName);
+            }
+            catch (Exception ex)
+            {
+                DiagnosticsStatusText.Text = "Failed to export diagnostics: " + ex.Message;
+                MessageBox.Show(this, ex.Message, "Diagnostics Export Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                SetBusy(false);
+                RefreshStatus();
+            }
+        }
+
+        private void ReportBugButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                DiagnosticsService.OpenUrl(DiagnosticsService.BugReportUrl);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Could Not Open Browser", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void RequestFeatureButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                DiagnosticsService.OpenUrl(DiagnosticsService.FeatureRequestUrl);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Could Not Open Browser", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
