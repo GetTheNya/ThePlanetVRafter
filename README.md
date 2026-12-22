@@ -79,6 +79,9 @@
 3. Click **Install VR Mod**.
 4. Click **Launch VR** (or use the Desktop shortcut). Launching without `-vr` starts standard flatscreen mode.
 
+> [!NOTE]
+> The installer is not code-signed, so Windows SmartScreen may show **"Windows protected your PC"**. Click **More info** → **Run anyway** to continue. The [VirusTotal report](https://www.virustotal.com/gui/file/8e0685f9f3a18eca1885847ccc103e7be2c7e1ecf3275c9e2f27953ea4866223) shows 1/70 detections (Malwarebytes MachineLearning/Anomalous on an unsigned .NET executable), which is a false positive.
+
 On first VR launch, the **VR Quick Setup Wizard** configures handedness, play mode, height, and comfort. If the game starts on flatscreen with a mod status overlay, follow its hint.
 
 **What the installer does:** installs **BepInEx 5** if missing, verifies the downloaded release (size + SHA256), safely replaces mod files with backup/rollback, patches `boot.config` for OpenXR, and creates the **Planet Crafter VR** shortcut.
