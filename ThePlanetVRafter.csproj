@@ -19,6 +19,9 @@
     <ModVersion Condition="'$(ModVersion)' == '' And '$(GITHUB_REF_TYPE)' == 'tag' And '$(GITHUB_REF_NAME)' != ''">$(GITHUB_REF_NAME)</ModVersion>
     <ModVersion Condition="'$(ModVersion)' == ''">$(ModDefaultVersion)</ModVersion>
     <Version>$(ModVersion)</Version>
+
+    <!-- Keep the standalone installer project out of the mod's default globs -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);installer\**</DefaultItemExcludes>
   </PropertyGroup>
 
   <ItemGroup>
