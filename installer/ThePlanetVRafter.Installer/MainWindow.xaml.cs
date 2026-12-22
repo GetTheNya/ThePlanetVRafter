@@ -1,10 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using Microsoft.Win32;
+using DocList = System.Windows.Documents.List;
 
 namespace ThePlanetVRafter.Installer
 {
@@ -14,11 +19,23 @@ namespace ThePlanetVRafter.Installer
         private static readonly Brush WarnBrush = new SolidColorBrush(Color.FromRgb(0xD2, 0x99, 0x22));
         private static readonly Brush ErrBrush = new SolidColorBrush(Color.FromRgb(0xF8, 0x51, 0x49));
 
+        private static readonly Brush MdHeadingBrush = new SolidColorBrush(Color.FromRgb(0xF0, 0xF6, 0xFC));
+        private static readonly Brush MdSectionBrush = new SolidColorBrush(Color.FromRgb(0x58, 0xA6, 0xFF));
+        private static readonly Brush MdBodyBrush = new SolidColorBrush(Color.FromRgb(0xC9, 0xD1, 0xD9));
+        private static readonly Brush MdMutedBrush = new SolidColorBrush(Color.FromRgb(0x8B, 0x94, 0x9E));
+        private static readonly Brush MdCodeBgBrush = new SolidColorBrush(Color.FromRgb(0x21, 0x26, 0x2D));
+        private static readonly Brush MdCodeFgBrush = new SolidColorBrush(Color.FromRgb(0x79, 0xC0, 0xFF));
+        private static readonly FontFamily MonoFont = new FontFamily("Consolas");
+        private static readonly Regex MdInlineRegex = new Regex(@"(\*\*[^*]+\*\*|`[^`]+`)", RegexOptions.Compiled);
+
         private InstallerSettings _settings = new InstallerSettings();
         private bool _uiReady;
         private bool _isBusy;
+        private bool _releasesLoadedOnce;
+        private bool _loadingReleases;
         private string _compatibilityWarning;
         private int _compatCheckSeq;
+        private int _releaseMetaSeq;
 
         public MainWindow()
         {
@@ -30,15 +47,9 @@ namespace ThePlanetVRafter.Installer
         {
             _settings = InstallerSettings.Load();
 
-            string initialPath = null;
-            if (!string.IsNullOrWhiteSpace(_settings.GamePath) && InstallerService.IsValidGameFolder(_settings.GamePath))
-            {
-                initialPath = _settings.GamePath;
-            }
-            else
-            {
-                initialPath = InstallerService.TryDetectGameFolder();
-            }
+            string initialPath = !string.IsNullOrWhiteSpace(_settings.GamePath) && InstallerService.IsValidGameFolder(_settings.GamePath)
+                ? _settings.GamePath
+                : InstallerService.TryDetectGameFolder();
 
             if (!string.IsNullOrEmpty(initialPath))
             {
@@ -50,7 +61,21 @@ namespace ThePlanetVRafter.Installer
             DebugChannelCheckBox.IsChecked = _settings.UseDebugBuilds;
 
             _uiReady = true;
+            RefreshBackups();
             RefreshStatusAndCheckCompat();
+        }
+
+        private void MainTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_uiReady || e.Source != MainTabs)
+                return;
+
+            if (MainTabs.SelectedIndex == 1)
+            {
+                RefreshBackups();
+                if (!_releasesLoadedOnce)
+                    _ = LoadReleasesAsync(forceRefresh: false);
+            }
         }
 
         private void GamePathBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -85,6 +110,7 @@ namespace ThePlanetVRafter.Installer
             _settings.UseDebugBuilds = DebugChannelCheckBox.IsChecked == true;
             _settings.Save();
             RefreshStatus();
+            UpdateReleaseActionState();
         }
 
         private void BrowseButton_Click(object sender, RoutedEventArgs e)
@@ -223,6 +249,8 @@ namespace ThePlanetVRafter.Installer
                 InstallZipButton.IsEnabled = status.GameFound;
                 UninstallButton.IsEnabled = status.GameFound && (status.ModHealthy || status.ModPartiallyInstalled);
                 LaunchButton.IsEnabled = status.GameFound && status.ModHealthy && status.BepInExInstalled;
+                UpdateReleaseActionState();
+                UpdateBackupActionState();
             }
         }
 
@@ -240,14 +268,481 @@ namespace ThePlanetVRafter.Installer
                 if (seq != _compatCheckSeq || !string.Equals(GamePathBox.Text.Trim(), gameDir.Trim(), StringComparison.OrdinalIgnoreCase))
                     return;
 
-                if (compat.Status == GameCompatibility.GameNewer || compat.Status == GameCompatibility.GameOlder)
-                    _compatibilityWarning = compat.Message;
-                else
-                    _compatibilityWarning = null;
+                _compatibilityWarning =
+                    (compat.Status == GameCompatibility.GameNewer || compat.Status == GameCompatibility.GameOlder)
+                        ? compat.Message
+                        : null;
 
                 RefreshStatus();
             }
             catch { }
+        }
+
+        private async Task LoadReleasesAsync(bool forceRefresh)
+        {
+            if (_loadingReleases)
+                return;
+
+            _loadingReleases = true;
+            RefreshReleasesButton.IsEnabled = false;
+            InstallSelectedButton.IsEnabled = false;
+            ReleaseMetaText.Text = "Loading releases from GitHub...";
+
+            try
+            {
+                IReadOnlyList<ModReleaseInfo> releases = await InstallerService.GetModReleaseListAsync(forceRefresh);
+                _releasesLoadedOnce = true;
+
+                string previousTag = (ReleaseComboBox.SelectedItem as ModReleaseInfo)?.TagName;
+                ReleaseComboBox.ItemsSource = releases;
+
+                if (releases.Count == 0)
+                {
+                    ReleaseMetaText.Text = "No published releases found on GitHub.";
+                    ShowPlainChangelog("No published releases found.");
+                    return;
+                }
+
+                int selectIndex = 0;
+                if (!string.IsNullOrEmpty(previousTag))
+                {
+                    for (int i = 0; i < releases.Count; i++)
+                    {
+                        if (string.Equals(releases[i].TagName, previousTag, StringComparison.OrdinalIgnoreCase))
+                        {
+                            selectIndex = i;
+                            break;
+                        }
+                    }
+                }
+
+                ReleaseComboBox.SelectedIndex = selectIndex;
+                ShowSelectedRelease();
+            }
+            catch (Exception ex)
+            {
+                ReleaseMetaText.Text = "Failed to load releases: " + ex.Message;
+                ShowPlainChangelog("Could not load changelog from GitHub.\n" + ex.Message);
+            }
+            finally
+            {
+                _loadingReleases = false;
+                if (!_isBusy)
+                {
+                    RefreshReleasesButton.IsEnabled = true;
+                    UpdateReleaseActionState();
+                }
+            }
+        }
+
+        private void ReleaseComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_uiReady)
+                return;
+
+            ShowSelectedRelease();
+        }
+
+        private async void ShowSelectedRelease()
+        {
+            ModReleaseInfo release = ReleaseComboBox.SelectedItem as ModReleaseInfo;
+            if (release == null)
+            {
+                UpdateReleaseActionState();
+                return;
+            }
+
+            ChangelogViewer.Document = BuildChangelogDocument(release.Body);
+            UpdateReleaseActionState();
+
+            string channels =
+                release.HasReleaseAsset && release.HasDebugAsset ? "Release & Debug" :
+                release.HasReleaseAsset ? "Release only" :
+                release.HasDebugAsset ? "Debug only" :
+                "No mod zip found";
+
+            int seq = ++_releaseMetaSeq;
+            ReleaseMetaText.Text = $"Published: {release.FormatPublishedDate()}  •  Target game: checking...  •  Assets: {channels}";
+
+            string supported = await InstallerService.GetSupportedGameVersionAsync(release.TagName, release.Body);
+            if (seq != _releaseMetaSeq)
+                return;
+
+            string targetGame = string.IsNullOrEmpty(supported) ? "not specified" : $"v{supported}";
+            ReleaseMetaText.Text = $"Published: {release.FormatPublishedDate()}  •  Target game: {targetGame}  •  Assets: {channels}";
+        }
+
+        private void UpdateReleaseActionState()
+        {
+            if (_isBusy)
+            {
+                InstallSelectedButton.IsEnabled = false;
+                RefreshReleasesButton.IsEnabled = false;
+                ReleaseComboBox.IsEnabled = false;
+                return;
+            }
+
+            RefreshReleasesButton.IsEnabled = !_loadingReleases;
+            ReleaseComboBox.IsEnabled = !_loadingReleases;
+
+            ModReleaseInfo selected = ReleaseComboBox.SelectedItem as ModReleaseInfo;
+            bool gameFound = InstallerService.IsValidGameFolder(GamePathBox.Text);
+            bool useDebug = DebugChannelCheckBox.IsChecked == true;
+            bool hasAsset = selected != null && (useDebug ? selected.HasDebugAsset : selected.HasReleaseAsset);
+
+            InstallSelectedButton.IsEnabled = gameFound && hasAsset;
+            InstallSelectedButton.Content = useDebug ? "Install Selected (Debug)" : "Install Selected";
+        }
+
+        private void RefreshBackups()
+        {
+            IReadOnlyList<LocalBackupInfo> backups = InstallerService.ListLocalBackups();
+            string previousId = (BackupComboBox.SelectedItem as LocalBackupInfo)?.Id;
+
+            BackupComboBox.ItemsSource = backups;
+            if (backups.Count > 0)
+            {
+                int idx = 0;
+                if (!string.IsNullOrEmpty(previousId))
+                {
+                    for (int i = 0; i < backups.Count; i++)
+                    {
+                        if (string.Equals(backups[i].Id, previousId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            idx = i;
+                            break;
+                        }
+                    }
+                }
+                BackupComboBox.SelectedIndex = idx;
+                BackupHintText.Text = "Automatic backups saved before updating or switching versions (up to 2 kept).";
+            }
+            else
+            {
+                BackupComboBox.SelectedIndex = -1;
+                BackupHintText.Text = "No local backups yet — one is saved automatically before each update.";
+            }
+
+            UpdateBackupActionState();
+        }
+
+        private void UpdateBackupActionState()
+        {
+            bool hasBackup = BackupComboBox.SelectedItem is LocalBackupInfo;
+            bool gameFound = InstallerService.IsValidGameFolder(GamePathBox.Text);
+
+            BackupComboBox.IsEnabled = !_isBusy && hasBackup;
+            RestoreBackupButton.IsEnabled = !_isBusy && gameFound && hasBackup;
+            DeleteBackupButton.IsEnabled = !_isBusy && hasBackup;
+        }
+
+        private async void RefreshReleasesButton_Click(object sender, RoutedEventArgs e)
+        {
+            await LoadReleasesAsync(forceRefresh: true);
+        }
+
+        private async void InstallSelectedButton_Click(object sender, RoutedEventArgs e)
+        {
+            ModReleaseInfo selected = ReleaseComboBox.SelectedItem as ModReleaseInfo;
+            if (selected == null)
+                return;
+
+            string gameDir = GamePathBox.Text.Trim();
+            bool createShortcut = ShortcutCheckBox.IsChecked == true;
+            bool useDebug = DebugChannelCheckBox.IsChecked == true;
+
+            MainTabs.SelectedIndex = 0;
+            SetBusy(true);
+            ActionProgress.Value = 0;
+
+            var statusProgress = new Progress<string>(msg => StatusLogText.Text = msg);
+            var barProgress = new Progress<double>(pct => ActionProgress.Value = pct);
+
+            try
+            {
+                await InstallerService.InstallReleaseAsync(gameDir, selected.TagName, createShortcut, statusProgress, barProgress, useDebug);
+                ActionProgress.Value = 100;
+            }
+            catch (Exception ex)
+            {
+                StatusLogText.Text = "Error: " + ex.Message;
+                MessageBox.Show(this, ex.Message, "Installation Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                SetBusy(false);
+                RefreshBackups();
+                RefreshStatusAndCheckCompat();
+            }
+        }
+
+        private async void RestoreBackupButton_Click(object sender, RoutedEventArgs e)
+        {
+            LocalBackupInfo backup = BackupComboBox.SelectedItem as LocalBackupInfo;
+            if (backup == null)
+                return;
+
+            if (MessageBox.Show(this, $"Restore backup:\n{backup}?", "Confirm Rollback", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+
+            string gameDir = GamePathBox.Text.Trim();
+            bool createShortcut = ShortcutCheckBox.IsChecked == true;
+
+            MainTabs.SelectedIndex = 0;
+            SetBusy(true);
+            ActionProgress.Value = 0;
+
+            var statusProgress = new Progress<string>(msg => StatusLogText.Text = msg);
+            var barProgress = new Progress<double>(pct => ActionProgress.Value = pct);
+
+            try
+            {
+                await InstallerService.RestoreBackupAsync(gameDir, backup.Id, createShortcut, statusProgress, barProgress);
+                ActionProgress.Value = 100;
+            }
+            catch (Exception ex)
+            {
+                StatusLogText.Text = "Error: " + ex.Message;
+                MessageBox.Show(this, ex.Message, "Rollback Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                SetBusy(false);
+                RefreshBackups();
+                RefreshStatusAndCheckCompat();
+            }
+        }
+
+        private void DeleteBackupButton_Click(object sender, RoutedEventArgs e)
+        {
+            LocalBackupInfo backup = BackupComboBox.SelectedItem as LocalBackupInfo;
+            if (backup == null)
+                return;
+
+            if (MessageBox.Show(this, $"Delete local backup:\n{backup}?", "Delete Backup", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+
+            try
+            {
+                InstallerService.DeleteBackup(backup.Id);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, ex.Message, "Delete Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                RefreshBackups();
+            }
+        }
+
+        private void ShowPlainChangelog(string text)
+        {
+            var doc = new FlowDocument
+            {
+                PagePadding = new Thickness(0, 0, 8, 0),
+                Background = Brushes.Transparent,
+                Foreground = MdMutedBrush,
+                FontFamily = FontFamily,
+                FontSize = 12.5
+            };
+            doc.Blocks.Add(new Paragraph(new Run(text)) { Margin = new Thickness(0) });
+            ChangelogViewer.Document = doc;
+        }
+
+        private FlowDocument BuildChangelogDocument(string markdown)
+        {
+            var doc = new FlowDocument
+            {
+                PagePadding = new Thickness(0, 0, 10, 0),
+                Background = Brushes.Transparent,
+                Foreground = MdBodyBrush,
+                FontFamily = FontFamily,
+                FontSize = 12.5
+            };
+
+            if (string.IsNullOrWhiteSpace(markdown))
+            {
+                doc.Blocks.Add(new Paragraph(new Run("No release notes provided for this release."))
+                {
+                    Foreground = MdMutedBrush,
+                    Margin = new Thickness(0)
+                });
+                return doc;
+            }
+
+            string[] lines = markdown.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+            DocList currentList = null;
+            StringBuilder currentBullet = null;
+            var currentParagraph = new StringBuilder();
+
+            void FlushParagraph()
+            {
+                if (currentParagraph.Length == 0)
+                    return;
+
+                var p = new Paragraph
+                {
+                    Margin = new Thickness(0, 0, 0, 7),
+                    LineHeight = 18
+                };
+                AppendMarkdownInlines(p.Inlines, currentParagraph.ToString());
+                doc.Blocks.Add(p);
+                currentParagraph.Clear();
+            }
+
+            void FlushBullet()
+            {
+                if (currentBullet == null)
+                    return;
+
+                if (currentList == null)
+                {
+                    currentList = new DocList
+                    {
+                        MarkerStyle = TextMarkerStyle.Disc,
+                        Margin = new Thickness(18, 0, 0, 8),
+                        Padding = new Thickness(2, 0, 0, 0)
+                    };
+                    doc.Blocks.Add(currentList);
+                }
+
+                var bp = new Paragraph
+                {
+                    Margin = new Thickness(0, 0, 0, 3),
+                    LineHeight = 17.5
+                };
+                AppendMarkdownInlines(bp.Inlines, currentBullet.ToString());
+                currentList.ListItems.Add(new ListItem(bp));
+                currentBullet = null;
+            }
+
+            void CloseList()
+            {
+                FlushBullet();
+                currentList = null;
+            }
+
+            foreach (string rawLine in lines)
+            {
+                string trimmed = rawLine.Trim();
+
+                if (trimmed.Length == 0)
+                {
+                    FlushParagraph();
+                    FlushBullet();
+                    continue;
+                }
+
+                if (trimmed.StartsWith("#### "))
+                {
+                    FlushParagraph();
+                    CloseList();
+                    var p = new Paragraph
+                    {
+                        FontSize = 12.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = MdHeadingBrush,
+                        Margin = new Thickness(0, doc.Blocks.Count > 0 ? 8 : 0, 0, 3)
+                    };
+                    AppendMarkdownInlines(p.Inlines, trimmed.Substring(5).Trim());
+                    doc.Blocks.Add(p);
+                    continue;
+                }
+
+                if (trimmed.StartsWith("### "))
+                {
+                    FlushParagraph();
+                    CloseList();
+                    var p = new Paragraph
+                    {
+                        FontSize = 13.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = MdSectionBrush,
+                        Margin = new Thickness(0, doc.Blocks.Count > 0 ? 10 : 0, 0, 4)
+                    };
+                    AppendMarkdownInlines(p.Inlines, trimmed.Substring(4).Trim());
+                    doc.Blocks.Add(p);
+                    continue;
+                }
+
+                if (trimmed.StartsWith("## "))
+                {
+                    FlushParagraph();
+                    CloseList();
+                    var p = new Paragraph
+                    {
+                        FontSize = 14.5,
+                        FontWeight = FontWeights.Bold,
+                        Foreground = MdHeadingBrush,
+                        Margin = new Thickness(0, doc.Blocks.Count > 0 ? 10 : 0, 0, 5)
+                    };
+                    AppendMarkdownInlines(p.Inlines, trimmed.Substring(3).Trim());
+                    doc.Blocks.Add(p);
+                    continue;
+                }
+
+                if (trimmed.StartsWith("- ") || trimmed.StartsWith("* "))
+                {
+                    FlushParagraph();
+                    FlushBullet();
+                    currentBullet = new StringBuilder(trimmed.Substring(2).Trim());
+                    continue;
+                }
+
+                if (currentBullet != null && (rawLine.StartsWith("  ") || rawLine.StartsWith("\t")))
+                {
+                    currentBullet.Append(' ').Append(trimmed);
+                    continue;
+                }
+
+                CloseList();
+                if (currentParagraph.Length > 0)
+                    currentParagraph.Append(' ');
+                currentParagraph.Append(trimmed);
+            }
+
+            FlushParagraph();
+            CloseList();
+
+            return doc;
+        }
+
+        private static void AppendMarkdownInlines(InlineCollection inlines, string text)
+        {
+            int lastIndex = 0;
+            foreach (Match m in MdInlineRegex.Matches(text))
+            {
+                if (m.Index > lastIndex)
+                    inlines.Add(new Run(text.Substring(lastIndex, m.Index - lastIndex)));
+
+                string token = m.Value;
+                if (token.StartsWith("**") && token.EndsWith("**") && token.Length > 4)
+                {
+                    string inner = token.Substring(2, token.Length - 4);
+                    inlines.Add(new Bold(new Run(inner)) { Foreground = MdHeadingBrush });
+                }
+                else if (token.StartsWith("`") && token.EndsWith("`") && token.Length > 2)
+                {
+                    string inner = token.Substring(1, token.Length - 2);
+                    inlines.Add(new Span(new Run(inner))
+                    {
+                        FontFamily = MonoFont,
+                        FontSize = 11.8,
+                        Background = MdCodeBgBrush,
+                        Foreground = MdCodeFgBrush
+                    });
+                }
+                else
+                {
+                    inlines.Add(new Run(token));
+                }
+
+                lastIndex = m.Index + m.Length;
+            }
+
+            if (lastIndex < text.Length)
+                inlines.Add(new Run(text.Substring(lastIndex)));
         }
 
         private static void SetRow(System.Windows.Shapes.Ellipse dot, TextBlock text, Brush brush, string message)
@@ -269,6 +764,12 @@ namespace ThePlanetVRafter.Installer
             ShortcutCheckBox.IsEnabled = !busy;
             RemoveBepInExCheckBox.IsEnabled = !busy;
             DebugChannelCheckBox.IsEnabled = !busy;
+            ReleaseComboBox.IsEnabled = !busy;
+            RefreshReleasesButton.IsEnabled = !busy;
+            InstallSelectedButton.IsEnabled = !busy;
+            BackupComboBox.IsEnabled = !busy;
+            RestoreBackupButton.IsEnabled = !busy;
+            DeleteBackupButton.IsEnabled = !busy;
         }
 
         private async void InstallButton_Click(object sender, RoutedEventArgs e)
@@ -296,6 +797,7 @@ namespace ThePlanetVRafter.Installer
             finally
             {
                 SetBusy(false);
+                RefreshBackups();
                 RefreshStatusAndCheckCompat();
             }
         }
@@ -326,6 +828,7 @@ namespace ThePlanetVRafter.Installer
 
             bool createShortcut = ShortcutCheckBox.IsChecked == true;
 
+            MainTabs.SelectedIndex = 0;
             SetBusy(true);
             ActionProgress.Value = 0;
 
@@ -336,7 +839,6 @@ namespace ThePlanetVRafter.Installer
             {
                 await InstallerService.InstallFromLocalZipAsync(gameDir, zipPath, createShortcut, statusProgress, barProgress);
                 ActionProgress.Value = 100;
-                MainTabs.SelectedIndex = 0;
             }
             catch (Exception ex)
             {
@@ -346,6 +848,7 @@ namespace ThePlanetVRafter.Installer
             finally
             {
                 SetBusy(false);
+                RefreshBackups();
                 RefreshStatusAndCheckCompat();
             }
         }
@@ -363,17 +866,17 @@ namespace ThePlanetVRafter.Installer
                 return;
 
             SetBusy(true);
-            ActionProgress.Value = 0;
+            UninstallStatusText.Visibility = Visibility.Visible;
+            UninstallStatusText.Text = "Uninstalling...";
 
-            var statusProgress = new Progress<string>(msg => StatusLogText.Text = msg);
+            var statusProgress = new Progress<string>(msg => UninstallStatusText.Text = msg);
             try
             {
                 await Task.Run(() => InstallerService.Uninstall(gameDir, removeBepInEx, statusProgress));
-                ActionProgress.Value = 100;
             }
             catch (Exception ex)
             {
-                StatusLogText.Text = "Error: " + ex.Message;
+                UninstallStatusText.Text = "Error: " + ex.Message;
                 MessageBox.Show(this, ex.Message, "Uninstall Failed", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally

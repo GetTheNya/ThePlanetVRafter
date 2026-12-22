@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
@@ -135,6 +137,75 @@ namespace ThePlanetVRafter.Installer
         public string InstalledAtUtc { get; set; }
     }
 
+    [DataContract]
+    public sealed class LocalBackupInfo
+    {
+        [DataMember(Name = "id")]
+        public string Id { get; set; }
+
+        [DataMember(Name = "tag")]
+        public string Tag { get; set; }
+
+        [DataMember(Name = "channel")]
+        public string Channel { get; set; }
+
+        [DataMember(Name = "modVersion")]
+        public string ModVersion { get; set; }
+
+        [DataMember(Name = "isLocal")]
+        public bool IsLocal { get; set; }
+
+        [DataMember(Name = "mainDllSha256")]
+        public string MainDllSha256 { get; set; }
+
+        [DataMember(Name = "createdAtUtc")]
+        public string CreatedAtUtc { get; set; }
+
+        public override string ToString()
+        {
+            string label = !string.IsNullOrEmpty(Tag)
+                ? Tag
+                : (!string.IsNullOrEmpty(ModVersion) ? "v" + ModVersion : "Unknown");
+
+            var tags = new List<string>();
+            if (!string.IsNullOrEmpty(Channel) && !string.Equals(Channel, "Unknown", StringComparison.OrdinalIgnoreCase))
+                tags.Add(Channel);
+            if (IsLocal)
+                tags.Add("Local");
+
+            string meta = tags.Count > 0 ? $" ({string.Join(", ", tags)})" : "";
+            string date = "";
+            if (DateTime.TryParse(CreatedAtUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime dt))
+                date = " — " + dt.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+
+            return $"{label}{meta}{date}";
+        }
+    }
+
+    public sealed class ModReleaseInfo
+    {
+        public string TagName { get; set; }
+        public string Title { get; set; }
+        public string Body { get; set; }
+        public string PublishedAt { get; set; }
+        public bool IsLatest { get; set; }
+        public bool HasReleaseAsset { get; set; }
+        public bool HasDebugAsset { get; set; }
+
+        public string FormatPublishedDate()
+        {
+            if (DateTime.TryParse(PublishedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime dt))
+                return dt.ToLocalTime().ToString("yyyy-MM-dd");
+            return "Unknown date";
+        }
+
+        public override string ToString()
+        {
+            string latest = IsLatest ? "  (Latest)" : "";
+            return $"{TagName}{latest} — {FormatPublishedDate()}";
+        }
+    }
+
     public enum GameCompatibility
     {
         Unknown,
@@ -177,12 +248,16 @@ namespace ThePlanetVRafter.Installer
         private const string DataFolderName = "Planet Crafter_Data";
         private const string ModPluginFolder = @"BepInEx\plugins\ThePlanetVRafter";
         private const string InstallRecordFileName = ".tpvr_install.json";
+        private const string BackupMetaFileName = "meta.json";
         private const string BootBackupFileName = "boot.config.vr_backup";
         private const string ShortcutFileName = "Planet Crafter VR.lnk";
+        private const int MaxLocalBackups = 2;
 
         private const string ModReleasesApi = "https://api.github.com/repos/GetTheNya/ThePlanetVRafter/releases?per_page=15";
         private const string ModRawCsprojTemplate = "https://raw.githubusercontent.com/GetTheNya/ThePlanetVRafter/{0}/ThePlanetVRafter.csproj";
         private const string BepInExReleasesApi = "https://api.github.com/repos/BepInEx/BepInEx/releases?per_page=15";
+
+        private static string BackupsRootDir => Path.Combine(InstallerSettings.SettingsDir, "backups");
 
         private static readonly TimeSpan ReleasesCacheTtl = TimeSpan.FromMinutes(5);
         private static readonly SemaphoreSlim ReleasesCacheLock = new SemaphoreSlim(1, 1);
@@ -561,13 +636,7 @@ namespace ThePlanetVRafter.Installer
             string mainDll = Path.Combine(pluginDir, "ThePlanetVRafter.dll");
             if (FileNonEmpty(mainDll))
             {
-                try
-                {
-                    var fvi = FileVersionInfo.GetVersionInfo(mainDll);
-                    string v = !string.IsNullOrWhiteSpace(fvi.ProductVersion) ? fvi.ProductVersion : fvi.FileVersion;
-                    status.ModVersion = string.IsNullOrWhiteSpace(v) ? null : v.Split('+')[0].Trim();
-                }
-                catch { }
+                status.ModVersion = TryReadDllVersion(mainDll);
 
                 InstalledModRecord record = ReadInstallRecord(pluginDir);
                 if (record != null)
@@ -641,6 +710,20 @@ namespace ThePlanetVRafter.Installer
             return status;
         }
 
+        private static string TryReadDllVersion(string dllPath)
+        {
+            try
+            {
+                var fvi = FileVersionInfo.GetVersionInfo(dllPath);
+                string v = !string.IsNullOrWhiteSpace(fvi.ProductVersion) ? fvi.ProductVersion : fvi.FileVersion;
+                return string.IsNullOrWhiteSpace(v) ? null : v.Split('+')[0].Trim();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         private static InstalledModRecord ReadInstallRecord(string pluginDir)
         {
             try
@@ -665,6 +748,38 @@ namespace ThePlanetVRafter.Installer
                 File.WriteAllText(path, SerializeJson(record), new UTF8Encoding(false));
             }
             catch { }
+        }
+
+        public static async Task<IReadOnlyList<ModReleaseInfo>> GetModReleaseListAsync(bool forceRefresh)
+        {
+            GitHubRelease[] releases = await GetModReleasesAsync(forceRefresh).ConfigureAwait(false);
+            var list = new List<ModReleaseInfo>();
+            bool firstStable = true;
+
+            foreach (GitHubRelease r in releases)
+            {
+                if (r == null || r.Draft || r.Prerelease)
+                    continue;
+
+                list.Add(new ModReleaseInfo
+                {
+                    TagName = r.TagName,
+                    Title = r.Name,
+                    Body = r.Body ?? "",
+                    PublishedAt = r.PublishedAt,
+                    IsLatest = firstStable,
+                    HasReleaseAsset = FindModAssetInRelease(r, debugChannel: false) != null,
+                    HasDebugAsset = FindModAssetInRelease(r, debugChannel: true) != null
+                });
+                firstStable = false;
+            }
+
+            return list;
+        }
+
+        public static Task<string> GetSupportedGameVersionAsync(string tag, string releaseBody)
+        {
+            return TryGetSupportedGameVersionAsync(tag, releaseBody);
         }
 
         public static async Task<CompatibilityResult> CheckLatestCompatibilityAsync(string installedGameVersion)
@@ -838,31 +953,74 @@ namespace ThePlanetVRafter.Installer
             IProgress<double> progress,
             bool useDebugBuild = false)
         {
+            GitHubRelease[] releases = await GetModReleasesAsync(forceRefresh: false).ConfigureAwait(false);
+            GitHubRelease latest = FindLatestStableRelease(releases);
+            if (latest == null)
+                throw new InvalidOperationException("No published releases found on GitHub.");
+
+            await InstallFromModReleaseAsync(gameDir, latest, useDebugBuild, createShortcut, status, progress).ConfigureAwait(false);
+        }
+
+        public static async Task InstallReleaseAsync(
+            string gameDir,
+            string tagName,
+            bool createShortcut,
+            IProgress<string> status,
+            IProgress<double> progress,
+            bool useDebugBuild = false)
+        {
+            GitHubRelease[] releases = await GetModReleasesAsync(forceRefresh: false).ConfigureAwait(false);
+            GitHubRelease target = releases.FirstOrDefault(r =>
+                r != null && !r.Draft && !r.Prerelease &&
+                string.Equals(r.TagName, tagName, StringComparison.OrdinalIgnoreCase));
+
+            if (target == null)
+                throw new InvalidOperationException($"Release '{tagName}' was not found on GitHub.");
+
+            await InstallFromModReleaseAsync(gameDir, target, useDebugBuild, createShortcut, status, progress).ConfigureAwait(false);
+        }
+
+        private static async Task InstallFromModReleaseAsync(
+            string gameDir,
+            GitHubRelease release,
+            bool useDebugBuild,
+            bool createShortcut,
+            IProgress<string> status,
+            IProgress<double> progress)
+        {
             ValidatePreInstall(gameDir);
             string dataPath = Path.Combine(gameDir, DataFolderName);
             string pluginDir = Path.Combine(gameDir, ModPluginFolder);
 
+            GitHubAsset asset = FindModAssetInRelease(release, useDebugBuild);
+            if (asset == null)
+            {
+                string kind = useDebugBuild ? "Debug" : "Release";
+                throw new InvalidOperationException($"Could not find ThePlanetVRafter {kind} zip in {release.TagName}.");
+            }
+
             await EnsureBepInExInstalledAsync(gameDir, status, progress, 5, 42).ConfigureAwait(false);
 
-            status.Report("Finding latest The Planet VRafter release...");
-            var mod = await FindLatestModAssetAsync(useDebugBuild, forceRefresh: false).ConfigureAwait(false);
-
-            status.Report($"Downloading {mod.asset.Name}...");
-            byte[] modZip = await DownloadBytesAsync(mod.asset.BrowserDownloadUrl, progress, 50, 82).ConfigureAwait(false);
+            status.Report($"Downloading {asset.Name}...");
+            byte[] modZip = await DownloadBytesAsync(asset.BrowserDownloadUrl, progress, 48, 80).ConfigureAwait(false);
 
             status.Report("Verifying mod archive integrity (SHA256)...");
-            VerifyAssetIntegrity(modZip, mod.asset);
+            VerifyAssetIntegrity(modZip, asset);
+
+            string backupWarning = TryCreateLocalBackup(gameDir, status);
+            progress.Report(86);
 
             status.Report("Extracting mod files...");
             InstallModZipSafe(modZip, gameDir);
-            progress.Report(90);
+            progress.Report(92);
 
+            string tag = string.IsNullOrWhiteSpace(release.TagName) ? "latest" : release.TagName;
             WriteInstallRecord(pluginDir, new InstalledModRecord
             {
-                Tag = mod.tag,
+                Tag = tag,
                 Channel = useDebugBuild ? "Debug" : "Release",
                 IsLocal = false,
-                AssetName = mod.asset.Name,
+                AssetName = asset.Name,
                 ArchiveSha256 = ComputeSha256Hex(modZip),
                 MainDllSha256 = TryComputeFileSha256Hex(Path.Combine(pluginDir, "ThePlanetVRafter.dll")),
                 InstalledAtUtc = DateTime.UtcNow.ToString("o")
@@ -871,18 +1029,16 @@ namespace ThePlanetVRafter.Installer
             status.Report("Configuring game for OpenXR...");
             PatchBootConfig(dataPath);
 
-            string shortcutWarning = null;
-            if (createShortcut)
-            {
-                status.Report("Creating Desktop shortcut...");
-                shortcutWarning = CreateDesktopShortcut(gameDir);
-            }
-
+            string shortcutWarning = createShortcut ? CreateDesktopShortcut(gameDir) : null;
             progress.Report(100);
+
             string channelLabel = useDebugBuild ? " (Debug)" : "";
-            status.Report(!string.IsNullOrEmpty(shortcutWarning)
-                ? $"Installed {mod.tag}{channelLabel}. Warning: {shortcutWarning}"
-                : $"Done! Installed {mod.tag}{channelLabel}. Ready to launch in VR.");
+            string finalMsg = $"Done! Installed {tag}{channelLabel}. Ready to launch in VR.";
+            if (!string.IsNullOrEmpty(shortcutWarning))
+                finalMsg += $" Warning: {shortcutWarning}";
+            else if (!string.IsNullOrEmpty(backupWarning))
+                finalMsg += $" ({backupWarning})";
+            status.Report(finalMsg);
         }
 
         public static async Task InstallFromLocalZipAsync(
@@ -919,8 +1075,10 @@ namespace ThePlanetVRafter.Installer
             progress.Report(55);
             byte[] modZip = await Task.Run(() => File.ReadAllBytes(zipPath)).ConfigureAwait(false);
 
+            string backupWarning = TryCreateLocalBackup(gameDir, status);
+            progress.Report(70);
+
             status.Report("Verifying and extracting local mod archive...");
-            progress.Report(75);
             InstallModZipSafe(modZip, gameDir);
             progress.Report(90);
 
@@ -941,17 +1099,240 @@ namespace ThePlanetVRafter.Installer
             status.Report("Configuring game for OpenXR...");
             PatchBootConfig(dataPath);
 
-            string shortcutWarning = null;
-            if (createShortcut)
+            string shortcutWarning = createShortcut ? CreateDesktopShortcut(gameDir) : null;
+            progress.Report(100);
+
+            string finalMsg = $"Done! Installed {fileName} (local archive). Ready to launch in VR.";
+            if (!string.IsNullOrEmpty(shortcutWarning))
+                finalMsg += $" Warning: {shortcutWarning}";
+            else if (!string.IsNullOrEmpty(backupWarning))
+                finalMsg += $" ({backupWarning})";
+            status.Report(finalMsg);
+        }
+
+        public static IReadOnlyList<LocalBackupInfo> ListLocalBackups()
+        {
+            var result = new List<LocalBackupInfo>();
+            if (!Directory.Exists(BackupsRootDir))
+                return result;
+
+            foreach (string dir in Directory.GetDirectories(BackupsRootDir))
             {
-                status.Report("Creating Desktop shortcut...");
-                shortcutWarning = CreateDesktopShortcut(gameDir);
+                try
+                {
+                    string metaPath = Path.Combine(dir, BackupMetaFileName);
+                    string dllPath = Path.Combine(dir, "plugin", "ThePlanetVRafter.dll");
+                    if (!File.Exists(metaPath) || !FileNonEmpty(dllPath))
+                        continue;
+
+                    var meta = DeserializeJson<LocalBackupInfo>(File.ReadAllText(metaPath, Encoding.UTF8));
+                    if (meta != null && !string.IsNullOrEmpty(meta.Id))
+                        result.Add(meta);
+                }
+                catch { }
             }
 
+            return result
+                .OrderByDescending(b => b.CreatedAtUtc ?? b.Id, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        public static void DeleteBackup(string backupId)
+        {
+            if (string.IsNullOrWhiteSpace(backupId))
+                return;
+
+            string dir = GetSafeBackupDir(backupId);
+            DeleteDirIfExists(dir);
+        }
+
+        public static async Task RestoreBackupAsync(
+            string gameDir,
+            string backupId,
+            bool createShortcut,
+            IProgress<string> status,
+            IProgress<double> progress)
+        {
+            ValidatePreInstall(gameDir);
+
+            string backupDir = GetSafeBackupDir(backupId);
+            string backupPluginDir = Path.Combine(backupDir, "plugin");
+            if (!FileNonEmpty(Path.Combine(backupPluginDir, "ThePlanetVRafter.dll")))
+                throw new InvalidOperationException("Selected rollback backup is missing or corrupted.");
+
+            LocalBackupInfo meta = null;
+            try
+            {
+                string metaPath = Path.Combine(backupDir, BackupMetaFileName);
+                if (File.Exists(metaPath))
+                    meta = DeserializeJson<LocalBackupInfo>(File.ReadAllText(metaPath, Encoding.UTF8));
+            }
+            catch { }
+
+            await EnsureBepInExInstalledAsync(gameDir, status, progress, 5, 42).ConfigureAwait(false);
+
+            status.Report($"Restoring backup {meta?.Tag ?? backupId}...");
+            progress.Report(65);
+
+            await Task.Run(() =>
+            {
+                string stageDir = Path.Combine(gameDir, ".tpvr_stage_" + Guid.NewGuid().ToString("N"));
+                string pluginDir = Path.Combine(gameDir, ModPluginFolder);
+                string pluginBackupDir = pluginDir + ".old_tmp";
+
+                try
+                {
+                    string stagedPluginDir = Path.Combine(stageDir, "plugin");
+                    CopyDirectoryRecursive(backupPluginDir, stagedPluginDir, null);
+
+                    DeleteDirIfExists(pluginBackupDir);
+                    bool hadOldPlugin = Directory.Exists(pluginDir);
+                    if (hadOldPlugin)
+                        Directory.Move(pluginDir, pluginBackupDir);
+
+                    try
+                    {
+                        string pluginParent = Path.GetDirectoryName(pluginDir);
+                        if (!string.IsNullOrEmpty(pluginParent))
+                            Directory.CreateDirectory(pluginParent);
+
+                        Directory.Move(stagedPluginDir, pluginDir);
+
+                        string dataPath = Path.Combine(gameDir, DataFolderName);
+                        string nativeBackupDir = Path.Combine(backupDir, "native");
+                        if (Directory.Exists(nativeBackupDir))
+                            CopyDirectoryRecursive(nativeBackupDir, Path.Combine(dataPath, "Plugins"), null);
+
+                        string subBackupDir = Path.Combine(backupDir, "subsystems", "UnityOpenXR");
+                        if (Directory.Exists(subBackupDir))
+                            CopyDirectoryRecursive(subBackupDir, Path.Combine(dataPath, "UnitySubsystems", "UnityOpenXR"), null);
+                    }
+                    catch
+                    {
+                        if (hadOldPlugin && Directory.Exists(pluginBackupDir))
+                        {
+                            DeleteDirIfExists(pluginDir);
+                            Directory.Move(pluginBackupDir, pluginDir);
+                        }
+                        throw;
+                    }
+                    finally
+                    {
+                        DeleteDirIfExists(pluginBackupDir);
+                    }
+                }
+                finally
+                {
+                    DeleteDirIfExists(stageDir);
+                }
+            }).ConfigureAwait(false);
+
+            progress.Report(90);
+            status.Report("Configuring game for OpenXR...");
+            PatchBootConfig(Path.Combine(gameDir, DataFolderName));
+
+            string shortcutWarning = createShortcut ? CreateDesktopShortcut(gameDir) : null;
             progress.Report(100);
+
+            string label = meta != null ? meta.ToString() : backupId;
             status.Report(!string.IsNullOrEmpty(shortcutWarning)
-                ? $"Installed {fileName}. Warning: {shortcutWarning}"
-                : $"Done! Installed {fileName} (local archive). Ready to launch in VR.");
+                ? $"Restored backup {label}. Warning: {shortcutWarning}"
+                : $"Restored backup {label}. Ready to launch in VR.");
+        }
+
+        private static string TryCreateLocalBackup(string gameDir, IProgress<string> status)
+        {
+            string pluginDir = Path.Combine(gameDir, ModPluginFolder);
+            string mainDll = Path.Combine(pluginDir, "ThePlanetVRafter.dll");
+            if (!FileNonEmpty(mainDll))
+                return null;
+
+            try
+            {
+                string currentSha = TryComputeFileSha256Hex(mainDll);
+                IReadOnlyList<LocalBackupInfo> existing = ListLocalBackups();
+                if (existing.Count > 0 &&
+                    !string.IsNullOrEmpty(currentSha) &&
+                    string.Equals(existing[0].MainDllSha256, currentSha, StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+
+                status.Report("Saving rollback backup of current mod...");
+                InstalledModRecord record = ReadInstallRecord(pluginDir);
+                string modVersion = TryReadDllVersion(mainDll);
+                string tag = record?.Tag ?? (!string.IsNullOrEmpty(modVersion) ? "v" + modVersion : "backup");
+                string safeTag = SanitizeFileName(tag);
+                string id = $"{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}_{safeTag}";
+                string backupDir = Path.Combine(BackupsRootDir, id);
+
+                CopyDirectoryRecursive(pluginDir, Path.Combine(backupDir, "plugin"), null);
+
+                string dataPath = Path.Combine(gameDir, DataFolderName);
+                string nativeDest = Path.Combine(backupDir, "native");
+                foreach (string dll in new[] { "UnityOpenXR.dll", "openxr_loader.dll" })
+                {
+                    string src = Path.Combine(dataPath, "Plugins", dll);
+                    if (FileNonEmpty(src))
+                    {
+                        Directory.CreateDirectory(nativeDest);
+                        File.Copy(src, Path.Combine(nativeDest, dll), true);
+                    }
+                }
+
+                string subSrc = Path.Combine(dataPath, "UnitySubsystems", "UnityOpenXR");
+                if (Directory.Exists(subSrc))
+                    CopyDirectoryRecursive(subSrc, Path.Combine(backupDir, "subsystems", "UnityOpenXR"), null);
+
+                var meta = new LocalBackupInfo
+                {
+                    Id = id,
+                    Tag = tag,
+                    Channel = record?.Channel ?? "Unknown",
+                    ModVersion = modVersion,
+                    IsLocal = record?.IsLocal ?? false,
+                    MainDllSha256 = currentSha,
+                    CreatedAtUtc = DateTime.UtcNow.ToString("o")
+                };
+                File.WriteAllText(Path.Combine(backupDir, BackupMetaFileName), SerializeJson(meta), new UTF8Encoding(false));
+
+                // Prune older backups, keeping MaxLocalBackups
+                IReadOnlyList<LocalBackupInfo> updated = ListLocalBackups();
+                for (int i = MaxLocalBackups; i < updated.Count; i++)
+                {
+                    DeleteBackup(updated[i].Id);
+                }
+
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return $"rollback backup skipped: {ex.Message}";
+            }
+        }
+
+        private static string GetSafeBackupDir(string backupId)
+        {
+            string root = Path.GetFullPath(BackupsRootDir)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            string full = Path.GetFullPath(Path.Combine(BackupsRootDir, backupId));
+            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Invalid backup identifier.");
+            return full;
+        }
+
+        private static string SanitizeFileName(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return "backup";
+            char[] invalid = Path.GetInvalidFileNameChars();
+            var sb = new StringBuilder(value.Length);
+            foreach (char c in value.Trim())
+            {
+                sb.Append(invalid.Contains(c) || char.IsWhiteSpace(c) ? '_' : c);
+            }
+            return sb.Length > 0 ? sb.ToString() : "backup";
         }
 
         private static void ValidatePreInstall(string gameDir)
@@ -1004,17 +1385,9 @@ namespace ThePlanetVRafter.Installer
             if (m.Success)
                 return "v" + m.Groups[1].Value;
 
-            try
-            {
-                if (FileNonEmpty(mainDllPath))
-                {
-                    var fvi = FileVersionInfo.GetVersionInfo(mainDllPath);
-                    string v = !string.IsNullOrWhiteSpace(fvi.ProductVersion) ? fvi.ProductVersion : fvi.FileVersion;
-                    if (!string.IsNullOrWhiteSpace(v))
-                        return "v" + v.Split('+')[0].Trim().TrimStart('v', 'V');
-                }
-            }
-            catch { }
+            string v = TryReadDllVersion(mainDllPath);
+            if (!string.IsNullOrWhiteSpace(v))
+                return "v" + v.TrimStart('v', 'V');
 
             return "local";
         }
@@ -1441,24 +1814,6 @@ namespace ThePlanetVRafter.Installer
                 return release;
             }
             return null;
-        }
-
-        private static async Task<(string tag, GitHubAsset asset)> FindLatestModAssetAsync(bool debugChannel, bool forceRefresh)
-        {
-            GitHubRelease[] releases = await GetModReleasesAsync(forceRefresh).ConfigureAwait(false);
-            GitHubRelease latest = FindLatestStableRelease(releases);
-            if (latest == null)
-                throw new InvalidOperationException("No published releases found on GitHub.");
-
-            GitHubAsset asset = FindModAssetInRelease(latest, debugChannel);
-            if (asset == null)
-            {
-                string kind = debugChannel ? "Debug" : "Release";
-                throw new InvalidOperationException($"Could not find ThePlanetVRafter {kind} zip in {latest.TagName}.");
-            }
-
-            string tag = string.IsNullOrWhiteSpace(latest.TagName) ? "latest" : latest.TagName;
-            return (tag, asset);
         }
 
         internal static GitHubAsset FindModAssetInRelease(GitHubRelease release, bool debugChannel)
