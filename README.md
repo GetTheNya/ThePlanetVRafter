@@ -30,6 +30,15 @@
   <em>Watch the full showcase on YouTube: <a href="https://youtu.be/nhfi-zwFjk0">The Planet VRafter — Full 6DOF VR Mod for The Planet Crafter</a></em>
 </p>
 
+<p align="center">
+  <a href="https://www.youtube.com/live/tsNr1Gc5OxQ"><img src="https://img.youtube.com/vi/tsNr1Gc5OxQ/maxresdefault.jpg" alt="U W I P — I get to play this in VR now! | The Planet Crafter (VR Mod)" width="480"></a><br>
+  <em>Watch U W I P play in VR: <a href="https://www.youtube.com/live/tsNr1Gc5OxQ">I get to play this in VR now! | The Planet Crafter (VR Mod)</a></em>
+</p>
+
+<p align="center">
+  <em>Special thanks to <strong>U W I P (DarkRipperUK)</strong> for testing the mod live on stream and allowing it to be featured in the mod description!</em>
+</p>
+
 ---
 
 ## Features

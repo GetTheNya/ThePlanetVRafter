@@ -2,6 +2,21 @@
 
 All notable changes to **Planet VRafter** are documented in this file.
 
+## [1.0.1]
+
+Bug-fix update for **The Planet Crafter** focused on wrist HUD visibility, low-vital warnings, and left-handed hand poses.
+
+### Added
+- Low water and low food warnings now appear on the visor alongside the low-oxygen warning, and pulse more strongly when a vital becomes critical.
+
+### Fixed
+- Tasks and pinned items panels no longer appear in the sky.
+- Low oxygen warnings now update properly and stay in sync with your actual oxygen level.
+- Left-handed mode now mirrors the hand pose position correctly.
+
+### Changed
+- The oxygen warning now displays the exact amount as a number instead of a percentage.
+
 ## [1.0.0]
 
 ### Post-release Update
