@@ -68,6 +68,10 @@ namespace ThePlanetVRafter.UI
         private static readonly Color ColTextDim = new Color(0.62f, 0.78f, 0.88f, 0.92f);
         private static readonly Color ColTextDisabled = new Color(0.62f, 0.65f, 0.68f, 0.85f);
         private static readonly Color ColAccent = new Color(0.32f, 0.90f, 1.0f, 1f);
+        private static readonly Color ColAlertAmber = new Color(1.0f, 0.72f, 0.22f, 1f);
+        private static readonly Color ColVisorAlertRedBg = new Color(0.45f, 0.05f, 0.05f, 0.85f);
+        private static readonly Color ColVisorAlertWaterBg = new Color(0.05f, 0.16f, 0.36f, 0.82f);
+        private static readonly Color ColVisorAlertHealthBg = new Color(0.34f, 0.20f, 0.04f, 0.82f);
 
         // Watch geometry & canvases
         private Transform? _watchRoot;
@@ -195,13 +199,27 @@ namespace ThePlanetVRafter.UI
         private Transform? _visorRoot;
         private Canvas? _visorCanvas;
         private CanvasGroup? _lowO2Group;
+        private Image? _lowO2Bg;
         private TMP_Text? _lowO2Text;
+        private CanvasGroup? _lowWaterGroup;
+        private Image? _lowWaterBg;
+        private TMP_Text? _lowWaterText;
+        private CanvasGroup? _lowHealthGroup;
+        private Image? _lowHealthBg;
+        private TMP_Text? _lowHealthText;
         private CanvasGroup? _toastGroup;
         private TMP_Text? _toastHeaderText;
         private TMP_Text? _toastBodyText;
         private Image? _toastFrameImg;
         private float _toastTimer;
         private const float ToastDuration = 5.5f;
+        private const float LowO2EnterRatio = 0.20f;
+        private const float LowO2ExitRatio = 0.22f;
+        private const float LowWaterEnterRatio = 0.15f;
+        private const float LowWaterExitRatio = 0.17f;
+        private const float LowHealthEnterRatio = 0.15f;
+        private const float LowHealthExitRatio = 0.17f;
+        private const float CriticalAlertRatio = 0.05f;
 
         private readonly struct TaskSnapshotEntry : IEquatable<TaskSnapshotEntry>
         {
@@ -256,10 +274,25 @@ namespace ThePlanetVRafter.UI
         private float _lastO2Ratio = 1f;
         private bool _lastO2Infinite;
         private int _lastO2Displayed = int.MinValue;
+        private int _lastO2Max = 100;
+        private float _lastWaterRatio = 1f;
+        private bool _lastWaterInfinite;
         private int _lastWaterDisplayed = int.MinValue;
+        private int _lastWaterMax = 100;
+        private float _lastHealthRatio = 1f;
+        private bool _lastHealthInfinite;
         private int _lastHealthDisplayed = int.MinValue;
+        private int _lastHealthMax = 100;
         private int _lastToxicDisplayed = int.MinValue;
-        private int _lastLowO2Pct = -1;
+        private int _lastLowO2Val = -1;
+        private int _lastLowO2Max = -1;
+        private int _lastLowWaterVal = -1;
+        private int _lastLowWaterMax = -1;
+        private int _lastLowHealthVal = -1;
+        private int _lastLowHealthMax = -1;
+        private bool _lowO2Active;
+        private bool _lowWaterActive;
+        private bool _lowHealthActive;
         private string _lastTiStr = string.Empty;
         private TerraformStage? _lastStageCur;
         private TerraformStage? _lastStageNext;
@@ -480,7 +513,24 @@ namespace ThePlanetVRafter.UI
                 _lastWaterDisplayed = int.MinValue;
                 _lastHealthDisplayed = int.MinValue;
                 _lastToxicDisplayed = int.MinValue;
-                _lastLowO2Pct = -1;
+                _lastO2Ratio = 1f;
+                _lastO2Infinite = false;
+                _lastO2Max = 100;
+                _lastWaterRatio = 1f;
+                _lastWaterInfinite = false;
+                _lastWaterMax = 100;
+                _lastHealthRatio = 1f;
+                _lastHealthInfinite = false;
+                _lastHealthMax = 100;
+                _lastLowO2Val = -1;
+                _lastLowO2Max = -1;
+                _lastLowWaterVal = -1;
+                _lastLowWaterMax = -1;
+                _lastLowHealthVal = -1;
+                _lastLowHealthMax = -1;
+                _lowO2Active = false;
+                _lowWaterActive = false;
+                _lowHealthActive = false;
                 _lastTiStr = string.Empty;
                 _lastStageCur = null;
                 _lastStageNext = null;
@@ -594,7 +644,12 @@ namespace ThePlanetVRafter.UI
             {
                 BuildVisorHierarchy();
                 _fontApplied = false;
-                _lastLowO2Pct = -1;
+                _lastLowO2Val = -1;
+                _lastLowO2Max = -1;
+                _lastLowWaterVal = -1;
+                _lastLowWaterMax = -1;
+                _lastLowHealthVal = -1;
+                _lastLowHealthMax = -1;
             }
 
             if (_fingerTipGo == null)
@@ -613,19 +668,17 @@ namespace ThePlanetVRafter.UI
             UpdateWatchTransformAndGlance(uiOpen, teleportAiming);
 
             float now = Time.unscaledTime;
-            if (_visibilityAlpha > 0.02f || _lastO2Ratio < 0.2f)
+            bool watchVisible = _visibilityAlpha > 0.02f;
+            if (now >= _nextDataPollTime)
             {
-                if (now >= _nextDataPollTime)
-                {
-                    _nextDataPollTime = now + 0.2f; // 5 Hz, matching PlayerGaugesHandler
-                    PollVitalsAndWorldData();
-                }
+                _nextDataPollTime = now + 0.2f; // 5 Hz, matching PlayerGaugesHandler
+                PollVitalsAndWorldData(watchVisible);
+            }
 
-                if (_visibilityAlpha > 0.02f && now >= _nextWingPollTime)
-                {
-                    _nextWingPollTime = now + 0.35f;
-                    PollTasksAndPins();
-                }
+            if (watchVisible && now >= _nextWingPollTime)
+            {
+                _nextWingPollTime = now + 0.35f;
+                PollTasksAndPins();
             }
 
             SyncWingVisibilityAndLayout();
@@ -1053,18 +1106,19 @@ namespace ThePlanetVRafter.UI
         // DATA POLLING (5 Hz, low/zero allocation when unchanged)
         // =====================================================================
 
-        private void PollVitalsAndWorldData()
+        private void PollVitalsAndWorldData(bool watchVisible)
         {
             // 1. Oxygen
             var o2 = PlayerGaugeOxygen.Instance;
-            if (o2 != null && o2.gaugeSlider != null && _o2Fill != null && _o2Text != null)
+            if (o2 != null && o2.gaugeSlider != null && o2.gaugeSlider.maxValue > 0.01f && _o2Fill != null && _o2Text != null)
             {
                 bool inf = o2.infitinityContainer != null && o2.infitinityContainer.activeSelf;
                 float val = o2.gaugeSlider.value;
-                float max = Mathf.Max(1f, o2.gaugeSlider.maxValue);
+                float max = o2.gaugeSlider.maxValue;
                 float ratio = inf ? 1f : Mathf.Clamp01(val / max);
                 _lastO2Ratio = ratio;
                 _lastO2Infinite = inf;
+                _lastO2Max = Mathf.Max(1, Mathf.CeilToInt(max));
 
                 _o2Fill.fillAmount = ratio;
                 _o2Fill.color = (!inf && ratio < 0.2f) ? ColWarn : ColO2;
@@ -1079,12 +1133,15 @@ namespace ThePlanetVRafter.UI
 
             // 2. Water / Thirst
             var water = PlayerGaugeThirst.Instance;
-            if (water != null && water.gaugeSlider != null && _waterFill != null && _waterText != null)
+            if (water != null && water.gaugeSlider != null && water.gaugeSlider.maxValue > 0.01f && _waterFill != null && _waterText != null)
             {
                 bool inf = water.infitinityContainer != null && water.infitinityContainer.activeSelf;
                 float val = water.gaugeSlider.value;
-                float max = Mathf.Max(1f, water.gaugeSlider.maxValue);
+                float max = water.gaugeSlider.maxValue;
                 float ratio = inf ? 1f : Mathf.Clamp01(val / max);
+                _lastWaterRatio = ratio;
+                _lastWaterInfinite = inf;
+                _lastWaterMax = Mathf.Max(1, Mathf.CeilToInt(max));
 
                 _waterFill.fillAmount = ratio;
                 _waterFill.color = (!inf && ratio < 0.2f) ? ColWarn : ColWater;
@@ -1097,14 +1154,17 @@ namespace ThePlanetVRafter.UI
                 }
             }
 
-            // 3. Health
+            // 3. Health / Food
             var health = PlayerGaugeHealth.Instance;
-            if (health != null && health.gaugeSlider != null && _healthFill != null && _healthText != null)
+            if (health != null && health.gaugeSlider != null && health.gaugeSlider.maxValue > 0.01f && _healthFill != null && _healthText != null)
             {
                 bool inf = health.infitinityContainer != null && health.infitinityContainer.activeSelf;
                 float val = health.gaugeSlider.value;
-                float max = Mathf.Max(1f, health.gaugeSlider.maxValue);
+                float max = health.gaugeSlider.maxValue;
                 float ratio = inf ? 1f : Mathf.Clamp01(val / max);
+                _lastHealthRatio = ratio;
+                _lastHealthInfinite = inf;
+                _lastHealthMax = Mathf.Max(1, Mathf.CeilToInt(max));
 
                 _healthFill.fillAmount = ratio;
                 _healthFill.color = (!inf && ratio < 0.3f) ? ColWarn : ColHealth;
@@ -1116,6 +1176,9 @@ namespace ThePlanetVRafter.UI
                     _healthText.text = inf ? "∞" : dispVal.ToString();
                 }
             }
+
+            if (!watchVisible)
+                return;
 
             // 4. Toxic / Environmental Damages (PlayerGaugeToxic was replaced by PlayerGaugeDamages)
             if (_toxicRow != null && _toxicFill != null && _toxicText != null)
@@ -1804,15 +1867,20 @@ namespace ThePlanetVRafter.UI
                 return;
             }
 
-            bool lowO2 = !_lastO2Infinite && _lastO2Ratio < 0.15f;
-            bool hasToast = _toastTimer > 0f;
+            _lowO2Active = !_lastO2Infinite && _lastO2Displayed >= 0 &&
+                (_lowO2Active ? _lastO2Ratio < LowO2ExitRatio : _lastO2Ratio < LowO2EnterRatio);
+            _lowWaterActive = !_lastWaterInfinite && _lastWaterDisplayed >= 0 &&
+                (_lowWaterActive ? _lastWaterRatio < LowWaterExitRatio : _lastWaterRatio < LowWaterEnterRatio);
+            _lowHealthActive = !_lastHealthInfinite && _lastHealthDisplayed >= 0 &&
+                (_lowHealthActive ? _lastHealthRatio < LowHealthExitRatio : _lastHealthRatio < LowHealthEnterRatio);
 
+            bool hasToast = _toastTimer > 0f;
             if (hasToast)
             {
                 _toastTimer = Mathf.Max(0f, _toastTimer - Time.unscaledDeltaTime);
             }
 
-            bool showAny = lowO2 || hasToast;
+            bool showAny = _lowO2Active || _lowWaterActive || _lowHealthActive || hasToast;
             SetVisorActive(showAny);
             if (!showAny)
                 return;
@@ -1828,28 +1896,31 @@ namespace ThePlanetVRafter.UI
                 _visorCanvas.worldCamera = cam;
             }
 
-            if (_lowO2Group != null)
-            {
-                _lowO2Group.gameObject.SetActive(lowO2);
-                if (lowO2)
-                {
-                    float pulse = 0.45f + 0.55f * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 7.5f));
-                    _lowO2Group.alpha = pulse;
-                    if (_lowO2Text != null)
-                    {
-                        int pct = Mathf.CeilToInt(_lastO2Ratio * 100f);
-                        if (pct != _lastLowO2Pct)
-                        {
-                            _lastLowO2Pct = pct;
-                            _lowO2Text.text = $"LOW OXYGEN  {pct}%";
-                        }
-                    }
-                }
-            }
+            UpdateAlertBar(
+                _lowO2Group, _lowO2Text, _lowO2Bg,
+                _lowO2Active, critical: true,
+                "LOW OXYGEN", _lastO2Displayed, _lastO2Max,
+                ref _lastLowO2Val, ref _lastLowO2Max,
+                ColVisorAlertRedBg, ColWarn, ColVisorAlertRedBg);
+
+            UpdateAlertBar(
+                _lowWaterGroup, _lowWaterText, _lowWaterBg,
+                _lowWaterActive, critical: _lastWaterRatio < CriticalAlertRatio,
+                "LOW WATER", _lastWaterDisplayed, _lastWaterMax,
+                ref _lastLowWaterVal, ref _lastLowWaterMax,
+                ColVisorAlertWaterBg, ColWater, ColVisorAlertRedBg);
+
+            UpdateAlertBar(
+                _lowHealthGroup, _lowHealthText, _lowHealthBg,
+                _lowHealthActive, critical: _lastHealthRatio < CriticalAlertRatio,
+                "LOW HEALTH", _lastHealthDisplayed, _lastHealthMax,
+                ref _lastLowHealthVal, ref _lastLowHealthMax,
+                ColVisorAlertHealthBg, ColAlertAmber, ColVisorAlertRedBg);
 
             if (_toastGroup != null)
             {
-                _toastGroup.gameObject.SetActive(hasToast);
+                if (_toastGroup.gameObject.activeSelf != hasToast)
+                    _toastGroup.gameObject.SetActive(hasToast);
                 if (hasToast)
                 {
                     float elapsed = ToastDuration - _toastTimer;
@@ -1857,6 +1928,49 @@ namespace ThePlanetVRafter.UI
                         ? (elapsed / 0.25f)
                         : (_toastTimer < 0.8f ? (_toastTimer / 0.8f) : 1f);
                     _toastGroup.alpha = Mathf.Clamp01(alpha);
+                }
+            }
+        }
+
+        private static void UpdateAlertBar(
+            CanvasGroup? group,
+            TMP_Text? textComp,
+            Image? bgImg,
+            bool active,
+            bool critical,
+            string label,
+            int val,
+            int max,
+            ref int cachedVal,
+            ref int cachedMax,
+            Color normalBg,
+            Color normalText,
+            Color criticalBg)
+        {
+            if (group == null)
+                return;
+
+            if (group.gameObject.activeSelf != active)
+                group.gameObject.SetActive(active);
+
+            if (!active)
+                return;
+
+            float speed = critical ? 7.5f : 2.8f;
+            float minAlpha = critical ? 0.45f : 0.58f;
+            group.alpha = minAlpha + (1f - minAlpha) * (0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * speed));
+
+            if (bgImg != null)
+                bgImg.color = critical ? criticalBg : normalBg;
+
+            if (textComp != null)
+            {
+                textComp.color = critical ? ColWarn : normalText;
+                if (val != cachedVal || max != cachedMax)
+                {
+                    cachedVal = val;
+                    cachedMax = max;
+                    textComp.text = $"{label}  {val}/{max}";
                 }
             }
         }
@@ -2200,16 +2314,30 @@ namespace ThePlanetVRafter.UI
             rt.sizeDelta = new Vector2(900f, 520f);
             rt.localScale = Vector3.one * 0.00055f;
 
-            // Low O2 bottom peripheral warning
-            var lowO2Go = new GameObject("LowO2Alert", typeof(RectTransform), typeof(CanvasGroup));
-            lowO2Go.transform.SetParent(canvasGo.transform, false);
-            SetAnchorBox(lowO2Go.GetComponent<RectTransform>(), 0.5f, 0f, 0.5f, 0f, -180f, 18f, 180f, 70f);
-            _lowO2Group = lowO2Go.GetComponent<CanvasGroup>();
-            var lowBg = CreateImage(lowO2Go.transform, "BG", s_PanelSprite, new Color(0.45f, 0.05f, 0.05f, 0.85f), s_VisorUiMaterial);
-            StretchFill(lowBg.rectTransform);
-            _lowO2Text = CreateText(lowO2Go.transform, "Text", "LOW OXYGEN", 28f, TextAlignmentOptions.Center, ColWarn);
-            StretchFill(_lowO2Text.rectTransform);
-            lowO2Go.SetActive(false);
+            // Bottom peripheral vitals alerts stack (O2 topmost when multiple are active)
+            var stackGo = new GameObject("VisorAlertsStack", typeof(RectTransform));
+            stackGo.transform.SetParent(canvasGo.transform, false);
+            var stackRt = stackGo.GetComponent<RectTransform>();
+            stackRt.anchorMin = new Vector2(0.5f, 0f);
+            stackRt.anchorMax = new Vector2(0.5f, 0f);
+            stackRt.pivot = new Vector2(0.5f, 0f);
+            stackRt.anchoredPosition = new Vector2(0f, 18f);
+            stackRt.sizeDelta = new Vector2(390f, 160f);
+
+            var stackVlg = stackGo.AddComponent<VerticalLayoutGroup>();
+            stackVlg.childAlignment = TextAnchor.LowerCenter;
+            stackVlg.spacing = 6f;
+            stackVlg.childControlWidth = true;
+            stackVlg.childControlHeight = false;
+            stackVlg.childForceExpandWidth = true;
+            stackVlg.childForceExpandHeight = false;
+
+            (_lowO2Group, _lowO2Bg, _lowO2Text) = CreateVisorAlertBar(
+                stackGo.transform, "LowO2Alert", "LOW OXYGEN", 50f, 26f, ColVisorAlertRedBg, ColWarn);
+            (_lowWaterGroup, _lowWaterBg, _lowWaterText) = CreateVisorAlertBar(
+                stackGo.transform, "LowWaterAlert", "LOW WATER", 42f, 22f, ColVisorAlertWaterBg, ColWater);
+            (_lowHealthGroup, _lowHealthBg, _lowHealthText) = CreateVisorAlertBar(
+                stackGo.transform, "LowHealthAlert", "LOW HEALTH", 42f, 22f, ColVisorAlertHealthBg, ColAlertAmber);
 
             // Task Update Toast (top periphery, 5.5s)
             var toastGo = new GameObject("TaskToast", typeof(RectTransform), typeof(CanvasGroup));
@@ -2230,6 +2358,28 @@ namespace ThePlanetVRafter.UI
             toastGo.SetActive(false);
 
             rootGo.SetActive(false);
+        }
+
+        private static (CanvasGroup group, Image bg, TMP_Text text) CreateVisorAlertBar(
+            Transform parent, string name, string defaultText, float height, float fontSize, Color bgColor, Color textColor)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasGroup));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(0f, height);
+
+            var group = go.GetComponent<CanvasGroup>();
+            var bg = CreateImage(go.transform, "BG", s_PanelSprite, bgColor, s_VisorUiMaterial);
+            StretchFill(bg.rectTransform);
+
+            var text = CreateText(go.transform, "Text", defaultText, fontSize, TextAlignmentOptions.Center, textColor);
+            SetAnchorBox(text.rectTransform, 0f, 0f, 1f, 1f, 10f, 0f, -10f, 0f);
+            text.enableAutoSizing = true;
+            text.fontSizeMin = 15f;
+            text.fontSizeMax = fontSize;
+
+            go.SetActive(false);
+            return (group, bg, text);
         }
 
         private void BuildFingerTip()

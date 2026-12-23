@@ -368,6 +368,10 @@ namespace ThePlanetVRafter.VR
             if (bodyActive)
             {
                 _rightGlove!.TryCaptureVanillaGrip();
+                if (_rightGlove.HasVanillaGrip && !_leftGlove!.HasVanillaGrip)
+                {
+                    _leftGlove.CopyMirroredVanillaGripFrom(_rightGlove);
+                }
             }
 
             bool holdingMultitool = !menuOpen && bodyActive && !nearWatch;
@@ -378,7 +382,7 @@ namespace ThePlanetVRafter.VR
             UpdateSingleHandPose(
                 _leftGlove!,
                 isDominant: isLeftDom,
-                allowVanillaGrip: false,
+                allowVanillaGrip: true,
                 isLaserHand: menuOpen && _lastMenuLaserNode == XRNode.LeftHand,
                 holdingMultitool: isLeftDom && holdingMultitool,
                 nearWatchPoint: isLeftDom && !menuOpen && nearWatch,
@@ -497,6 +501,7 @@ namespace ThePlanetVRafter.VR
             private readonly GameObject _rootGo;
             private readonly SkinnedMeshRenderer _smr;
             private readonly float _handSign;
+            private readonly Quaternion _alignRot;
             private readonly Phalanx[][] _fingers; // 0=Thumb, 1=Index, 2=Middle, 3=Ring, 4=Pinky
             private readonly float[] _curls = new float[5];
             private float _vanillaGripBlend;
@@ -508,11 +513,12 @@ namespace ThePlanetVRafter.VR
             public bool HasVanillaGrip => _capturedVanillaGrip;
             public Transform RootTransform => _rootGo.transform;
 
-            private GloveRig(GameObject rootGo, SkinnedMeshRenderer smr, float handSign, Phalanx[][] fingers)
+            private GloveRig(GameObject rootGo, SkinnedMeshRenderer smr, float handSign, Quaternion alignRot, Phalanx[][] fingers)
             {
                 _rootGo = rootGo;
                 _smr = smr;
                 _handSign = handSign;
+                _alignRot = alignRot;
                 _fingers = fingers;
             }
 
@@ -630,7 +636,7 @@ namespace ThePlanetVRafter.VR
 
                 log?.LogInfo($"[VRHandGloves] Created {rootGo.name}: bindposes={hasBindposes} | alignEuler={alignRot.eulerAngles} | scale={cloneHand.localScale}");
 
-                var rig = new GloveRig(rootGo, smr, handSign, fingers);
+                var rig = new GloveRig(rootGo, smr, handSign, alignRot, fingers);
                 rig.SetMaterial(origSmr.sharedMaterial);
                 return rig;
             }
@@ -879,6 +885,54 @@ namespace ThePlanetVRafter.VR
                         {
                             p.VanillaGripRot = p.OrigBone.localRotation;
                         }
+                    }
+                }
+
+                _capturedVanillaGrip = true;
+            }
+
+            public void CopyMirroredVanillaGripFrom(GloveRig source)
+            {
+                if (_capturedVanillaGrip || !source._capturedVanillaGrip)
+                    return;
+
+                int fingerCount = Mathf.Min(_fingers.Length, source._fingers.Length);
+                for (int f = 0; f < fingerCount; f++)
+                {
+                    var srcChain = source._fingers[f];
+                    var dstChain = _fingers[f];
+                    int phalanxCount = Mathf.Min(srcChain.Length, dstChain.Length);
+
+                    Quaternion srcParentRest = source._alignRot;
+                    Quaternion srcParentGrip = source._alignRot;
+                    Quaternion dstParentRest = _alignRot;
+                    Quaternion dstParentGrip = _alignRot;
+
+                    for (int i = 0; i < phalanxCount; i++)
+                    {
+                        ref readonly var s = ref srcChain[i];
+                        ref var d = ref dstChain[i];
+
+                        Quaternion srcRestInRoot = srcParentRest * s.RestRot;
+                        Quaternion srcGripInRoot = srcParentGrip * s.VanillaGripRot;
+                        Quaternion srcDeltaInRoot = srcGripInRoot * Quaternion.Inverse(srcRestInRoot);
+
+                        // Exact YZ-plane mirror (x -> -x) in alignedRoot space; independent of bone local-axis conventions
+                        Quaternion dstDeltaInRoot = new Quaternion(
+                            srcDeltaInRoot.x,
+                            -srcDeltaInRoot.y,
+                            -srcDeltaInRoot.z,
+                            srcDeltaInRoot.w);
+
+                        Quaternion dstRestInRoot = dstParentRest * d.RestRot;
+                        Quaternion dstGripInRoot = dstDeltaInRoot * dstRestInRoot;
+
+                        d.VanillaGripRot = Quaternion.Inverse(dstParentGrip) * dstGripInRoot;
+
+                        srcParentRest = srcRestInRoot;
+                        srcParentGrip = srcGripInRoot;
+                        dstParentRest = dstRestInRoot;
+                        dstParentGrip = dstGripInRoot;
                     }
                 }
 

@@ -34,6 +34,13 @@ namespace ThePlanetVRafter.UI
         private bool _hudWasHidden;
         private bool _hiddenByMod;
         private bool _hiddenByWizard;
+        private CanvasGroup? _hudCanvasGroup;
+        private bool _addedHudCanvasGroup;
+        private float _savedHudCgAlpha = 1f;
+        private bool _savedHudCgBlocksRaycasts = true;
+        private bool _savedHudCgInteractable = true;
+        private int _lastHiddenHierarchyCount = -1;
+        private readonly List<Canvas> _disabledNestedCanvases = new List<Canvas>(16);
         private int _lastHierarchyCount = -1;
         private float _nextSanitizeTime;
         private int _initialSanitizeFrames;
@@ -219,6 +226,11 @@ namespace ThePlanetVRafter.UI
             _needsSanitizeOnEnable = true;
             _initialSanitizeFrames = 3;
 
+            if (_hiddenByMod)
+            {
+                _lastHiddenHierarchyCount = -1;
+            }
+
             if (_backdropRect != null)
             {
                 _backdropRect.SetAsFirstSibling();
@@ -242,6 +254,7 @@ namespace ThePlanetVRafter.UI
 
         private void OnDestroy()
         {
+            _disabledNestedCanvases.Clear();
             VRUIManager.UnregisterHandler(this);
         }
 
@@ -302,21 +315,8 @@ namespace ThePlanetVRafter.UI
             {
                 bool suppressForWrist = IsSuppressedByWristHud && VRConfig.EnableWristHud.Value;
 
-                // Hide HUD canvas when a menu is open or when moved to the holographic wrist watch
-                if (isWindowOpen || suppressForWrist)
-                {
-                    if (_canvas.enabled)
-                    {
-                        _canvas.enabled = false;
-                        _hiddenByMod = true;
-                    }
-                }
-                else if (_hiddenByMod)
-                {
-                    _canvas.enabled = true;
-                    _hiddenByMod = false;
-                    _hudWasHidden = true; // Snap gaze on return
-                }
+                // Hide HUD canvas (including nested overrideSorting canvases) when a menu is open or moved to the wrist watch
+                SetHudHidden(isWindowOpen || suppressForWrist);
 
                 if (_canvas.enabled)
                 {
@@ -405,6 +405,112 @@ namespace ThePlanetVRafter.UI
                     _initialSanitizeFrames = 0;
                 }
             }
+        }
+
+        private void SetHudHidden(bool hide)
+        {
+            if (_canvas == null)
+                return;
+
+            if (hide)
+            {
+                bool enteringHidden = !_hiddenByMod;
+                _hiddenByMod = true;
+
+                if (_canvas.enabled)
+                {
+                    _canvas.enabled = false;
+                }
+
+                if (enteringHidden)
+                {
+                    if (_hudCanvasGroup == null)
+                    {
+                        _hudCanvasGroup = _canvas.GetComponent<CanvasGroup>();
+                        if (_hudCanvasGroup == null)
+                        {
+                            _hudCanvasGroup = _canvas.gameObject.AddComponent<CanvasGroup>();
+                            _addedHudCanvasGroup = true;
+                        }
+                    }
+
+                    if (!_addedHudCanvasGroup && _hudCanvasGroup != null)
+                    {
+                        _savedHudCgAlpha = _hudCanvasGroup.alpha;
+                        _savedHudCgBlocksRaycasts = _hudCanvasGroup.blocksRaycasts;
+                        _savedHudCgInteractable = _hudCanvasGroup.interactable;
+                    }
+                }
+
+                if (_hudCanvasGroup != null)
+                {
+                    if (_hudCanvasGroup.alpha != 0f) _hudCanvasGroup.alpha = 0f;
+                    if (_hudCanvasGroup.blocksRaycasts) _hudCanvasGroup.blocksRaycasts = false;
+                    if (_hudCanvasGroup.interactable) _hudCanvasGroup.interactable = false;
+                }
+
+                int hierarchyCount = _canvas.transform.hierarchyCount;
+                if (enteringHidden || hierarchyCount != _lastHiddenHierarchyCount)
+                {
+                    _lastHiddenHierarchyCount = hierarchyCount;
+                    DisableNestedCanvases();
+                }
+            }
+            else if (_hiddenByMod)
+            {
+                _canvas.enabled = true;
+
+                if (_hudCanvasGroup != null)
+                {
+                    _hudCanvasGroup.alpha = _addedHudCanvasGroup ? 1f : _savedHudCgAlpha;
+                    _hudCanvasGroup.blocksRaycasts = _addedHudCanvasGroup || _savedHudCgBlocksRaycasts;
+                    _hudCanvasGroup.interactable = _addedHudCanvasGroup || _savedHudCgInteractable;
+                }
+
+                for (int i = 0; i < _disabledNestedCanvases.Count; i++)
+                {
+                    var nested = _disabledNestedCanvases[i];
+                    if (nested != null && nested != _canvas)
+                    {
+                        nested.enabled = true;
+                    }
+                }
+                _disabledNestedCanvases.Clear();
+
+                _hiddenByMod = false;
+                _hudWasHidden = true; // Snap gaze on return
+                _lastHiddenHierarchyCount = -1;
+            }
+        }
+
+        private void DisableNestedCanvases()
+        {
+            if (_canvas == null)
+                return;
+
+            for (int i = _disabledNestedCanvases.Count - 1; i >= 0; i--)
+            {
+                if (_disabledNestedCanvases[i] == null)
+                {
+                    _disabledNestedCanvases.RemoveAt(i);
+                }
+            }
+
+            s_CanvasList.Clear();
+            _canvas.GetComponentsInChildren(true, s_CanvasList);
+            for (int i = 0; i < s_CanvasList.Count; i++)
+            {
+                var nested = s_CanvasList[i];
+                if (nested == null || nested == _canvas || !nested.enabled)
+                    continue;
+
+                nested.enabled = false;
+                if (!_disabledNestedCanvases.Contains(nested))
+                {
+                    _disabledNestedCanvases.Add(nested);
+                }
+            }
+            s_CanvasList.Clear();
         }
 
         private void PlaceFacingCamera(Camera cam, float distance, float scale)
