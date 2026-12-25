@@ -119,7 +119,7 @@ namespace ThePlanetVRafter.UI
             }
             if (_scrollRect != null)
             {
-                _scrollRect.verticalNormalizedPosition = 1f;
+                VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
             }
             VRCanvasHandler.ApplyOverlayShaderToHierarchy(gameObject);
         }
@@ -250,6 +250,7 @@ namespace ThePlanetVRafter.UI
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
             }
+            VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
 
             _built = true;
             SuppressVanillaControls();
@@ -586,6 +587,7 @@ namespace ThePlanetVRafter.UI
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
             }
+            VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
         }
 
         private static string FormatActionWithNotes(VRBindingEntry entry)

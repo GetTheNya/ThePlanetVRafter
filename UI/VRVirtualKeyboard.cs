@@ -232,6 +232,14 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        public static void SyncRigPose()
+        {
+            if (_instance != null && _instance._isVisible)
+            {
+                _instance.AnchorToHostOrCamera(VRGameContext.GetActiveCamera());
+            }
+        }
+
         private void InitInternal()
         {
             EnsureStaticAssets();

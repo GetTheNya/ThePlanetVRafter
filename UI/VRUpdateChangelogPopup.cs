@@ -59,7 +59,6 @@ namespace ThePlanetVRafter.UI
         private TMP_Text? _versionCompareText;
         private TMP_Text? _githubBtnLabel;
         private bool _isOpen;
-        private bool _pendingScrollReset;
 
         public static void Initialize(ManualLogSource log)
         {
@@ -101,7 +100,6 @@ namespace ThePlanetVRafter.UI
                 _instance.CloseInternal();
                 _instance._appliedFont = null;
                 VRUiOverlayPrimitives.DestroyMaterial(ref _instance._fontMaterial);
-                _instance._pendingScrollReset = true;
             }
         }
 
@@ -353,7 +351,6 @@ namespace ThePlanetVRafter.UI
             if (_canvasGo == null)
                 return;
 
-            _pendingScrollReset = true;
             RefreshVersionLine();
             if (_githubBtnLabel != null)
             {
@@ -374,6 +371,7 @@ namespace ThePlanetVRafter.UI
                 PopupFontRenderQueue);
 
             UpdateAnchor();
+            VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
 
             _log?.LogInfo("[VRUpdateChangelogPopup] Opened changelog popup.");
         }
@@ -425,13 +423,6 @@ namespace ThePlanetVRafter.UI
                     ref _appliedFont,
                     ref _fontMaterial,
                     PopupFontRenderQueue);
-            }
-
-            if (_pendingScrollReset && _scrollRect != null && _contentRt != null)
-            {
-                // Let the layout pass run once before restoring the top position.
-                _pendingScrollReset = false;
-                _scrollRect.verticalNormalizedPosition = 1f;
             }
 
             UpdateScrollThumb();
@@ -503,13 +494,13 @@ namespace ThePlanetVRafter.UI
                 Destroy(child);
             }
 
-            _pendingScrollReset = true;
             RefreshVersionLine();
 
             if (VRUpdateChecker.IsChangelogLoading)
             {
                 AddMessageBlock("FETCHING CHANGELOG FROM GITHUB...", VRUiOverlayPrimitives.ColTextDim);
                 ApplyFontToContent();
+                VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
                 return;
             }
 
@@ -518,6 +509,7 @@ namespace ThePlanetVRafter.UI
                 AddMessageBlock(VRUpdateChecker.ChangelogError!, VRUiOverlayPrimitives.ColWarn);
                 AddMessageBlock("Close this window and open it again to retry, or read the notes on GitHub.", VRUiOverlayPrimitives.ColTextDim);
                 ApplyFontToContent();
+                VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
                 return;
             }
 
@@ -526,6 +518,7 @@ namespace ThePlanetVRafter.UI
             {
                 AddMessageBlock("No release notes newer than your installed version were found.", VRUiOverlayPrimitives.ColTextDim);
                 ApplyFontToContent();
+                VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
                 return;
             }
 
@@ -539,6 +532,7 @@ namespace ThePlanetVRafter.UI
             }
 
             ApplyFontToContent();
+            VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
         }
 
         private void ApplyFontToContent()

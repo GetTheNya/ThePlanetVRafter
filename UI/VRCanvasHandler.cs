@@ -332,13 +332,7 @@ namespace ThePlanetVRafter.UI
                         out Vector3 hudForward,
                         out Quaternion hudRot))
                     {
-                        _anchorOriginPos = hudOrigin;
-                        _anchorForward = hudForward;
-                        _anchorPosition = ComputeAnchoredPosition(hudOrigin, hudForward, VRConfig.HudDistance.Value, _canvas.sortingOrder);
-                        _anchorRotation = hudRot;
-                        transform.position = _anchorPosition;
-                        transform.rotation = _anchorRotation;
-                        transform.localScale = Vector3.one * VRConfig.HudScale.Value;
+                        ApplyHudAnchorPose(hudOrigin, hudForward, hudRot);
                     }
                 }
             }
@@ -662,14 +656,7 @@ namespace ThePlanetVRafter.UI
                     out Vector3 hudForward,
                     out Quaternion hudRot))
                 {
-                    int order = _canvas != null ? _canvas.sortingOrder : 1000;
-                    _anchorOriginPos = hudOrigin;
-                    _anchorForward = hudForward;
-                    _anchorPosition = ComputeAnchoredPosition(hudOrigin, hudForward, VRConfig.HudDistance.Value, order);
-                    _anchorRotation = hudRot;
-                    transform.position = _anchorPosition;
-                    transform.rotation = _anchorRotation;
-                    transform.localScale = Vector3.one * VRConfig.HudScale.Value;
+                    ApplyHudAnchorPose(hudOrigin, hudForward, hudRot);
                 }
             }
             else
@@ -744,8 +731,28 @@ namespace ThePlanetVRafter.UI
             if (drivingRig != null)
             {
                 _anchorAttachedRig = drivingRig;
-                _anchorRigLocalOrigin = drivingRig.InverseTransformPoint(_anchorOriginPos);
-                _anchorRigLocalForward = drivingRig.InverseTransformDirection(_anchorForward);
+                if (VRMenuAnchorManager.TryGetSessionRigLocalAnchor(
+                    drivingRig,
+                    out Vector3 sessionLocalOrigin,
+                    out Vector3 sessionLocalForward))
+                {
+                    _anchorRigLocalOrigin = sessionLocalOrigin;
+                    _anchorRigLocalForward = sessionLocalForward;
+                    _anchorOriginPos = drivingRig.TransformPoint(_anchorRigLocalOrigin);
+
+                    Vector3 worldFwd = drivingRig.TransformDirection(_anchorRigLocalForward);
+                    Vector3 planarFwd = new Vector3(worldFwd.x, 0f, worldFwd.z);
+                    if (planarFwd.sqrMagnitude > 0.0001f)
+                    {
+                        _anchorForward = planarFwd.normalized;
+                    }
+                    rotation = Quaternion.LookRotation(_anchorForward, Vector3.up);
+                }
+                else
+                {
+                    _anchorRigLocalOrigin = drivingRig.InverseTransformPoint(_anchorOriginPos);
+                    _anchorRigLocalForward = drivingRig.InverseTransformDirection(_anchorForward);
+                }
             }
             else
             {
@@ -860,6 +867,49 @@ namespace ThePlanetVRafter.UI
             s_CanvasList.Clear();
         }
 
+        private void ApplyHudAnchorPose(Vector3 hudOrigin, Vector3 hudForward, Quaternion hudRot)
+        {
+            int order = _canvas != null ? _canvas.sortingOrder : 1000;
+            _anchorOriginPos = hudOrigin;
+            _anchorForward = hudForward;
+            _anchorPosition = ComputeAnchoredPosition(hudOrigin, hudForward, VRConfig.HudDistance.Value, order);
+            _anchorRotation = hudRot;
+            transform.position = _anchorPosition;
+            transform.rotation = _anchorRotation;
+            transform.localScale = Vector3.one * VRConfig.HudScale.Value;
+        }
+
+        public static void SyncDrivingHudCanvases()
+        {
+            Camera? activeCam = VRGameContext.GetActiveCamera();
+            if (activeCam == null)
+                return;
+
+            VRMenuAnchorManager.SyncDrivingHudAnchor(activeCam);
+            if (!VRMenuAnchorManager.TryGetGameplayHudAnchor(
+                activeCam,
+                out Vector3 hudOrigin,
+                out Vector3 hudForward,
+                out Quaternion hudRot))
+            {
+                return;
+            }
+
+            var handlers = VRUIManager.Handlers;
+            for (int i = 0; i < handlers.Count; i++)
+            {
+                var h = handlers[i];
+                if (h != null &&
+                    h.IsHud &&
+                    h._canvas != null &&
+                    h._canvas.enabled &&
+                    h.gameObject.activeInHierarchy)
+                {
+                    h.ApplyHudAnchorPose(hudOrigin, hudForward, hudRot);
+                }
+            }
+        }
+
         public static void SyncRigAttachedCanvases(Transform? rig)
         {
             if (rig == null)
@@ -867,15 +917,44 @@ namespace ThePlanetVRafter.UI
 
             VRMenuAnchorManager.SyncRigPose(rig);
 
+            bool syncTooltip = VRLaserPointer.HasValidHit && VRLaserPointer.LastHitCanvas != null;
             var handlers = VRUIManager.Handlers;
             for (int i = 0; i < handlers.Count; i++)
             {
                 var h = handlers[i];
-                if (h != null && h._anchorAttachedRig == rig && h._isAnchored && h.gameObject.activeInHierarchy)
+                if (h == null || !h.gameObject.activeInHierarchy)
+                    continue;
+
+                if (h._anchorAttachedRig == rig && h._isAnchored)
                 {
                     h.UpdateRigAnchoredPose(rig);
                 }
+                else if (h._isAnchored &&
+                         h._anchorAttachedRig == null &&
+                         !h.IsHud &&
+                         !h.IsTooltipCanvas &&
+                         !h.IsScreenOverlay &&
+                         h._canvas != null &&
+                         h._canvas.enabled &&
+                         VRVehicleController.IsDriving &&
+                         VRMenuAnchorManager.TryGetSessionRigLocalAnchor(
+                             rig,
+                             out Vector3 sessionLocalOrigin,
+                             out Vector3 sessionLocalForward))
+                {
+                    h._anchorAttachedRig = rig;
+                    h._anchorRigLocalOrigin = sessionLocalOrigin;
+                    h._anchorRigLocalForward = sessionLocalForward;
+                    h.UpdateRigAnchoredPose(rig);
+                }
+                else if (syncTooltip && h.IsTooltipCanvas && h._canvas != null && h._canvas.enabled)
+                {
+                    AlignTooltipToCanvas(h.transform, VRLaserPointer.LastHitCanvas!);
+                }
             }
+
+            VRPauseWing.SyncRigPose();
+            VRVirtualKeyboard.SyncRigPose();
         }
 
         public static bool CheckIsHud(Canvas canvas)

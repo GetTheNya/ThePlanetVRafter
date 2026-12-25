@@ -68,6 +68,7 @@ namespace ThePlanetVRafter.UI
         }
 
         private TabKind _kind;
+        private ScrollRect? _scrollRect;
         private Transform? _content;
         private GameObject? _noteRowGo;
         private readonly List<GameObject> _hiddenVanillaObjects = new List<GameObject>(8);
@@ -154,6 +155,7 @@ namespace ThePlanetVRafter.UI
                 return;
 
             Refresh();
+            VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
         }
 
         private void LateUpdate()
@@ -174,6 +176,7 @@ namespace ThePlanetVRafter.UI
         private void Build(OptionsPanel panel, TabKind kind)
         {
             _kind = kind;
+            _scrollRect = GetComponent<ScrollRect>();
             _content = VROptionsTab.FindContentTransform(transform);
             if (_content == null)
             {
@@ -215,6 +218,7 @@ namespace ThePlanetVRafter.UI
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
             }
+            VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
 
             _built = true;
             Plugin.Logger.LogInfo(
@@ -323,6 +327,7 @@ namespace ThePlanetVRafter.UI
             {
                 LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
             }
+            VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
 
             VRCanvasHandler.ApplyOverlayShaderToHierarchy(gameObject);
         }

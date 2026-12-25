@@ -212,6 +212,9 @@ namespace ThePlanetVRafter.UI
         private TMP_Text? _toastBodyText;
         private Image? _toastFrameImg;
         private float _toastTimer;
+        private const int VisorCanvasSortingOrder = 30500;
+        private const int VisorPanelRenderQueue = 4216;
+        private const int VisorFontRenderQueue = 4218;
         private const float ToastDuration = 5.5f;
         private const float LowO2EnterRatio = 0.20f;
         private const float LowO2ExitRatio = 0.22f;
@@ -364,7 +367,7 @@ namespace ThePlanetVRafter.UI
 
         public static void ShowTaskToast(string header, string message, bool isComplete)
         {
-            if (_instance == null || !VRConfig.EnableWristHud.Value)
+            if (_instance == null)
                 return;
 
             _instance.TriggerToast(header, message, isComplete);
@@ -605,17 +608,39 @@ namespace ThePlanetVRafter.UI
 
             bool gameplayActive = !VRUIManager.IsIntroScene && VRGameContext.GetActivePlayer() != null;
             bool enabled = gameplayActive && VRConfig.EnableWristHud.Value;
+            bool uiOpen = VRGameContext.IsAnyWindowOrMenuOpen();
 
             SyncVanillaHudSuppression(enabled);
 
             if (!enabled)
             {
                 SetWatchActive(false);
-                SetVisorActive(false);
                 SetFingerTipActive(false);
                 _isInteractingWithWatch = false;
                 _isHoveringScrollableWing = false;
                 VRMultitoolController.RequestHolster = false;
+
+                if (_toastTimer > 0f)
+                {
+                    if (_visorRoot == null)
+                    {
+                        BuildVisorHierarchy();
+                        _fontApplied = false;
+                        if (_gameFont != null)
+                        {
+                            ApplyFontToSubtree(_visorRoot, _gameFont, overlayZTestAlways: true);
+                        }
+                    }
+                    if (!_fontApplied)
+                    {
+                        TryApplyGameFont();
+                    }
+                    UpdateVisorAlerts(uiOpen, allowVitalAlerts: false);
+                }
+                else
+                {
+                    SetVisorActive(false);
+                }
                 return;
             }
 
@@ -644,6 +669,10 @@ namespace ThePlanetVRafter.UI
             {
                 BuildVisorHierarchy();
                 _fontApplied = false;
+                if (_gameFont != null)
+                {
+                    ApplyFontToSubtree(_visorRoot, _gameFont, overlayZTestAlways: true);
+                }
                 _lastLowO2Val = -1;
                 _lastLowO2Max = -1;
                 _lastLowWaterVal = -1;
@@ -662,7 +691,6 @@ namespace ThePlanetVRafter.UI
                 TryApplyGameFont();
             }
 
-            bool uiOpen = VRGameContext.IsAnyWindowOrMenuOpen();
             bool teleportAiming = VRTeleportController.IsAiming;
 
             UpdateWatchTransformAndGlance(uiOpen, teleportAiming);
@@ -684,7 +712,7 @@ namespace ThePlanetVRafter.UI
             SyncWingVisibilityAndLayout();
             UpdateProximityInteraction(uiOpen, teleportAiming);
             UpdateWingScroll();
-            UpdateVisorAlerts(uiOpen);
+            UpdateVisorAlerts(uiOpen, allowVitalAlerts: true);
         }
 
         private void UpdateWatchTransformAndGlance(bool uiOpen, bool teleportAiming)
@@ -1839,6 +1867,16 @@ namespace ThePlanetVRafter.UI
 
         private void TriggerToast(string header, string message, bool isComplete)
         {
+            if (_visorRoot == null)
+            {
+                BuildVisorHierarchy();
+                _fontApplied = false;
+                if (_gameFont != null)
+                {
+                    ApplyFontToSubtree(_visorRoot, _gameFont, overlayZTestAlways: true);
+                }
+            }
+
             if (_toastHeaderText == null || _toastBodyText == null)
                 return;
 
@@ -1854,25 +1892,33 @@ namespace ThePlanetVRafter.UI
             _toastTimer = ToastDuration;
         }
 
-        private void UpdateVisorAlerts(bool uiOpen)
+        private void UpdateVisorAlerts(bool uiOpen, bool allowVitalAlerts)
         {
             if (_visorRoot == null || _visorCanvas == null)
                 return;
 
             Camera? cam = VRGameContext.GetActiveCamera();
-            if (cam == null || uiOpen)
+            if (cam == null || VRCanvasHandler.IsVideoPlaying)
             {
                 SetVisorActive(false);
                 if (_toastTimer > 0f) _toastTimer = Mathf.Max(0f, _toastTimer - Time.unscaledDeltaTime);
                 return;
             }
 
-            _lowO2Active = !_lastO2Infinite && _lastO2Displayed >= 0 &&
-                (_lowO2Active ? _lastO2Ratio < LowO2ExitRatio : _lastO2Ratio < LowO2EnterRatio);
-            _lowWaterActive = !_lastWaterInfinite && _lastWaterDisplayed >= 0 &&
-                (_lowWaterActive ? _lastWaterRatio < LowWaterExitRatio : _lastWaterRatio < LowWaterEnterRatio);
-            _lowHealthActive = !_lastHealthInfinite && _lastHealthDisplayed >= 0 &&
-                (_lowHealthActive ? _lastHealthRatio < LowHealthExitRatio : _lastHealthRatio < LowHealthEnterRatio);
+            if (allowVitalAlerts)
+            {
+                _lowO2Active = !_lastO2Infinite && _lastO2Displayed >= 0 &&
+                    (_lowO2Active ? _lastO2Ratio < LowO2ExitRatio : _lastO2Ratio < LowO2EnterRatio);
+                _lowWaterActive = !_lastWaterInfinite && _lastWaterDisplayed >= 0 &&
+                    (_lowWaterActive ? _lastWaterRatio < LowWaterExitRatio : _lastWaterRatio < LowWaterEnterRatio);
+                _lowHealthActive = !_lastHealthInfinite && _lastHealthDisplayed >= 0 &&
+                    (_lowHealthActive ? _lastHealthRatio < LowHealthExitRatio : _lastHealthRatio < LowHealthEnterRatio);
+            }
+
+            bool showVitals = allowVitalAlerts && !uiOpen;
+            bool showLowO2 = showVitals && _lowO2Active;
+            bool showLowWater = showVitals && _lowWaterActive;
+            bool showLowHealth = showVitals && _lowHealthActive;
 
             bool hasToast = _toastTimer > 0f;
             if (hasToast)
@@ -1880,7 +1926,7 @@ namespace ThePlanetVRafter.UI
                 _toastTimer = Mathf.Max(0f, _toastTimer - Time.unscaledDeltaTime);
             }
 
-            bool showAny = _lowO2Active || _lowWaterActive || _lowHealthActive || hasToast;
+            bool showAny = showLowO2 || showLowWater || showLowHealth || hasToast;
             SetVisorActive(showAny);
             if (!showAny)
                 return;
@@ -1898,21 +1944,21 @@ namespace ThePlanetVRafter.UI
 
             UpdateAlertBar(
                 _lowO2Group, _lowO2Text, _lowO2Bg,
-                _lowO2Active, critical: true,
+                showLowO2, critical: true,
                 "LOW OXYGEN", _lastO2Displayed, _lastO2Max,
                 ref _lastLowO2Val, ref _lastLowO2Max,
                 ColVisorAlertRedBg, ColWarn, ColVisorAlertRedBg);
 
             UpdateAlertBar(
                 _lowWaterGroup, _lowWaterText, _lowWaterBg,
-                _lowWaterActive, critical: _lastWaterRatio < CriticalAlertRatio,
+                showLowWater, critical: _lastWaterRatio < CriticalAlertRatio,
                 "LOW WATER", _lastWaterDisplayed, _lastWaterMax,
                 ref _lastLowWaterVal, ref _lastLowWaterMax,
                 ColVisorAlertWaterBg, ColWater, ColVisorAlertRedBg);
 
             UpdateAlertBar(
                 _lowHealthGroup, _lowHealthText, _lowHealthBg,
-                _lowHealthActive, critical: _lastHealthRatio < CriticalAlertRatio,
+                showLowHealth, critical: _lastHealthRatio < CriticalAlertRatio,
                 "LOW HEALTH", _lastHealthDisplayed, _lastHealthMax,
                 ref _lastLowHealthVal, ref _lastLowHealthMax,
                 ColVisorAlertHealthBg, ColAlertAmber, ColVisorAlertRedBg);
@@ -2308,7 +2354,7 @@ namespace ThePlanetVRafter.UI
             _visorCanvas = canvasGo.GetComponent<Canvas>();
             _visorCanvas.renderMode = RenderMode.WorldSpace;
             _visorCanvas.overrideSorting = true;
-            _visorCanvas.sortingOrder = 950;
+            _visorCanvas.sortingOrder = VisorCanvasSortingOrder;
 
             var rt = canvasGo.GetComponent<RectTransform>();
             rt.sizeDelta = new Vector2(900f, 520f);
@@ -2357,6 +2403,7 @@ namespace ThePlanetVRafter.UI
             _toastBodyText.fontSizeMax = 23f;
             toastGo.SetActive(false);
 
+            VRGameContext.SetLayerRecursively(rootGo, VRUiOverlayPrimitives.UiLayer);
             rootGo.SetActive(false);
         }
 
@@ -2617,6 +2664,11 @@ namespace ThePlanetVRafter.UI
 
             if (targetFont == null)
             {
+                targetFont = VRUiOverlayPrimitives.ResolveGameFont();
+            }
+
+            if (targetFont == null)
+            {
                 if (_gameFont == null && TMP_Settings.defaultFontAsset != null)
                 {
                     targetFont = TMP_Settings.defaultFontAsset;
@@ -2652,7 +2704,7 @@ namespace ThePlanetVRafter.UI
                     DestroyMat(ref _visorFontMaterial);
                     _visorFontMaterial = new Material(font.material) { hideFlags = HideFlags.HideAndDontSave };
                     _visorFontMaterial.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
-                    _visorFontMaterial.renderQueue = 3960;
+                    _visorFontMaterial.renderQueue = VisorFontRenderQueue;
                     targetMat = _visorFontMaterial;
                 }
                 else
@@ -2774,7 +2826,7 @@ namespace ThePlanetVRafter.UI
                     s_VisorUiMaterial = new Material(uiShader)
                     {
                         hideFlags = HideFlags.HideAndDontSave,
-                        renderQueue = 3950
+                        renderQueue = VisorPanelRenderQueue
                     };
                     s_VisorUiMaterial.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
                 }

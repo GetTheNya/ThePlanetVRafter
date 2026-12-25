@@ -51,6 +51,16 @@ namespace ThePlanetVRafter.Patches
         }
 
         [HarmonyPatch(typeof(TMP_Dropdown), nameof(TMP_Dropdown.Show))]
+        [HarmonyPrefix]
+        public static void TMP_Dropdown_Show_Prefix(TMP_Dropdown __instance)
+        {
+            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || __instance == null)
+                return;
+
+            VRPopupDepthManager.PrepareDropdownTemplate(__instance);
+        }
+
+        [HarmonyPatch(typeof(TMP_Dropdown), nameof(TMP_Dropdown.Show))]
         [HarmonyPostfix]
         public static void TMP_Dropdown_Show_Postfix(TMP_Dropdown __instance)
         {
@@ -70,6 +80,17 @@ namespace ThePlanetVRafter.Patches
 
             VRUIManager.RegisterCanvasFromObject(__instance.gameObject);
             VRCanvasHandler.ApplyOverlayShaderToHierarchy(__instance.gameObject);
+            VRUiOverlayPrimitives.ScheduleScrollResetsInHierarchy(__instance.gameObject);
+        }
+
+        [HarmonyPatch(typeof(ScrollRect), "OnEnable")]
+        [HarmonyPostfix]
+        public static void ScrollRect_OnEnable_Postfix(ScrollRect __instance)
+        {
+            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || __instance == null)
+                return;
+
+            VRUiOverlayPrimitives.ScheduleScrollReset(__instance);
         }
 
         [HarmonyPatch(typeof(CanvasScaler), "OnEnable")]

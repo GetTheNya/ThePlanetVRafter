@@ -659,6 +659,7 @@ namespace ThePlanetVRafter.UI
             float scaledScroll = VRControllerInput.ApplyAxialDeadzone(stick.y, VRControllerInput.GetStickDeadzone());
             if (hoveredSlider == null && Mathf.Abs(scaledScroll) > 0f)
             {
+                VRUiOverlayPrimitives.NotifyUserScrolled();
                 pointerData.scrollDelta = new Vector2(0f, scaledScroll * UiStickScrollSpeed * Time.unscaledDeltaTime);
 
                 GameObject? scrollTarget = currentHover ?? (hitCanvas != null ? hitCanvas.gameObject : null);
@@ -714,6 +715,7 @@ namespace ThePlanetVRafter.UI
                     float threshold = VRConfig.VrDragThreshold != null ? VRConfig.VrDragThreshold.Value : VrDragThresholdPixels;
                     if (!_isDragging && (pointerData.position - pointerData.pressPosition).sqrMagnitude >= threshold * threshold)
                     {
+                        VRUiOverlayPrimitives.NotifyUserScrolled();
                         ExecuteEvents.Execute(_currentDragObject, pointerData, ExecuteEvents.beginDragHandler);
                         _isDragging = true;
                         pointerData.dragging = true;

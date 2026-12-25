@@ -184,6 +184,33 @@ namespace ThePlanetVRafter.VR
             }
         }
 
+        private void OnEnable()
+        {
+            Application.onBeforeRender += OnBeforeRender;
+        }
+
+        private void OnDisable()
+        {
+            Application.onBeforeRender -= OnBeforeRender;
+        }
+
+        private void OnBeforeRender()
+        {
+            if (VRManager.IsShuttingDown || VRManager.IsQuitting || !VRManager.IsInitialized || !IsDriving)
+                return;
+
+            if (VRGameContext.IsAnyWindowOrMenuOpen())
+                return;
+
+            Camera? activeCam = VRGameContext.GetActiveCamera();
+            if (activeCam != null && activeCam.TryGetComponent<VRHeadTracker>(out var tracker))
+            {
+                tracker.UpdatePose();
+            }
+
+            VRCanvasHandler.SyncDrivingHudCanvases();
+        }
+
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             if (mode == LoadSceneMode.Single)
@@ -254,6 +281,8 @@ namespace ThePlanetVRafter.VR
 
             CalibrateDriverPose(alignYaw: true);
             UpdateRigInCockpit();
+            VRMenuAnchorManager.RecenterGameplayHud();
+            VRCanvasHandler.SyncDrivingHudCanvases();
 
             _airborneTime = 0f;
             _wasGrounded = true;
@@ -284,6 +313,7 @@ namespace ThePlanetVRafter.VR
             if (wasActive)
             {
                 VRHaptics.PulseVehicleAction(0.18f, 0.035f);
+                VRMenuAnchorManager.RecenterGameplayHud();
                 _log?.LogInfo("[VRVehicleController] Exited Nomad Rover VR cockpit.");
                 if (recenterPlayer)
                 {
@@ -508,6 +538,10 @@ namespace ThePlanetVRafter.VR
             if (VRGameContext.IsAnyWindowOrMenuOpen())
             {
                 VRCanvasHandler.SyncRigAttachedCanvases(rig);
+            }
+            else
+            {
+                VRCanvasHandler.SyncDrivingHudCanvases();
             }
         }
 

@@ -33,6 +33,7 @@ namespace ThePlanetVRafter.UI
         private GameObject? _canvasGo;
         private GameObject? _badgeGo;
         private GameObject? _modalBackdropGo;
+        private ScrollRect? _stepsScrollRect;
         private RectTransform? _stepsContent;
         private Image? _badgeAccentBar;
         private TextMeshProUGUI? _badgeTitle;
@@ -344,6 +345,7 @@ namespace ThePlanetVRafter.UI
             VRUiOverlayPrimitives.SetTopLeftBox(scrollImg.rectTransform, 18f, 102f, ModalWidth - 36f, ModalHeight - 190f);
 
             var scrollRect = scrollImg.gameObject.AddComponent<ScrollRect>();
+            _stepsScrollRect = scrollRect;
             scrollRect.horizontal = false;
             scrollRect.vertical = true;
             scrollRect.movementType = ScrollRect.MovementType.Clamped;
@@ -462,6 +464,11 @@ namespace ThePlanetVRafter.UI
 
             Canvas.ForceUpdateCanvases();
             LayoutRebuilder.ForceRebuildLayoutImmediate(_stepsContent);
+            if (_stepsScrollRect != null)
+            {
+                _stepsScrollRect.StopMovement();
+                _stepsScrollRect.verticalNormalizedPosition = 1f;
+            }
             TryApplySceneFont();
         }
 
@@ -605,6 +612,7 @@ namespace ThePlanetVRafter.UI
 
             _badgeGo = null;
             _modalBackdropGo = null;
+            _stepsScrollRect = null;
             _stepsContent = null;
             _badgeAccentBar = null;
             _badgeTitle = null;

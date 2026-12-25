@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ThePlanetVRafter.VR;
 using TMPro;
 using UnityEngine;
@@ -35,6 +36,16 @@ namespace ThePlanetVRafter.UI
 
         private static Sprite? s_WhiteSprite;
         private static Sprite? s_PanelSprite;
+
+        private struct PendingScrollReset
+        {
+            public ScrollRect ScrollRect;
+            public int RemainingFrames;
+        }
+
+        private static readonly List<PendingScrollReset> s_PendingScrollResets = new List<PendingScrollReset>(8);
+        private static readonly List<ScrollRect> s_ScrollRectBuffer = new List<ScrollRect>(8);
+        private static int s_LastUserScrollFrame = -1;
 
         public static int UiLayer
         {
@@ -390,8 +401,156 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        public static void EnsureVerticalScrollContentTopPivot(RectTransform? content)
+        {
+            if (content == null)
+                return;
+
+            bool stretchedY = !Mathf.Approximately(content.anchorMin.y, content.anchorMax.y);
+            bool hasVerticalFitter = content.TryGetComponent<ContentSizeFitter>(out var fitter) &&
+                                     fitter.verticalFit != ContentSizeFitter.FitMode.Unconstrained;
+            float prevHeight = content.rect.height;
+
+            content.anchorMin = new Vector2(content.anchorMin.x, 1f);
+            content.anchorMax = new Vector2(content.anchorMax.x, 1f);
+            content.pivot = new Vector2(content.pivot.x, 1f);
+
+            if (stretchedY && !hasVerticalFitter && prevHeight > 0.5f)
+            {
+                content.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, prevHeight);
+            }
+        }
+
+        public static bool ShouldAutoResetScrollRect(ScrollRect? scrollRect)
+        {
+            if (scrollRect == null || !scrollRect.vertical || scrollRect.content == null)
+                return false;
+
+            if (VRUIManager.IsExternalToolObject(scrollRect.gameObject))
+                return false;
+
+            if (scrollRect.gameObject.name.IndexOf("Dropdown", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                scrollRect.GetComponentInParent<TMP_Dropdown>(true) != null)
+                return false;
+
+            if (scrollRect.GetComponentInParent<SpaceCraft.UiWindowChat>(true) != null)
+                return false;
+
+            return true;
+        }
+
+        public static void ResetScrollRectToTop(ScrollRect? scrollRect)
+        {
+            if (scrollRect == null || !scrollRect.vertical || scrollRect.content == null || !scrollRect.gameObject.activeInHierarchy)
+                return;
+
+            if (scrollRect.content.GetComponent<LayoutGroup>() != null ||
+                scrollRect.content.GetComponent<ContentSizeFitter>() != null)
+            {
+                EnsureVerticalScrollContentTopPivot(scrollRect.content);
+            }
+
+            LayoutRebuilder.ForceRebuildLayoutImmediate(scrollRect.content);
+            if (scrollRect.viewport != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(scrollRect.viewport);
+            }
+            if (scrollRect.transform is RectTransform scrollRt)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(scrollRt);
+            }
+
+            scrollRect.StopMovement();
+            scrollRect.velocity = Vector2.zero;
+            scrollRect.verticalNormalizedPosition = 1f;
+        }
+
+        public static void ScheduleScrollReset(ScrollRect? scrollRect, int frames = 3)
+        {
+            if (!ShouldAutoResetScrollRect(scrollRect))
+                return;
+
+            int targetFrames = Mathf.Max(1, frames);
+            for (int i = 0; i < s_PendingScrollResets.Count; i++)
+            {
+                var existing = s_PendingScrollResets[i];
+                if (existing.ScrollRect == scrollRect)
+                {
+                    existing.RemainingFrames = Mathf.Max(existing.RemainingFrames, targetFrames);
+                    s_PendingScrollResets[i] = existing;
+                    return;
+                }
+            }
+
+            s_PendingScrollResets.Add(new PendingScrollReset
+            {
+                ScrollRect = scrollRect!,
+                RemainingFrames = targetFrames
+            });
+        }
+
+        public static void ScheduleScrollResetsInHierarchy(GameObject? root, int frames = 3)
+        {
+            if (root == null)
+                return;
+
+            s_ScrollRectBuffer.Clear();
+            root.GetComponentsInChildren(false, s_ScrollRectBuffer);
+            for (int i = 0; i < s_ScrollRectBuffer.Count; i++)
+            {
+                ScheduleScrollReset(s_ScrollRectBuffer[i], frames);
+            }
+            s_ScrollRectBuffer.Clear();
+        }
+
+        public static void NotifyUserScrolled()
+        {
+            s_LastUserScrollFrame = Time.frameCount;
+            s_PendingScrollResets.Clear();
+        }
+
+        public static void TickScheduledScrollResets()
+        {
+            if (s_PendingScrollResets.Count == 0)
+                return;
+
+            if (s_LastUserScrollFrame == Time.frameCount)
+            {
+                s_PendingScrollResets.Clear();
+                return;
+            }
+
+            for (int i = s_PendingScrollResets.Count - 1; i >= 0; i--)
+            {
+                var entry = s_PendingScrollResets[i];
+                if (entry.ScrollRect == null || !entry.ScrollRect.gameObject.activeInHierarchy || !entry.ScrollRect.enabled)
+                {
+                    s_PendingScrollResets.RemoveAt(i);
+                    continue;
+                }
+
+                ResetScrollRectToTop(entry.ScrollRect);
+                entry.RemainingFrames--;
+                if (entry.RemainingFrames <= 0)
+                {
+                    s_PendingScrollResets.RemoveAt(i);
+                }
+                else
+                {
+                    s_PendingScrollResets[i] = entry;
+                }
+            }
+        }
+
+        public static void ClearScheduledScrollResets()
+        {
+            s_PendingScrollResets.Clear();
+            s_ScrollRectBuffer.Clear();
+        }
+
         public static void Shutdown()
         {
+            ClearScheduledScrollResets();
             DestroySprite(ref s_PanelSprite);
             DestroySprite(ref s_WhiteSprite);
         }

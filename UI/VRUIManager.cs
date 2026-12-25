@@ -177,6 +177,7 @@ namespace ThePlanetVRafter.UI
             }
             _pendingCandidates.Clear();
             _handlers.Clear();
+            VRUiOverlayPrimitives.ClearScheduledScrollResets();
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -188,6 +189,7 @@ namespace ThePlanetVRafter.UI
                 VRPopupDepthManager.OnSceneLoaded();
                 VRSaveDeleteModal.OnSceneLoaded();
                 VRUpdateChangelogPopup.OnSceneLoaded();
+                VRUiOverlayPrimitives.ClearScheduledScrollResets();
                 _pendingCandidates.Clear();
             }
             else
@@ -281,6 +283,7 @@ namespace ThePlanetVRafter.UI
             }
 
             VRMenuAnchorManager.Tick();
+            VRUiOverlayPrimitives.TickScheduledScrollResets();
 
             if (_pendingCandidates.Count == 0)
                 return;

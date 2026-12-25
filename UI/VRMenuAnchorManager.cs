@@ -60,6 +60,7 @@ namespace ThePlanetVRafter.UI
         private static Vector3 _hudForward = Vector3.forward;
         private static Quaternion _hudRotation = Quaternion.identity;
         private static float _lastHudBodyYaw;
+        private static Transform? _lastHudBodyRef;
         private static bool _hasHudBodyYaw;
         private static float _hudOutOfDeadzoneTimer;
 
@@ -152,6 +153,7 @@ namespace ThePlanetVRafter.UI
             _hudForward = Vector3.forward;
             _hudRotation = Quaternion.identity;
             _lastHudBodyYaw = 0f;
+            _lastHudBodyRef = null;
             _hasHudBodyYaw = false;
             _hudOutOfDeadzoneTimer = 0f;
         }
@@ -259,6 +261,20 @@ namespace ThePlanetVRafter.UI
             return _hasHudAnchor;
         }
 
+        public static void SyncDrivingHudAnchor(Camera? cam)
+        {
+            if (cam == null)
+                return;
+
+            _hudOrigin = cam.transform.position;
+            _hudForward = ComputeHorizonForward(cam);
+            _hudRotation = Quaternion.LookRotation(_hudForward, Vector3.up);
+            _hasHudAnchor = true;
+            _wasGameplayMenuOpen = false;
+            _hudOutOfDeadzoneTimer = 0f;
+            _hasHudBodyYaw = TryGetGameplayBodyYaw(out _lastHudBodyYaw, out _lastHudBodyRef);
+        }
+
         private static void CaptureHudAnchor(Camera cam)
         {
             _hudOrigin = cam.transform.position;
@@ -266,11 +282,17 @@ namespace ThePlanetVRafter.UI
             _hudRotation = Quaternion.LookRotation(_hudForward, Vector3.up);
             _hasHudAnchor = true;
             _hudOutOfDeadzoneTimer = 0f;
-            _hasHudBodyYaw = TryGetGameplayBodyYaw(out _lastHudBodyYaw);
+            _hasHudBodyYaw = TryGetGameplayBodyYaw(out _lastHudBodyYaw, out _lastHudBodyRef);
         }
 
         private static void UpdateGameplayHudAnchor(Camera cam)
         {
+            if (VRVehicleController.IsDriving)
+            {
+                SyncDrivingHudAnchor(cam);
+                return;
+            }
+
             if (!_hasHudAnchor || _wasGameplayMenuOpen)
             {
                 _wasGameplayMenuOpen = false;
@@ -293,9 +315,9 @@ namespace ThePlanetVRafter.UI
             }
 
             // Sync immediately with artificial body / Rover turns (Snap Turn, Smooth Turn, steering)
-            if (TryGetGameplayBodyYaw(out float bodyYaw))
+            if (TryGetGameplayBodyYaw(out float bodyYaw, out Transform? bodyRef))
             {
-                if (_hasHudBodyYaw)
+                if (_hasHudBodyYaw && _lastHudBodyRef == bodyRef)
                 {
                     float deltaYaw = Mathf.DeltaAngle(_lastHudBodyYaw, bodyYaw);
                     if (Mathf.Abs(deltaYaw) > 0.001f)
@@ -309,11 +331,13 @@ namespace ThePlanetVRafter.UI
                     }
                 }
                 _lastHudBodyYaw = bodyYaw;
+                _lastHudBodyRef = bodyRef;
                 _hasHudBodyYaw = true;
             }
             else
             {
                 _hasHudBodyYaw = false;
+                _lastHudBodyRef = null;
             }
 
             // Hold horizon steady across +/- 72 deg physical head glances, pitch, and head roll.
@@ -345,15 +369,15 @@ namespace ThePlanetVRafter.UI
             _hudRotation = Quaternion.LookRotation(_hudForward, Vector3.up);
         }
 
-        private static bool TryGetGameplayBodyYaw(out float yaw)
+        private static bool TryGetGameplayBodyYaw(out float yaw, out Transform? refTransform)
         {
-            Transform? refT = (VRVehicleController.IsDriving || VREmoteController.IsActive)
+            refTransform = (VRVehicleController.IsDriving || VREmoteController.IsActive)
                 ? VRCameraController.ActiveRig
                 : VRGameContext.GetActivePlayer()?.transform;
 
-            if (refT != null)
+            if (refTransform != null)
             {
-                yaw = refT.eulerAngles.y;
+                yaw = refTransform.eulerAngles.y;
                 return true;
             }
 
@@ -426,6 +450,18 @@ namespace ThePlanetVRafter.UI
 
             if (_hasSessionAnchor)
             {
+                if (_sessionAttachedRig != null)
+                {
+                    if (!VRVehicleController.IsDriving)
+                    {
+                        _sessionAttachedRig = null;
+                    }
+                    else
+                    {
+                        UpdateRigAnchoredSession(_sessionAttachedRig);
+                    }
+                }
+
                 origin = _sessionOrigin;
                 forward = _sessionForward;
                 rotation = _sessionRotation;
@@ -451,6 +487,27 @@ namespace ThePlanetVRafter.UI
             return false;
         }
 
+        public static bool TryGetSessionRigLocalAnchor(
+            Transform? rig,
+            out Vector3 localOrigin,
+            out Vector3 localForward)
+        {
+            if (!VRUIManager.IsIntroScene &&
+                _hasSessionAnchor &&
+                rig != null &&
+                _sessionAttachedRig == rig &&
+                VRVehicleController.IsDriving)
+            {
+                localOrigin = _sessionRigLocalOrigin;
+                localForward = _sessionRigLocalForward;
+                return true;
+            }
+
+            localOrigin = Vector3.zero;
+            localForward = Vector3.forward;
+            return false;
+        }
+
         public static void SyncRigPose(Transform? rig)
         {
             if (rig == null || !_hasSessionAnchor || _sessionAttachedRig != rig)
@@ -463,6 +520,10 @@ namespace ThePlanetVRafter.UI
             }
 
             UpdateRigAnchoredSession(rig);
+            if (_promptVisible)
+            {
+                UpdateLazyPrompt(VRGameContext.GetActiveCamera());
+            }
         }
 
         public static Vector3 ComputeHorizonForward(Camera cam)
@@ -546,7 +607,9 @@ namespace ThePlanetVRafter.UI
             if (drivingRig != null)
             {
                 _sessionAttachedRig = drivingRig;
-                _sessionRigLocalOrigin = drivingRig.InverseTransformPoint(_sessionOrigin);
+                _sessionRigLocalOrigin = cam.transform.parent == drivingRig
+                    ? cam.transform.localPosition
+                    : drivingRig.InverseTransformPoint(_sessionOrigin);
                 _sessionRigLocalForward = drivingRig.InverseTransformDirection(_sessionForward);
             }
             else
@@ -625,7 +688,7 @@ namespace ThePlanetVRafter.UI
             float dist = Mathf.Clamp(VRConfig.MenuDistance.Value - 0.35f, 0.90f, 1.45f);
             Vector3 targetPos = cam.transform.position + curHorizonFwd * dist - Vector3.up * 0.22f;
 
-            if (!_promptHasPose)
+            if (!_promptHasPose || VRVehicleController.IsDriving)
             {
                 _promptSmoothedPos = targetPos;
                 _promptSmoothedFwd = curHorizonFwd;

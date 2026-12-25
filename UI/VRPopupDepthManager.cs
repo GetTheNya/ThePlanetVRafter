@@ -43,6 +43,8 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        private const float MaxDropdownHeight = 380f;
+
         private static readonly List<PopupEntry> s_ActivePopups = new List<PopupEntry>(16);
         private static readonly List<Canvas> s_CanvasScanBuffer = new List<Canvas>(8);
         private static ManualLogSource? _log;
@@ -200,6 +202,22 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        public static void PrepareDropdownTemplate(TMP_Dropdown? dropdown)
+        {
+            if (dropdown == null || dropdown.template == null)
+                return;
+
+            RectTransform templateRt = dropdown.template;
+            if (templateRt.TryGetComponent<ContentSizeFitter>(out var fitter) &&
+                fitter.verticalFit != ContentSizeFitter.FitMode.Unconstrained)
+            {
+                fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+            }
+
+            ClampRectHeight(templateRt, MaxDropdownHeight);
+            EnsureDropdownScrollAndClipping(templateRt.gameObject, templateRt, clampHeight: false);
+        }
+
         public static void ElevateDropdown(TMP_Dropdown? dropdown)
         {
             if (dropdown == null)
@@ -215,10 +233,76 @@ namespace ThePlanetVRafter.UI
 
                 if (c.gameObject.name.IndexOf("Dropdown", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 {
+                    if (c.transform is RectTransform dropdownRt)
+                    {
+                        EnsureDropdownScrollAndClipping(c.gameObject, dropdownRt, clampHeight: true);
+                    }
                     PromoteContainer(c.gameObject, depthMeters: 0.032f, sortingOrder: 30000);
                 }
             }
             s_CanvasScanBuffer.Clear();
+        }
+
+        private static void ClampRectHeight(RectTransform rt, float maxHeight)
+        {
+            if (Mathf.Approximately(rt.anchorMin.y, rt.anchorMax.y))
+            {
+                Vector2 sd = rt.sizeDelta;
+                if (sd.y > maxHeight)
+                {
+                    rt.sizeDelta = new Vector2(sd.x, maxHeight);
+                }
+            }
+            else if (rt.rect.height > maxHeight + 1f)
+            {
+                rt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, maxHeight);
+            }
+        }
+
+        private static void EnsureDropdownScrollAndClipping(GameObject dropdownRoot, RectTransform dropdownRt, bool clampHeight)
+        {
+            if (dropdownRoot.TryGetComponent<ContentSizeFitter>(out var fitter) &&
+                fitter.verticalFit != ContentSizeFitter.FitMode.Unconstrained)
+            {
+                fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+            }
+
+            if (clampHeight)
+            {
+                ClampRectHeight(dropdownRt, MaxDropdownHeight);
+            }
+
+            ScrollRect? scrollRect = dropdownRoot.GetComponent<ScrollRect>() ??
+                                     dropdownRoot.GetComponentInChildren<ScrollRect>(true);
+            if (scrollRect == null)
+                return;
+
+            scrollRect.vertical = true;
+            scrollRect.horizontal = false;
+            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+
+            RectTransform? viewportRt = scrollRect.viewport;
+            if (viewportRt == null && scrollRect.content != null)
+            {
+                viewportRt = scrollRect.content.parent as RectTransform;
+                if (viewportRt != null)
+                {
+                    scrollRect.viewport = viewportRt;
+                }
+            }
+
+            if (viewportRt != null)
+            {
+                if (!viewportRt.TryGetComponent<RectMask2D>(out _))
+                {
+                    viewportRt.gameObject.AddComponent<RectMask2D>();
+                }
+
+                if (clampHeight && viewportRt.rect.height > dropdownRt.rect.height + 2f)
+                {
+                    viewportRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, dropdownRt.rect.height);
+                }
+            }
         }
 
         public static void ElevateTooltip(UiTooltip? tooltip)

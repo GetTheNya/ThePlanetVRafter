@@ -90,6 +90,10 @@ namespace ThePlanetVRafter.UI
             VRUpdateChecker.OnStatusChanged += RefreshUpdateRow;
             SyncAllControlsFromConfig();
             RefreshUpdateRow();
+            if (_vrScrollRect != null && _vrScrollRect.gameObject.activeInHierarchy)
+            {
+                VRUiOverlayPrimitives.ScheduleScrollReset(_vrScrollRect);
+            }
         }
 
         private void OnDisable()
@@ -312,7 +316,7 @@ namespace ThePlanetVRafter.UI
                     SyncAllControlsFromConfig();
                     if (_vrScrollRect != null)
                     {
-                        _vrScrollRect.verticalNormalizedPosition = 1f;
+                        VRUiOverlayPrimitives.ScheduleScrollReset(_vrScrollRect);
                     }
                     if (_vrScrollViewGo != null)
                     {
@@ -879,6 +883,7 @@ namespace ThePlanetVRafter.UI
             }
             fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            VRUiOverlayPrimitives.EnsureVerticalScrollContentTopPivot(content as RectTransform);
         }
 
         internal static void EnsureRowLayout(GameObject row, float height)

@@ -39,6 +39,7 @@ namespace ThePlanetVRafter.Patches
 
             VRControlsTabAdapter.RefreshIfPresent(__instance);
             VRVanillaOptionsAdapter.RefreshIfPresent(__instance);
+            VRUiOverlayPrimitives.ScheduleScrollResetsInHierarchy(__instance.gameObject);
         }
 
         [HarmonyPatch(typeof(UiWindowOptions), nameof(UiWindowOptions.OnOpen))]
@@ -55,6 +56,7 @@ namespace ThePlanetVRafter.Patches
                 VRControlsTabAdapter.EnsureAdapted(panel);
                 VRVanillaOptionsAdapter.EnsureAdapted(panel);
             }
+            VRUiOverlayPrimitives.ScheduleScrollResetsInHierarchy(__instance.gameObject);
         }
     }
 }

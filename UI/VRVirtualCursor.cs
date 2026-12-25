@@ -173,7 +173,16 @@ namespace ThePlanetVRafter.UI
             }
 
             transform.SetPositionAndRotation(worldPosition, hitCanvas.transform.rotation);
-            transform.localScale = hitCanvas.transform.lossyScale;
+
+            float menuScale = VRConfig.MenuScale != null ? VRConfig.MenuScale.Value : 0.001f;
+            float refDist = VRConfig.MenuDistance != null ? Mathf.Max(0.5f, VRConfig.MenuDistance.Value) : 1.8f;
+            float cursorScale = menuScale;
+            if (eventCam != null)
+            {
+                float dist = Mathf.Clamp(Vector3.Distance(eventCam.transform.position, worldPosition), 0.25f, 5.0f);
+                cursorScale = dist * (menuScale / refDist);
+            }
+            transform.localScale = Vector3.one * cursorScale;
         }
 
         private void Hide()

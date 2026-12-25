@@ -92,6 +92,8 @@ namespace ThePlanetVRafter.Patches
                     }
                 }
             }
+
+            VRUiOverlayPrimitives.ScheduleScrollResetsInHierarchy(__instance.gameObject);
         }
 
         private static void AttachPinButton(Transform card, string groupId)

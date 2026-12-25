@@ -112,6 +112,17 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        public static void SyncRigPose()
+        {
+            if (_instance == null || !_instance._isVisible)
+                return;
+
+            if (VRMenuAnchorManager.TryGetActiveAnchorForCanvas(out Vector3 origin, out Vector3 fwd, out _, out _))
+            {
+                _instance.SyncAnchor(origin, fwd);
+            }
+        }
+
         public static void NotifyPauseOpened()
         {
             if (_instance == null)

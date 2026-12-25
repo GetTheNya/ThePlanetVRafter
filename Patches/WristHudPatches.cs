@@ -2,6 +2,7 @@ using HarmonyLib;
 using SpaceCraft;
 using TMPro;
 using UnityEngine;
+using ThePlanetVRafter.Config;
 using ThePlanetVRafter.UI;
 using ThePlanetVRafter.VR;
 
@@ -14,7 +15,7 @@ namespace ThePlanetVRafter.Patches
         [HarmonyPostfix]
         public static void AddTutorialLine_Postfix(string _text)
         {
-            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || string.IsNullOrWhiteSpace(_text))
+            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || !VRConfig.EnableWristHud.Value || string.IsNullOrWhiteSpace(_text))
                 return;
 
             VRWristHud.ShowTaskToast("NEW OBJECTIVE", _text, isComplete: false);
@@ -24,7 +25,7 @@ namespace ThePlanetVRafter.Patches
         [HarmonyPrefix]
         public static void Validate_Prefix(GameObject _gameObject)
         {
-            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || _gameObject == null)
+            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || !VRConfig.EnableWristHud.Value || _gameObject == null)
                 return;
 
             var tmp = _gameObject.GetComponentInChildren<TMP_Text>(true);
