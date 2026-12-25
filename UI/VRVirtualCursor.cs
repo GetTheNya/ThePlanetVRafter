@@ -112,7 +112,7 @@ namespace ThePlanetVRafter.UI
                         hideFlags = HideFlags.DontSave
                     };
                     _cursorMaterial.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
-                    _cursorMaterial.renderQueue = 4100; // Always render on top of Overlay UI (queue 4000)
+                    _cursorMaterial.renderQueue = 4225; // Always render on top of Overlay UI (queue 4000)
                 }
             }
 

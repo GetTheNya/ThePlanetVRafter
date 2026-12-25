@@ -459,7 +459,8 @@ namespace ThePlanetVRafter.VR
 
             if (!calibrating)
             {
-                float targetHolster = RequestHolster ? 1f : 0f;
+                bool wantHolster = RequestHolster || UI.VRBuildWheel.IsOpen;
+                float targetHolster = wantHolster ? 1f : 0f;
                 _holsterBlend = Mathf.MoveTowards(_holsterBlend, targetHolster, Time.unscaledDeltaTime * 7.5f);
                 float holsterEase = _holsterBlend * _holsterBlend * (3f - 2f * _holsterBlend);
                 float effectiveScale = scale * Mathf.Lerp(1f, 0.001f, holsterEase);
@@ -563,6 +564,7 @@ namespace ThePlanetVRafter.VR
                               !VRVehicleController.IsDriving &&
                               !VREmoteController.IsActive &&
                               !VRInputManager.IsUiMode &&
+                              !UI.VRBuildWheel.IsOpen &&
                               VRInputManager.CurrentState != VRInputState.Teleport_Aiming &&
                               _aimOrigin != null &&
                               _multitoolPivot != null &&

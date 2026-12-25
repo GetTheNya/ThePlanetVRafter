@@ -45,6 +45,11 @@ namespace ThePlanetVRafter.Config {
         Seated,
         Standing
     }
+
+    public enum BuildWheelTriggerMode {
+        HoldForWheel,
+        TapForWheel
+    }
     
     /// <summary>
     /// SSOT tag placed in BepInEx ConfigDescription.Tags to expose an entry
@@ -144,6 +149,9 @@ namespace ThePlanetVRafter.Config {
 
         // --- Gameplay & Controls ---
         public static ConfigEntry<bool> HoldToMine { get; private set; } = null!;
+        public static ConfigEntry<BuildWheelTriggerMode> BuildWheelTrigger { get; private set; } = null!;
+        public static ConfigEntry<string> BuildWheelPinnedIds { get; private set; } = null!;
+        public static ConfigEntry<string> BuildWheelRecentIds { get; private set; } = null!;
         public static ConfigEntry<Handedness> DominantHand { get; private set; } = null!;
         public static ConfigEntry<FlashlightMount> FlashlightPosition { get; private set; } = null!;
         public static ConfigEntry<bool> ShowAimReticle { get; private set; } = null!;
@@ -442,6 +450,29 @@ namespace ThePlanetVRafter.Config {
                 new ConfigDescription("Mining trigger behavior. True = VR style (hold Right Trigger to mine, release to stop). False = Vanilla style (single press to start mining until complete or looking away).",
                     null,
                     new VRUiOption("Gameplay & Hands", "Hold Trigger to Mine", 120))
+            );
+
+            BuildWheelTrigger = config.Bind(
+                "Gameplay",
+                "BuildWheelTrigger",
+                BuildWheelTriggerMode.HoldForWheel,
+                new ConfigDescription("Behavior for the X construction button: HoldForWheel (Hold X = Build Wheel, Tap X = full Build Menu) or TapForWheel (Tap X = Build Wheel, Hold X = full Build Menu).",
+                    null,
+                    new VRUiOption("Gameplay & Hands", "Build Wheel Trigger", 125))
+            );
+
+            BuildWheelPinnedIds = config.Bind(
+                "Gameplay",
+                "BuildWheelPinnedIds",
+                string.Empty,
+                new ConfigDescription("Internal comma-separated list of pinned constructible IDs shown on the inner Build Wheel ring (max 6).")
+            );
+
+            BuildWheelRecentIds = config.Bind(
+                "Gameplay",
+                "BuildWheelRecentIds",
+                string.Empty,
+                new ConfigDescription("Internal comma-separated MRU list of recently built constructible IDs shown on the outer Build Wheel ring.")
             );
 
             DominantHand = config.Bind(

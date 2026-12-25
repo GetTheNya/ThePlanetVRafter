@@ -67,6 +67,9 @@ namespace ThePlanetVRafter.UI
         public static string OffhandTriggerShort => IsLeftHanded ? "R-Trigger" : "L-Trigger";
         public static string OffhandGripLabel => $"Offhand Grip ({OffhandName})";
         public static string OffhandGripShort => IsLeftHanded ? "R-Grip" : "L-Grip";
+        public static bool IsHoldForWheel => VRConfig.BuildWheelTrigger == null || VRConfig.BuildWheelTrigger.Value == BuildWheelTriggerMode.HoldForWheel;
+        public static string ConstructionMenuHintShort => IsHoldForWheel ? "Tap X" : "Hold X";
+        public static string BuildWheelHintShort => IsHoldForWheel ? "Hold X" : "Tap X";
 
         public static string GetHandSummaryLine()
         {
@@ -136,7 +139,8 @@ namespace ThePlanetVRafter.UI
                 new VRBindingEntry($"{OffhandTriggerShort} + Right Stick (U/D)", "Adjust Building Distance", "Pushes or pulls hologram (2.5–22 m)"),
                 new VRBindingEntry("A  (Right Lower)", "Jump / Jetpack / Swim Up", "Hold for Jetpack; direction follows Options -> VR"),
                 new VRBindingEntry("B  (Right Upper)", "Open Inventory", null),
-                new VRBindingEntry("X  (Left Lower)", "Open Construction Menu", null),
+                new VRBindingEntry($"X  (Left Lower — {(IsHoldForWheel ? "Tap" : "Hold")})", "Open Construction Menu", "Mode configurable in Options -> VR"),
+                new VRBindingEntry($"X  (Left Lower — {(IsHoldForWheel ? "Hold" : "Tap")})", "Build Wheel (Pinned / Recent)", $"Inner: Pinned | Outer: Recent | {DominantTriggerShort} confirm"),
                 new VRBindingEntry("Y  (Left Upper)", "Toggle Flashlight", "Mountable on multitool, offhand, or helmet"),
                 new VRBindingEntry("Left Menu", "Open Pause Menu", null)
             };
@@ -160,6 +164,7 @@ namespace ThePlanetVRafter.UI
                 new VRBindingEntry("Active Stick (Left / Right)", "Adjust Slider Value", "Precise step adjustment on hovered slider"),
                 new VRBindingEntry("B  (Right Upper)", "Close Window / Back", null),
                 new VRBindingEntry("X  (Left Lower)", "Close Construction Menu", null),
+                new VRBindingEntry("Star Icon (Build Card)", "Pin / Unpin to Build Wheel", "Keeps up to 6 favorites on the inner wheel ring"),
                 new VRBindingEntry("Left Menu", "Toggle Pause Menu", null),
                 new VRBindingEntry("Left Stick  (in Map)", "Pan Overhead Map", null),
                 new VRBindingEntry("Right Stick (U/D in Map)", "Zoom Map", null),
@@ -264,7 +269,8 @@ namespace ThePlanetVRafter.UI
                 $"{DominantGripLabel}  —  Deconstruct / Cancel Build\n" +
                 $"{OffhandGripLabel}  —  Teleport Arc (Hybrid mode)\n" +
                 "A  —  Jump / Hold for Jetpack\n" +
-                "B  —  Inventory / Back   |   X  —  Build Menu\n" +
+                $"B  —  Inventory / Back   |   {ConstructionMenuHintShort}  —  Build Menu\n" +
+                $"{BuildWheelHintShort}  —  Build Wheel (Pinned & Recent)\n" +
                 "Y  —  Flashlight   |   Left Menu  —  Pause";
 
             rightBody =
@@ -293,6 +299,7 @@ namespace ThePlanetVRafter.UI
                 $"TIP: While building, hold {OffhandTriggerShort} + Right Stick Up/Down to adjust hologram distance.",
                 "TIP: In the Nomad Rover, press Y for headlights, X to unflip, and A for Rover jetpack.",
                 "TIP: Reopen Quick Setup or calibrate your height anytime from Options -> VR.",
+                $"TIP: {BuildWheelHintShort} to open the 2-ring Build Wheel; tap the star on any build card to pin favorites.",
                 "SENTINEL CORP: Reminder — falling meteors are not collectible resources.",
                 "SENTINEL CORP: Please refrain from deconstructing your own habitat while standing inside it."
             };
@@ -335,7 +342,7 @@ namespace ThePlanetVRafter.UI
                     vrLabel = "B";
                     return true;
                 case "OpenConstruction":
-                    vrLabel = "X";
+                    vrLabel = ConstructionMenuHintShort;
                     return true;
                 case "ToggleLight":
                     vrLabel = "Y";

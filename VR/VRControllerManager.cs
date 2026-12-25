@@ -93,6 +93,34 @@ namespace ThePlanetVRafter.VR
 
         public static XRNode ActiveUiLaserNode => _instance != null ? _instance._activeUiLaserNode : DominantNode;
 
+        /// <summary>
+        /// Returns the calibrated astronaut index-finger pointer ray when gloves are active,
+        /// falling back to the controller's PointerOrigin or controller transform.
+        /// </summary>
+        public static bool TryGetPointerRay(XRNode node, out Vector3 origin, out Vector3 direction, Transform? preferredOrigin = null)
+        {
+            Transform? controller = node == XRNode.LeftHand ? LeftControllerTransform : RightControllerTransform;
+            if (VRHandGloves.TryGetPointerRay(controller, node, out origin, out direction))
+            {
+                return true;
+            }
+
+            Transform? ptr = preferredOrigin ?? (node == XRNode.LeftHand ? _instance?._leftHand.PointerOrigin : _instance?._rightHand.PointerOrigin);
+            Transform? fallback = (ptr != null && ptr.gameObject.activeInHierarchy)
+                ? ptr
+                : (ptr ?? controller);
+            if (fallback != null)
+            {
+                origin = fallback.position;
+                direction = fallback.forward;
+                return true;
+            }
+
+            origin = Vector3.zero;
+            direction = Vector3.forward;
+            return false;
+        }
+
         public static void Initialize(ManualLogSource log)
         {
             _log = log;
@@ -502,7 +530,7 @@ namespace ThePlanetVRafter.VR
                 bool showVisual = !VRHandGloves.IsActiveForNode(hand.Node) &&
                     (hand.Node == offhand
                         ? (menuOpen || VRTeleportController.IsAiming)
-                        : menuOpen);
+                        : (menuOpen || UI.VRBuildWheel.IsOpen));
 
 #if DEBUG
                 if (Diagnostics.VROffsetCalibrator.ForceShowControllers)

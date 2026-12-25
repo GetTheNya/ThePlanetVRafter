@@ -362,6 +362,7 @@ namespace ThePlanetVRafter.VR
 
             // Follow VRWristHud's authoritative proximity state (covers both WatchCanvas and WingCanvas)
             bool nearWatch = !menuOpen && UI.VRWristHud.IsInteractingWithWatch;
+            bool buildWheelOpen = !menuOpen && UI.VRBuildWheel.IsOpen;
 
             // FP Body is inactive inside Rover / 3rd-person emote -> no multitool held
             bool bodyActive = _fpBodyGo == null || _fpBodyGo.activeInHierarchy;
@@ -374,7 +375,7 @@ namespace ThePlanetVRafter.VR
                 }
             }
 
-            bool holdingMultitool = !menuOpen && bodyActive && !nearWatch;
+            bool holdingMultitool = !menuOpen && bodyActive && !nearWatch && !buildWheelOpen;
             bool teleportAiming = !menuOpen && VRTeleportController.IsAiming;
 
             float dt = Time.unscaledDeltaTime;
@@ -383,7 +384,7 @@ namespace ThePlanetVRafter.VR
                 _leftGlove!,
                 isDominant: isLeftDom,
                 allowVanillaGrip: true,
-                isLaserHand: menuOpen && _lastMenuLaserNode == XRNode.LeftHand,
+                isLaserHand: (menuOpen && _lastMenuLaserNode == XRNode.LeftHand) || (buildWheelOpen && isLeftDom),
                 holdingMultitool: isLeftDom && holdingMultitool,
                 nearWatchPoint: isLeftDom && !menuOpen && nearWatch,
                 teleportPoint: !isLeftDom && teleportAiming,
@@ -395,7 +396,7 @@ namespace ThePlanetVRafter.VR
                 _rightGlove!,
                 isDominant: !isLeftDom,
                 allowVanillaGrip: true,
-                isLaserHand: menuOpen && _lastMenuLaserNode == XRNode.RightHand,
+                isLaserHand: (menuOpen && _lastMenuLaserNode == XRNode.RightHand) || (buildWheelOpen && !isLeftDom),
                 holdingMultitool: !isLeftDom && holdingMultitool,
                 nearWatchPoint: !isLeftDom && !menuOpen && nearWatch,
                 teleportPoint: isLeftDom && teleportAiming,

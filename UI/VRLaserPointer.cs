@@ -38,11 +38,13 @@ namespace ThePlanetVRafter.UI
         private PointerEventData? _cachedPointerData;
         private PointerEventData? _cachedProbePointerData;
 
-        private Transform? _currentOrigin;
         private float _lastHitDistance = 2.5f;
 
         private const float UiStickScrollSpeed = 12f;
         private const float VrDragThresholdPixels = 35f;
+
+        public const float BeamStartWidth = 0.0035f;
+        public const float BeamEndWidth = 0.001f;
 
         /// <summary>
         /// Optional specific tip or pointer origin transform to shoot the laser from.
@@ -95,22 +97,8 @@ namespace ThePlanetVRafter.UI
             IsQuickTransferModifierHeld = false;
         }
 
-        private void SetupLineRenderer()
+        public static Material? GetOrCreateLaserMaterial()
         {
-            if (_line != null)
-                return;
-
-            _line = gameObject.GetComponent<LineRenderer>() ?? gameObject.AddComponent<LineRenderer>();
-            _line.useWorldSpace = true;
-            _line.positionCount = 2;
-            _line.startWidth = 0.0035f;
-            _line.endWidth = 0.001f;
-            _line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            _line.receiveShadows = false;
-            _line.sortingLayerID = 0;
-            // Render above TMP_Dropdown lists (30000) and VRVirtualCursor (31000)
-            _line.sortingOrder = 32000;
-
             if (_laserMaterial == null)
             {
                 Shader? shader = VRShaderFixup.FindShader(
@@ -124,21 +112,59 @@ namespace ThePlanetVRafter.UI
                     {
                         hideFlags = HideFlags.HideAndDontSave
                     };
-                    if (_laserMaterial.HasProperty(ColorID)) _laserMaterial.SetColor(ColorID, VRConfig.CursorColor.Value);
-                    if (_laserMaterial.HasProperty(BaseColorID)) _laserMaterial.SetColor(BaseColorID, VRConfig.CursorColor.Value);
                     _laserMaterial.SetInt(UnityGuizTestModeID, (int)UnityEngine.Rendering.CompareFunction.Always);
-                    _laserMaterial.renderQueue = 4200;
+                    _laserMaterial.renderQueue = 4220;
                 }
             }
 
             if (_laserMaterial != null)
             {
-                _line.material = _laserMaterial;
+                Color c = VRConfig.CursorColor.Value;
+                if (_laserMaterial.HasProperty(ColorID)) _laserMaterial.SetColor(ColorID, c);
+                if (_laserMaterial.HasProperty(BaseColorID)) _laserMaterial.SetColor(BaseColorID, c);
+            }
+
+            return _laserMaterial;
+        }   
+
+        public static void ApplyLaserStyle(LineRenderer? line)
+        {
+            if (line == null)
+                return;
+
+            Material? mat = GetOrCreateLaserMaterial();
+            if (mat != null)
+            {
+                line.sharedMaterial = mat;
             }
 
             Color c = VRConfig.CursorColor.Value;
-            _line.startColor = new Color(c.r, c.g, c.b, 0.95f);
-            _line.endColor = new Color(c.r, c.g, c.b, 0.15f);
+            line.startWidth = BeamStartWidth;
+            line.endWidth = BeamEndWidth;
+            line.startColor = new Color(c.r, c.g, c.b, 0.95f);
+            line.endColor = new Color(c.r, c.g, c.b, 0.15f);
+        }
+
+        public static LineRenderer ConfigureLaserLineRenderer(GameObject target, int sortingOrder)
+        {
+            var line = target.GetComponent<LineRenderer>() ?? target.AddComponent<LineRenderer>();
+            line.useWorldSpace = true;
+            line.positionCount = 2;
+            line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            line.receiveShadows = false;
+            line.sortingLayerID = 0;
+            line.sortingOrder = sortingOrder;
+            ApplyLaserStyle(line);
+            return line;
+        }
+
+        private void SetupLineRenderer()
+        {
+            if (_line != null)
+                return;
+
+            // Render above TMP_Dropdown lists (30000) and VRVirtualCursor (31000)
+            _line = ConfigureLaserLineRenderer(gameObject, 32000);
         }
 
         private void OnEnable()
@@ -190,18 +216,11 @@ namespace ThePlanetVRafter.UI
                 if (_line != null && _line.enabled)
                     _line.enabled = false;
 
-                _currentOrigin = null;
                 ClearLastHitState();
                 VRVirtualCursor.ClearTarget();
                 ReleaseHoverAndPress();
                 return;
             }
-
-            Transform origin = (RayOrigin != null && RayOrigin.gameObject.activeInHierarchy)
-                ? RayOrigin
-                : transform;
-
-            _currentOrigin = origin;
 
             if (!_device.isValid && Time.unscaledTime >= _nextDeviceAcquireTime)
             {
@@ -219,12 +238,10 @@ namespace ThePlanetVRafter.UI
 
             _line.enabled = true;
 
-            Vector3 startPos = origin.position;
-            Vector3 rayDir = origin.forward;
-            if (VRHandGloves.TryGetPointerRay(transform, _node, out Vector3 gloveOrig, out Vector3 gloveDir))
+            if (!VRControllerManager.TryGetPointerRay(_node, out Vector3 startPos, out Vector3 rayDir, RayOrigin))
             {
-                startPos = gloveOrig;
-                rayDir = gloveDir;
+                _line.enabled = false;
+                return;
             }
             Ray ray = new Ray(startPos, rayDir);
             float hitDistance = 2.5f;
@@ -546,16 +563,12 @@ namespace ThePlanetVRafter.UI
         /// </summary>
         private void OnBeforeRender()
         {
-            if (_line == null || !_line.enabled || _currentOrigin == null)
+            if (_line == null || !_line.enabled)
                 return;
 
-            Vector3 startPos = _currentOrigin.position;
-            Vector3 rayDir = _currentOrigin.forward;
-            if (VRHandGloves.TryGetPointerRay(transform, _node, out Vector3 gloveOrig, out Vector3 gloveDir))
-            {
-                startPos = gloveOrig;
-                rayDir = gloveDir;
-            }
+            if (!VRControllerManager.TryGetPointerRay(_node, out Vector3 startPos, out Vector3 rayDir, RayOrigin))
+                return;
+
             Vector3 endPos = startPos + rayDir * _lastHitDistance;
             _line.SetPosition(0, startPos);
             _line.SetPosition(1, endPos);

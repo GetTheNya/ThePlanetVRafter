@@ -288,6 +288,85 @@ namespace ThePlanetVRafter.UI
             rt.sizeDelta = new Vector2(width, height);
         }
 
+        public static Sprite CreateDiscSprite(
+            int size,
+            bool filled,
+            float thickness,
+            float outerNormR = 0.96f,
+            float aaPixels = 2.0f)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+
+            var pixels = new Color32[size * size];
+            float half = (size - 1) * 0.5f;
+            float invHalf = 1f / half;
+            float outerR = outerNormR;
+            float innerR = filled ? 0f : outerR - thickness * 2f;
+            float aa = aaPixels / size;
+
+            float outerR2 = outerR * outerR;
+            float innerR2 = innerR > 0f ? innerR * innerR : -1f;
+            float solidOuter = outerR - aa;
+            float solidOuter2 = solidOuter > 0f ? solidOuter * solidOuter : -1f;
+            float solidInner = innerR + aa;
+            float solidInner2 = solidInner * solidInner;
+
+            int halfCount = (size + 1) / 2;
+            for (int y = 0; y < halfCount; y++)
+            {
+                float ny = (y - half) * invHalf;
+                float ny2 = ny * ny;
+                int row = y * size;
+                int mirrorRow = (size - 1 - y) * size;
+
+                for (int x = 0; x < halfCount; x++)
+                {
+                    float nx = (x - half) * invHalf;
+                    float distSq = nx * nx + ny2;
+                    if (distSq >= outerR2)
+                        continue;
+                    if (!filled && distSq <= innerR2)
+                        continue;
+
+                    byte alpha;
+                    if (distSq <= solidOuter2 && (filled || distSq >= solidInner2))
+                    {
+                        alpha = 255;
+                    }
+                    else
+                    {
+                        float dist = Mathf.Sqrt(distSq);
+                        float a = Mathf.Clamp01((outerR - dist) / aa);
+                        if (!filled)
+                        {
+                            a *= Mathf.Clamp01((dist - innerR) / aa);
+                        }
+                        alpha = (byte)Mathf.RoundToInt(a * 255f);
+                        if (alpha == 0)
+                            continue;
+                    }
+
+                    var c = new Color32(255, 255, 255, alpha);
+                    int mx = size - 1 - x;
+                    pixels[row + x] = c;
+                    pixels[row + mx] = c;
+                    pixels[mirrorRow + x] = c;
+                    pixels[mirrorRow + mx] = c;
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply(false, makeNoLongerReadable: true);
+            var sp = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+            sp.hideFlags = HideFlags.HideAndDontSave;
+            return sp;
+        }
+
         public static void DestroySprite(ref Sprite? sprite)
         {
             if (sprite == null)

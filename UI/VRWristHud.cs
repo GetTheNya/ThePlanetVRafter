@@ -831,7 +831,7 @@ namespace ThePlanetVRafter.UI
             Transform? domHand = VRControllerManager.DominantControllerTransform;
             bool building = VRInputManager.CurrentState == VRInputState.Building_Hologram;
 
-            if (uiOpen || teleportAiming || building || domHand == null || _watchRect == null || _visibilityAlpha < 0.35f)
+            if (uiOpen || teleportAiming || building || VRBuildWheel.IsOpen || domHand == null || _watchRect == null || _visibilityAlpha < 0.35f)
             {
                 _isInteractingWithWatch = false;
                 _isHoveringScrollableWing = false;
@@ -2754,7 +2754,7 @@ namespace ThePlanetVRafter.UI
 
         private static void EnsureStaticAssets()
         {
-            if (s_RingSprite == null) s_RingSprite = GenerateRingSprite(128);
+            if (s_RingSprite == null) s_RingSprite = VRUiOverlayPrimitives.CreateDiscSprite(128, filled: false, thickness: 0.12f, outerNormR: 0.94f);
             if (s_PanelSprite == null) s_PanelSprite = GeneratePanelSprite(64);
             if (s_WhiteSprite == null) s_WhiteSprite = GenerateWhiteSprite();
             if (s_ArrowSprite == null) s_ArrowSprite = GenerateArrowSprite(32);
@@ -2812,39 +2812,6 @@ namespace ThePlanetVRafter.UI
                     if (s_FingerTipMaterial.HasProperty(ColorID)) s_FingerTipMaterial.SetColor(ColorID, new Color(0.35f, 0.95f, 1f, 0.85f));
                 }
             }
-        }
-
-        private static Sprite GenerateRingSprite(int size)
-        {
-            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            {
-                hideFlags = HideFlags.HideAndDontSave,
-                filterMode = FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp
-            };
-
-            float center = (size - 1) * 0.5f;
-            float outer = size * 0.47f;
-            float inner = size * 0.35f;
-            float mid = (outer + inner) * 0.5f;
-            float halfW = (outer - inner) * 0.5f;
-
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = x - center, dy = y - center;
-                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
-                    float edge = Mathf.Abs(dist - mid) - halfW;
-                    float alpha = Mathf.Clamp01(0.75f - edge);
-                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
-                }
-            }
-            tex.Apply(false, false);
-
-            var sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
-            sprite.hideFlags = HideFlags.HideAndDontSave;
-            return sprite;
         }
 
         private static Sprite GeneratePanelSprite(int size)

@@ -269,19 +269,14 @@ namespace ThePlanetVRafter.VR
                 return;
             }
 
-            Transform? origin = VRControllerManager.OffhandPointerOriginTransform;
-            if (origin == null || !origin.gameObject.activeInHierarchy)
-            {
-                origin = VRControllerManager.OffhandControllerTransform;
-            }
-            if (origin == null)
+            if (!VRControllerManager.TryGetPointerRay(VRControllerManager.OffhandNode, out Vector3 startPos, out Vector3 forward))
             {
                 _hasValidTarget = false;
                 HideVisuals();
                 return;
             }
 
-            UpdateParabolicArc(origin, player, cc);
+            UpdateParabolicArc(startPos, forward, player, cc);
         }
 
         private void EnsureRaycastMaskForPlayer(int playerLayer)
@@ -309,21 +304,9 @@ namespace ThePlanetVRafter.VR
             _raycastMask = mask;
         }
 
-        private void UpdateParabolicArc(Transform origin, PlayerMainController player, CharacterController cc)
+        private void UpdateParabolicArc(Vector3 startPos, Vector3 forward, PlayerMainController player, CharacterController cc)
         {
             EnsureRaycastMaskForPlayer(player.gameObject.layer);
-
-            Vector3 startPos = origin.position;
-            Vector3 forward = origin.forward;
-            Transform? offhandTransform = VRControllerManager.OffhandControllerTransform;
-            UnityEngine.XR.XRNode offNode = VRControllerManager.IsLeftHanded
-                ? UnityEngine.XR.XRNode.RightHand
-                : UnityEngine.XR.XRNode.LeftHand;
-            if (VRHandGloves.TryGetPointerRay(offhandTransform, offNode, out Vector3 gloveOrig, out Vector3 gloveDir))
-            {
-                startPos = gloveOrig;
-                forward = gloveDir;
-            }
 
             // Block teleport if player leaned their head or reached controller through a wall/glass
             Camera? cam = VRGameContext.GetActiveCamera();

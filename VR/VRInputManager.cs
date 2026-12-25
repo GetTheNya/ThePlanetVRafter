@@ -26,6 +26,8 @@ namespace ThePlanetVRafter.VR
     [DefaultExecutionOrder(-30)]
     public class VRInputManager : MonoBehaviour
     {
+        private const float BuildWheelHoldThreshold = 0.25f;
+
         private static ManualLogSource? _log;
         private static GameObject? _managerGo;
         private static VRInputManager? _instance;
@@ -109,6 +111,11 @@ namespace ThePlanetVRafter.VR
         private bool _suppressDomGripUntilRelease;
         private bool _suppressButtonBUntilRelease;
         private bool _suppressButtonAUntilRelease;
+        private bool _suppressButtonXUntilRelease;
+        private bool _buildBtnDown;
+        private float _buildBtnDownTime;
+        private bool _buildBtnHoldTriggered;
+        private bool _buildWheelOpenedByCurrentHold;
         private bool _teleportCancelledUntilRelease;
         private bool _emoteStickCancelArmed;
 
@@ -134,6 +141,7 @@ namespace ThePlanetVRafter.VR
 #if DEBUG
             s_DebugKbmEnabled = false;
 #endif
+            UI.VRBuildWheel.Shutdown();
             Patches.KbmInputBlockerPatch.RestoreAllInputAssets();
             if (_managerGo != null)
             {
@@ -277,6 +285,7 @@ namespace ThePlanetVRafter.VR
             if (!domGrip) _suppressDomGripUntilRelease = false;
             if (!buttonB) _suppressButtonBUntilRelease = false;
             if (!buttonA) _suppressButtonAUntilRelease = false;
+            if (!buttonX) _suppressButtonXUntilRelease = false;
 
             // 2. Update Input State Machine & Process state-specific controls
             if (VRGameContext.IsAnyWindowOrMenuOpen())
@@ -307,17 +316,32 @@ namespace ThePlanetVRafter.VR
                     TransitionToState(VRInputState.Gameplay, buttonA, buttonB, domGrip);
                 }
 
-                HandleGameplayTeleport(leftStick, offGrip, offTrigger, domGrip);
+                if (UI.VRBuildWheel.IsOpen)
+                {
+                    VRTeleportController.CancelAim();
+                    VRInputState wheelState = IsGhostActive()
+                        ? VRInputState.Building_Hologram
+                        : VRInputState.Gameplay;
+                    TransitionToState(wheelState, buttonA, buttonB, domGrip);
 
-                bool isBuilding = IsGhostActive();
-                VRInputState postTeleportState = VRTeleportController.IsAiming
-                    ? VRInputState.Teleport_Aiming
-                    : (isBuilding ? VRInputState.Building_Hologram : VRInputState.Gameplay);
-                TransitionToState(postTeleportState, buttonA, buttonB, domGrip);
+                    HandleGameplayLocomotion(leftStick, leftStickClick, buttonA);
+                    HandleGameplayTurning(rightStick.x);
+                    HandleBuildWheelInput(domTrigger, domGrip, buttonB, buttonX, leftMenu);
+                }
+                else
+                {
+                    HandleGameplayTeleport(leftStick, offGrip, offTrigger, domGrip);
 
-                HandleGameplayLocomotion(leftStick, leftStickClick, buttonA);
-                HandleGameplayTurning(rightStick.x);
-                HandleGameplayActions(rightStick.y, rightStickClick, domTrigger, domGrip, offTrigger, buttonB, buttonX, buttonY, leftMenu);
+                    bool isBuilding = IsGhostActive();
+                    VRInputState postTeleportState = VRTeleportController.IsAiming
+                        ? VRInputState.Teleport_Aiming
+                        : (isBuilding ? VRInputState.Building_Hologram : VRInputState.Gameplay);
+                    TransitionToState(postTeleportState, buttonA, buttonB, domGrip);
+
+                    HandleGameplayLocomotion(leftStick, leftStickClick, buttonA);
+                    HandleGameplayTurning(rightStick.x);
+                    HandleGameplayActions(rightStick.y, rightStickClick, domTrigger, domGrip, offTrigger, buttonB, buttonX, buttonY, leftMenu);
+                }
             }
 
             // 3. Update previous button states
@@ -346,6 +370,7 @@ namespace ThePlanetVRafter.VR
                 _suppressTriggerUntilRelease = true;
                 _suppressButtonBUntilRelease = true;
                 _suppressButtonAUntilRelease = true;
+                _suppressButtonXUntilRelease = true;
             }
             else if (oldState == VRInputState.Driving_Vehicle && newState != VRInputState.UI_Menu)
             {
@@ -353,6 +378,7 @@ namespace ThePlanetVRafter.VR
                 _suppressTriggerUntilRelease = true;
                 _suppressButtonBUntilRelease = true;
                 _suppressButtonAUntilRelease = true;
+                _suppressButtonXUntilRelease = true;
             }
             else if (oldState == VRInputState.Emote_ThirdPerson && newState != VRInputState.UI_Menu)
             {
@@ -361,6 +387,7 @@ namespace ThePlanetVRafter.VR
                 _suppressButtonBUntilRelease = true;
                 _suppressButtonAUntilRelease = true;
                 _suppressDomGripUntilRelease = true;
+                _suppressButtonXUntilRelease = true;
             }
             else if (newState == VRInputState.UI_Menu)
             {
@@ -369,6 +396,7 @@ namespace ThePlanetVRafter.VR
                     TryStopHoldMining(rehover: false);
                 }
                 ResetGameplayContinuousInputs();
+                CloseBuildWheel();
             }
             else if (oldState == VRInputState.Teleport_Aiming && newState != VRInputState.UI_Menu)
             {
@@ -392,6 +420,7 @@ namespace ThePlanetVRafter.VR
                 _suppressBrakeUntilRelease = true;
                 if (buttonA) _suppressButtonAUntilRelease = true;
                 if (buttonB) _suppressButtonBUntilRelease = true;
+                CloseBuildWheel();
             }
             else if (newState == VRInputState.Emote_ThirdPerson)
             {
@@ -403,6 +432,7 @@ namespace ThePlanetVRafter.VR
                 if (buttonA) _suppressButtonAUntilRelease = true;
                 if (buttonB) _suppressButtonBUntilRelease = true;
                 if (rightGrip) _suppressDomGripUntilRelease = true;
+                CloseBuildWheel();
             }
         }
 
@@ -507,11 +537,12 @@ namespace ThePlanetVRafter.VR
             {
                 s_OnEscape?.Invoke(dispatcher);
             }
-            else if (buttonX && !_prevButtonX)
+            else if (buttonX && !_prevButtonX && !_suppressButtonXUntilRelease)
             {
                 var wh = Managers.GetManager<WindowsHandler>();
                 if (wh != null && wh.GetOpenedUi() == DataConfig.UiType.Construction)
                 {
+                    _suppressButtonXUntilRelease = true;
                     s_OnCloseUi?.Invoke(dispatcher);
                 }
             }
@@ -842,11 +873,8 @@ namespace ThePlanetVRafter.VR
                 s_OnOpenInventory?.Invoke(dispatcher);
             }
 
-            // X -> Construction Menu
-            if (buttonX && !_prevButtonX)
-            {
-                s_OnOpenConstruction?.Invoke(dispatcher);
-            }
+            // X -> Construction Menu / 2-level Build Wheel (configurable Hold vs Tap)
+            HandleBuildButtonWhenClosed(dispatcher, buttonX);
 
             // Y -> Flashlight
             if (buttonY && !_prevButtonY)
@@ -886,6 +914,156 @@ namespace ThePlanetVRafter.VR
                 {
                     float magnitude = CurrentState == VRInputState.Building_Hologram ? 300f : 1f;
                     s_OnRotateObject?.Invoke(dispatcher, new Vector2(0f, rotateDir * magnitude));
+                }
+            }
+        }
+
+        private void CancelBuildButtonTracking()
+        {
+            _buildBtnDown = false;
+            _buildBtnHoldTriggered = false;
+            _buildWheelOpenedByCurrentHold = false;
+        }
+
+        private void CloseBuildWheel()
+        {
+            CancelBuildButtonTracking();
+            UI.VRBuildWheel.Close();
+        }
+
+        private void OnBuildWheelOpened()
+        {
+            if (VRConfig.HoldToMine.Value) TryStopHoldMining(rehover: false);
+            VRTeleportController.CancelAim();
+        }
+
+        private void HandleBuildButtonWhenClosed(PlayerInputDispatcher dispatcher, bool buttonX)
+        {
+            if (buttonX && !_prevButtonX && !_suppressButtonXUntilRelease)
+            {
+                _buildBtnDown = true;
+                _buildBtnDownTime = Time.unscaledTime;
+                _buildBtnHoldTriggered = false;
+                _buildWheelOpenedByCurrentHold = false;
+            }
+
+            if (buttonX && _buildBtnDown && !_buildBtnHoldTriggered)
+            {
+                if (Time.unscaledTime - _buildBtnDownTime >= BuildWheelHoldThreshold)
+                {
+                    _buildBtnHoldTriggered = true;
+                    if (UI.VRControlBindingsRegistry.IsHoldForWheel)
+                    {
+                        if (UI.VRBuildWheel.TryOpen(openedByHold: true))
+                        {
+                            OnBuildWheelOpened();
+                            _buildWheelOpenedByCurrentHold = true;
+                        }
+                        else
+                        {
+                            _buildBtnDown = false;
+                            _suppressButtonXUntilRelease = true;
+                        }
+                    }
+                    else
+                    {
+                        _buildBtnDown = false;
+                        _suppressButtonXUntilRelease = true;
+                        s_OnOpenConstruction?.Invoke(dispatcher);
+                    }
+                }
+            }
+            else if (!buttonX && _buildBtnDown)
+            {
+                _buildBtnDown = false;
+                if (!_buildBtnHoldTriggered)
+                {
+                    if (UI.VRControlBindingsRegistry.IsHoldForWheel)
+                    {
+                        s_OnOpenConstruction?.Invoke(dispatcher);
+                    }
+                    else
+                    {
+                        if (UI.VRBuildWheel.TryOpen(openedByHold: false))
+                        {
+                            OnBuildWheelOpened();
+                        }
+                    }
+                }
+            }
+        }
+
+        private void HandleBuildWheelInput(bool domTrigger, bool domGrip, bool buttonB, bool buttonX, bool leftMenu)
+        {
+            var dispatcher = VRGameContext.GetActiveDispatcher();
+
+            if (leftMenu && !_prevLeftMenu)
+            {
+                CloseBuildWheel();
+                if (dispatcher != null) s_OnEscape?.Invoke(dispatcher);
+                return;
+            }
+
+            if (buttonB && !_prevButtonB && !_suppressButtonBUntilRelease)
+            {
+                CloseBuildWheel();
+                _suppressButtonBUntilRelease = true;
+                if (buttonX) _suppressButtonXUntilRelease = true;
+                return;
+            }
+
+            if (domGrip && !_prevDomGrip && !_suppressDomGripUntilRelease)
+            {
+                CloseBuildWheel();
+                _suppressDomGripUntilRelease = true;
+                if (buttonX) _suppressButtonXUntilRelease = true;
+                return;
+            }
+
+            // Hold-and-release mode (opened by holding X)
+            if (_buildWheelOpenedByCurrentHold)
+            {
+                if (!buttonX)
+                {
+                    _buildBtnDown = false;
+                    _buildWheelOpenedByCurrentHold = false;
+                    if (UI.VRBuildWheel.HasHoveredBuilding)
+                    {
+                        UI.VRBuildWheel.TryConfirmHovered();
+                        UI.VRBuildWheel.Close();
+                    }
+                    else
+                    {
+                        // Released in deadzone / outside / empty slot -> keep wheel sticky open
+                        UI.VRBuildWheel.SetStickyMode();
+                    }
+                }
+                return;
+            }
+
+            // Sticky open mode (re-tap X closes wheel; center hub opens full UI; Trigger confirms)
+            if (buttonX && !_prevButtonX && !_suppressButtonXUntilRelease)
+            {
+                CloseBuildWheel();
+                _suppressButtonXUntilRelease = true;
+                return;
+            }
+
+            if (domTrigger && !_prevDomTrigger && !_suppressTriggerUntilRelease)
+            {
+                if (UI.VRBuildWheel.HoveredKind == UI.BuildWheelHoverKind.CenterMenu)
+                {
+                    CloseBuildWheel();
+                    _suppressTriggerUntilRelease = true;
+                    if (dispatcher != null) s_OnOpenConstruction?.Invoke(dispatcher);
+                }
+                else if (UI.VRBuildWheel.HasHoveredBuilding)
+                {
+                    if (UI.VRBuildWheel.TryConfirmHovered())
+                    {
+                        CloseBuildWheel();
+                        _suppressTriggerUntilRelease = true;
+                    }
                 }
             }
         }
