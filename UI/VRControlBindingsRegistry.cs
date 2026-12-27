@@ -47,7 +47,6 @@ namespace ThePlanetVRafter.UI
     /// Single source of truth (SSOT) for all VR controller bindings displayed across:
     /// - Options -> Controls (read-only categorized reference)
     /// - Pause Menu side wing (VRPauseWing)
-    /// - Rover driving HUD (DriveInputHints)
     /// - In-world / inventory tooltip &amp; binding text translators
     /// </summary>
     public static class VRControlBindingsRegistry
@@ -218,32 +217,6 @@ namespace ThePlanetVRafter.UI
                 "3rd-Person Emotes & Sitting",
                 "EMOTE",
                 entries);
-        }
-
-        public static List<VRBindingEntry> BuildLiveRoverHudEntries(bool hasLights, bool hasJetpack)
-        {
-            var entries = new List<VRBindingEntry>(9)
-            {
-                new VRBindingEntry("R-Trigger", "Accelerate"),
-                new VRBindingEntry("L-Trigger", "Brake / Reverse"),
-                new VRBindingEntry("L-Stick", "Steer"),
-                new VRBindingEntry("R-Stick", "Look Turn"),
-            };
-
-            if (hasJetpack)
-            {
-                entries.Add(new VRBindingEntry("A", "Jetpack"));
-                entries.Add(new VRBindingEntry("L3", "Hover"));
-            }
-
-            if (hasLights)
-            {
-                entries.Add(new VRBindingEntry("Y", "Headlights"));
-            }
-
-            entries.Add(new VRBindingEntry("X", "Unflip / Reset"));
-            entries.Add(new VRBindingEntry("B", "Exit Rover"));
-            return entries;
         }
 
         /// <summary>

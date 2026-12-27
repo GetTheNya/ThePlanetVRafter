@@ -18,7 +18,6 @@ namespace ThePlanetVRafter.Patches
     {
         private static readonly AccessTools.FieldRef<ActionTakeControl, InputActionReference>? s_SwitchLightsRef;
         private static readonly AccessTools.FieldRef<ActionTakeControl, VehicleShareData>? s_ShareDataRef;
-        private static readonly AccessTools.FieldRef<ActionTakeControl, VehicleEquipment>? s_VehicleEquipRef;
 
         static VehiclePatches()
         {
@@ -26,7 +25,6 @@ namespace ThePlanetVRafter.Patches
             {
                 s_SwitchLightsRef = AccessTools.FieldRefAccess<ActionTakeControl, InputActionReference>("_switchLights");
                 s_ShareDataRef = AccessTools.FieldRefAccess<ActionTakeControl, VehicleShareData>("_vehicleShareData");
-                s_VehicleEquipRef = AccessTools.FieldRefAccess<ActionTakeControl, VehicleEquipment>("_vehicleEquipment");
             }
             catch (Exception ex)
             {
@@ -44,26 +42,7 @@ namespace ThePlanetVRafter.Patches
             if (__instance.enabled)
             {
                 VRVehicleController.NotifyDrivingActive(__instance);
-                RefreshDriveHints(__instance);
             }
-        }
-
-        [HarmonyPatch(typeof(ActionTakeControl), "OnUiWindowEvent")]
-        [HarmonyPostfix]
-        public static void ActionTakeControl_OnUiWindowEvent_Postfix(ActionTakeControl __instance, bool isOpen)
-        {
-            if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || __instance == null || isOpen)
-                return;
-
-            RefreshDriveHints(__instance);
-        }
-
-        private static void RefreshDriveHints(ActionTakeControl control)
-        {
-            VehicleEquipment? equip = s_VehicleEquipRef != null ? s_VehicleEquipRef(control) : null;
-            bool hasLights = equip != null && equip.GetHasEquipment(DataConfig.EquipableType.MultiToolLight);
-            bool hasJetpack = equip != null && equip.GetHasEquipment(DataConfig.EquipableType.Jetpack);
-            VRDriveHintsAdapter.EnsureAndRefresh(hasLights, hasJetpack);
         }
 
         [HarmonyPatch(typeof(ActionTakeControl), "EmoteFinishedCallback")]
@@ -102,6 +81,7 @@ namespace ThePlanetVRafter.Patches
                     lightAction.action.WasPerformedThisFrame() && shareData != null)
                 {
                     shareData.SwitchLights();
+                    VRRoverWindshieldHud.NotifyLightsToggled();
                     VRGameContext.GetActivePlayer()?.GetMultitool()?.SwitchOffLight();
                 }
             }

@@ -68,6 +68,7 @@ namespace ThePlanetVRafter.UI
         public GraphicRaycaster? Raycaster => _raycaster;
         public bool IsHud { get; private set; }
         public bool IsSuppressedByWristHud { get; private set; }
+        public bool IsAlwaysHiddenHud { get; private set; }
         public bool IsScreenOverlay { get; private set; }
         public bool IsTooltipCanvas { get; private set; }
 
@@ -163,6 +164,7 @@ namespace ThePlanetVRafter.UI
             IsTooltipCanvas = !IsScreenOverlay && CheckIsTooltipCanvas(canvas);
             IsHud = !IsScreenOverlay && !IsTooltipCanvas && CheckIsHud(canvas);
             IsSuppressedByWristHud = IsHud && CheckSuppressedByWristHud(canvas);
+            IsAlwaysHiddenHud = IsHud && CheckAlwaysHiddenHud(canvas);
 
             // Convert to WorldSpace
             if (_canvas.renderMode != RenderMode.WorldSpace)
@@ -219,6 +221,11 @@ namespace ThePlanetVRafter.UI
 
             // Initial alignment
             Recenter();
+
+            if (IsAlwaysHiddenHud)
+            {
+                SetHudHidden(true);
+            }
         }
 
         private void OnEnable()
@@ -229,6 +236,11 @@ namespace ThePlanetVRafter.UI
             if (_hiddenByMod)
             {
                 _lastHiddenHierarchyCount = -1;
+            }
+
+            if (IsAlwaysHiddenHud)
+            {
+                SetHudHidden(true);
             }
 
             if (_backdropRect != null)
@@ -315,8 +327,8 @@ namespace ThePlanetVRafter.UI
             {
                 bool suppressForWrist = IsSuppressedByWristHud && VRConfig.EnableWristHud.Value;
 
-                // Hide HUD canvas (including nested overrideSorting canvases) when a menu is open or moved to the wrist watch
-                SetHudHidden(isWindowOpen || suppressForWrist);
+                // Hide HUD canvas (including nested overrideSorting canvases) when a menu is open, moved to the wrist watch, or always hidden
+                SetHudHidden(isWindowOpen || suppressForWrist || IsAlwaysHiddenHud);
 
                 if (_canvas.enabled)
                 {
@@ -1023,6 +1035,12 @@ namespace ThePlanetVRafter.UI
                    name.Equals("CanvasTutorial", System.StringComparison.OrdinalIgnoreCase) ||
                    name.Equals("CanvasPins", System.StringComparison.OrdinalIgnoreCase) ||
                    name.Equals("CanvasEarlyAccess", System.StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool CheckAlwaysHiddenHud(Canvas canvas)
+        {
+            if (canvas == null) return false;
+            return canvas.gameObject.name.Equals("DriveInputHints", System.StringComparison.OrdinalIgnoreCase);
         }
 
         public static bool CheckIsScreenOverlay(Canvas canvas)

@@ -35,6 +35,7 @@ namespace ThePlanetVRafter.VR
         private static AccessTools.FieldRef<ActionTakeControl, Transform>? s_FpsRef;
         private static AccessTools.FieldRef<ActionTakeControl, VehicleController>? s_TargetRef;
         private static AccessTools.FieldRef<ActionTakeControl, VehicleShareData>? s_ShareDataRef;
+        private static AccessTools.FieldRef<ActionTakeControl, VehicleEquipment>? s_VehicleEquipRef;
         private static Action<ActionTakeControl>? s_ResetVehicle;
 
         // PlayerThirdPersonView reflection cache
@@ -66,6 +67,7 @@ namespace ThePlanetVRafter.VR
         private Transform? _fpsTransform;
         private VehicleController? _vehicleTarget;
         private VehicleShareData? _shareData;
+        private VehicleEquipment? _vehicleEquipment;
         private PlayerThirdPersonView? _thirdPersonView;
 
         private readonly List<Renderer> _hiddenFullModelRenderers = new List<Renderer>(16);
@@ -133,6 +135,7 @@ namespace ThePlanetVRafter.VR
             s_FpsRef = BindField<ActionTakeControl, Transform>("_fps");
             s_TargetRef = BindField<ActionTakeControl, VehicleController>("_target");
             s_ShareDataRef = BindField<ActionTakeControl, VehicleShareData>("_vehicleShareData");
+            s_VehicleEquipRef = BindField<ActionTakeControl, VehicleEquipment>("_vehicleEquipment");
             s_FullModelRef = BindField<PlayerThirdPersonView, GameObject>("_fullModel");
 
             var resetMi = AccessTools.Method(typeof(ActionTakeControl), "ResetVehicle", Type.EmptyTypes);
@@ -262,6 +265,9 @@ namespace ThePlanetVRafter.VR
             _prevVehicleVelocity = Vector3.zero;
             _ignoreImpactUntil = Time.unscaledTime + 0.25f;
             _shareData = s_ShareDataRef != null ? s_ShareDataRef(control) : null;
+            _vehicleEquipment = s_VehicleEquipRef != null
+                ? s_VehicleEquipRef(control)
+                : (_vehicleTarget != null ? _vehicleTarget.GetComponentInChildren<VehicleEquipment>(true) : null);
             _thirdPersonView = player.GetPlayerThirdPersonView();
             _cockpitYawOffset = 0f;
             _smoothedTilt = Quaternion.identity;
@@ -283,6 +289,7 @@ namespace ThePlanetVRafter.VR
             UpdateRigInCockpit();
             VRMenuAnchorManager.RecenterGameplayHud();
             VRCanvasHandler.SyncDrivingHudCanvases();
+            VRRoverWindshieldHud.OnEnterRover(control, _vehicleTarget, _fpsTransform, _shareData, _vehicleEquipment);
 
             _airborneTime = 0f;
             _wasGrounded = true;
@@ -295,6 +302,7 @@ namespace ThePlanetVRafter.VR
         {
             bool wasActive = _activeControl != null;
 
+            VRRoverWindshieldHud.OnExitRover();
             RestoreLocalFullModelRenderers();
             ClearDrivingInputsInternal();
             VRHaptics.SetVehicleRumble(0f, false);
@@ -306,6 +314,7 @@ namespace ThePlanetVRafter.VR
             _hasPrevVehicleVelocity = false;
             _prevVehicleVelocity = Vector3.zero;
             _shareData = null;
+            _vehicleEquipment = null;
             _thirdPersonView = null;
             _cockpitYawOffset = 0f;
             _smoothedTilt = Quaternion.identity;
@@ -599,6 +608,7 @@ namespace ThePlanetVRafter.VR
             if (_instance._shareData != null)
             {
                 _instance._shareData.SwitchLights();
+                VRRoverWindshieldHud.NotifyLightsToggled();
             }
 
             VRGameContext.GetActivePlayer()?.GetMultitool()?.SwitchOffLight();

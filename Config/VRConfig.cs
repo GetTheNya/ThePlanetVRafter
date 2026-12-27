@@ -135,6 +135,7 @@ namespace ThePlanetVRafter.Config {
 
         // --- Vehicles ---
         public static ConfigEntry<VehicleHorizonMode> VehicleHorizonStabilization { get; private set; } = null!;
+        public static ConfigEntry<bool> EnableRoverWindshieldHud { get; private set; } = null!;
         public static ConfigEntry<float> VehicleSeatHeightOffset { get; private set; } = null!;
         public static ConfigEntry<float> VehicleSeatForwardOffset { get; private set; } = null!;
 
@@ -532,6 +533,15 @@ namespace ThePlanetVRafter.Config {
                 new ConfigDescription("Stabilizes Rover cockpit horizon over bumpy terrain: Full (level horizon), Soft (gentle damped tilt), or Off (chassis-locked).",
                     null,
                     new VRUiOption("Vehicles", "Rover Horizon Stabilization", 160))
+            );
+
+            EnableRoverWindshieldHud = config.Bind(
+                "Vehicles",
+                "EnableWindshieldHud",
+                true,
+                new ConfigDescription("Projects a diegetic holographic HUD (speed arc, compass strip, trunk slots, oxygen, and headlights status) onto the Nomad Rover windshield.",
+                    null,
+                    new VRUiOption("Vehicles", "Rover Windshield Hologram", 165))
             );
 
             VehicleSeatHeightOffset = config.Bind(
