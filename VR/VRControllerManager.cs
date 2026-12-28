@@ -439,6 +439,7 @@ namespace ThePlanetVRafter.VR
             {
                 _log?.LogInfo($"[VRControllerManager] Controller device connected: '{device.name}' (characteristics: {device.characteristics})");
                 AcquireAllDevices(force: true);
+                VRControlIconAtlas.RefreshAutoDetectedProfile(notify: true);
             }
         }
 
@@ -475,10 +476,21 @@ namespace ThePlanetVRafter.VR
             if (!force && Time.unscaledTime < _nextDeviceAcquireTime)
                 return;
 
+            bool acquiredNew = false;
             _nextDeviceAcquireTime = Time.unscaledTime + 0.5f;
             for (int i = 0; i < _hands.Length; i++)
             {
+                bool wasValid = _hands[i].Device.isValid;
                 VRControllerInput.AcquireDevice(_hands[i].Node, ref _hands[i].Device);
+                if (!wasValid && _hands[i].Device.isValid)
+                {
+                    acquiredNew = true;
+                }
+            }
+
+            if (acquiredNew)
+            {
+                VRControlIconAtlas.RefreshAutoDetectedProfile(notify: true);
             }
         }
 

@@ -112,7 +112,8 @@ namespace ThePlanetVRafter.UI
         private VRSetupButton? _btnUiHapticsOff;
         private TMP_Text? _hapticsIntensityText;
 
-        // Step 3 controls (Field Manual synced from VRControlBindingsRegistry)
+        // Step 0 & Step 3 controls (synced from VRControlBindingsRegistry / VRInputMarkup)
+        private TMP_Text? _step0TipText;
         private TMP_Text? _step3LeftBodyText;
         private TMP_Text? _step3RightBodyText;
 
@@ -192,11 +193,13 @@ namespace ThePlanetVRafter.UI
         {
             EnsureStaticAssets();
             BuildWizardCanvas();
+            VRInputMarkup.OnPresentationChanged += RefreshControlTexts;
             SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
         private void OnDestroy()
         {
+            VRInputMarkup.OnPresentationChanged -= RefreshControlTexts;
             SceneManager.sceneLoaded -= OnSceneLoaded;
             DestroyVisuals();
         }
@@ -743,6 +746,8 @@ namespace ThePlanetVRafter.UI
                 _fontMaterial.renderQueue = 4070;
             }
 
+            TMP_SpriteAsset? iconAsset = VRControlIconAtlas.GetSpriteAssetForQueue(4070, CompareFunction.Always);
+
             var texts = _canvasGo.GetComponentsInChildren<TMP_Text>(true);
             for (int i = 0; i < texts.Length; i++)
             {
@@ -752,6 +757,10 @@ namespace ThePlanetVRafter.UI
                 if (_fontMaterial != null)
                 {
                     t.fontSharedMaterial = _fontMaterial;
+                }
+                if (iconAsset != null)
+                {
+                    t.spriteAsset = iconAsset;
                 }
             }
         }
@@ -907,17 +916,19 @@ namespace ThePlanetVRafter.UI
             bodyTxt.textWrappingMode = TextWrappingModes.Normal;
 
             var tipCard = CreateImage(page.transform, "TipCard", s_WhiteSprite, ColHeaderBg, raycastTarget: false);
-            SetTopLeftBox(tipCard.rectTransform, 10f, 450f, w - 20f, 82f);
+            SetTopLeftBox(tipCard.rectTransform, 10f, 450f, w - 20f, 88f);
 
-            var tipTxt = CreateText(
+            _step0TipText = CreateText(
                 tipCard.transform,
                 "TipText",
-                "LASER TIP: Aim at any button and pull Trigger to click. Pull Trigger on your OTHER controller at any time to hand off the laser to that hand.",
-                21f,
+                BuildStep0TipText(),
+                22f,
                 TextAlignmentOptions.Center,
                 ColAccent);
-            SetTopLeftBox(tipTxt.rectTransform, 24f, 8f, w - 68f, 66f);
-            tipTxt.textWrappingMode = TextWrappingModes.Normal;
+            _step0TipText.richText = true;
+            _step0TipText.lineSpacing = 8f;
+            SetTopLeftBox(_step0TipText.rectTransform, 24f, 8f, w - 68f, 72f);
+            _step0TipText.textWrappingMode = TextWrappingModes.Normal;
         }
 
         private void BuildStep1Ergonomics(Transform parent)
@@ -1086,7 +1097,12 @@ namespace ThePlanetVRafter.UI
 
             VRControlBindingsRegistry.BuildQuickFieldManualBodies(out string leftBody, out string rightBody);
 
-            _step3LeftBodyText = CreateText(leftCard.transform, "Body", leftBody, 20f, TextAlignmentOptions.TopLeft, ColTextMain);
+            _step3LeftBodyText = CreateText(leftCard.transform, "Body", leftBody, 21f, TextAlignmentOptions.TopLeft, ColTextMain);
+            _step3LeftBodyText.richText = true;
+            _step3LeftBodyText.enableAutoSizing = true;
+            _step3LeftBodyText.fontSizeMin = 16f;
+            _step3LeftBodyText.fontSizeMax = 21f;
+            _step3LeftBodyText.lineSpacing = 12f;
             SetTopLeftBox(_step3LeftBodyText.rectTransform, 24f, 58f, colW - 48f, 286f);
             _step3LeftBodyText.textWrappingMode = TextWrappingModes.Normal;
 
@@ -1096,7 +1112,12 @@ namespace ThePlanetVRafter.UI
             var rightHdr = CreateText(rightCard.transform, "Hdr", "VR FEATURES & ROVER", 23f, TextAlignmentOptions.Left, ColAccent);
             SetTopLeftBox(rightHdr.rectTransform, 24f, 16f, colW - 48f, 32f);
 
-            _step3RightBodyText = CreateText(rightCard.transform, "Body", rightBody, 20f, TextAlignmentOptions.TopLeft, ColTextMain);
+            _step3RightBodyText = CreateText(rightCard.transform, "Body", rightBody, 21f, TextAlignmentOptions.TopLeft, ColTextMain);
+            _step3RightBodyText.richText = true;
+            _step3RightBodyText.enableAutoSizing = true;
+            _step3RightBodyText.fontSizeMin = 16f;
+            _step3RightBodyText.fontSizeMax = 21f;
+            _step3RightBodyText.lineSpacing = 12f;
             SetTopLeftBox(_step3RightBodyText.rectTransform, 24f, 58f, colW - 48f, 286f);
             _step3RightBodyText.textWrappingMode = TextWrappingModes.Normal;
 
@@ -1112,6 +1133,21 @@ namespace ThePlanetVRafter.UI
                 ColOk);
             SetTopLeftBox(sendOffTxt.rectTransform, 24f, 10f, w - 68f, 74f);
             sendOffTxt.textWrappingMode = TextWrappingModes.Normal;
+        }
+
+        private static string BuildStep0TipText()
+        {
+            return VRInputMarkup.Format(
+                "LASER TIP: Aim at any button and pull {vr:dom_trigger} to click. Pull {vr:off_trigger} on your other hand at any time to hand off the laser.");
+        }
+
+        private void RefreshControlTexts()
+        {
+            if (_step0TipText != null)
+            {
+                _step0TipText.text = BuildStep0TipText();
+            }
+            RefreshStep3ControlsManual();
         }
 
         private void RefreshStep3ControlsManual()

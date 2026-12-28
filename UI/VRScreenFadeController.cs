@@ -38,12 +38,12 @@ namespace ThePlanetVRafter.UI
 
         private static readonly string[] VrLoadingTips =
         {
-            "Raise your offhand wrist and look at the dial to open the holographic HUD.",
-            "Tap or swipe directly on the wrist watch screen with your index finger.",
-            "Bring your multitool hand close to the wrist watch to auto-holster the tool.",
+            "Raise your {vr:off_ctrl} wrist {vr:watch} and look at the dial to open the holographic HUD.",
+            "Tap or swipe directly on the wrist watch {vr:watch} screen with your index finger.",
+            "Bring your multitool hand close to the wrist watch {vr:watch} to auto-holster the tool.",
             "Adjust Seated/Standing height, comfort vignette, or handedness in Options -> VR.",
-            "Press the offhand teleport input to arc-teleport across terrain and bases.",
-            "Point with your index finger to interact with menus, lockers, and terminals."
+            "Hold {vr:off_grip} to arc-teleport across terrain and bases.",
+            "Point with your index finger and pull {vr:dom_trigger} to interact with menus, lockers, and terminals."
         };
 
         private static readonly FieldInfo? DyingOverlayField =
@@ -452,7 +452,7 @@ namespace ThePlanetVRafter.UI
                 // Fresh load started: pick next VR tip and orient widget comfortably on current horizon
                 _tipIndex = (_tipIndex + 1) % VrLoadingTips.Length;
                 if (_loadingTipText != null)
-                    _loadingTipText.text = VrLoadingTips[_tipIndex];
+                    _loadingTipText.text = VRInputMarkup.Format(VrLoadingTips[_tipIndex]);
 
                 var cam = VRGameContext.GetActiveCamera();
                 if (cam != null)
@@ -661,8 +661,9 @@ namespace ThePlanetVRafter.UI
             barImg.material = _panelUiMat;
             barImg.raycastTarget = false;
 
-            _loadingTipText = CreatePanelText(canvasGo.transform, "Tip", VrLoadingTips[0], 21f,
-                new Color(0.68f, 0.82f, 0.92f, 0.88f), new Vector2(0f, -74f), new Vector2(680f, 70f));
+            _loadingTipText = CreatePanelText(canvasGo.transform, "Tip", VRInputMarkup.Format(VrLoadingTips[0]), 24f,
+                new Color(0.68f, 0.82f, 0.92f, 0.88f), new Vector2(0f, -74f), new Vector2(720f, 86f));
+            _loadingTipText.lineSpacing = 10f;
 
             VRGameContext.SetLayerRecursively(_loadingRoomRoot, uiLayer);
             _loadingRoomRoot.SetActive(false);
@@ -689,6 +690,7 @@ namespace ThePlanetVRafter.UI
                 return;
 
             _loadingFont = font;
+            TMP_SpriteAsset? iconAsset = VRControlIconAtlas.GetSpriteAssetForQueue(OverlayContentQueue, CompareFunction.Always);
             var texts = _loadingRoomRoot.GetComponentsInChildren<TMP_Text>(true);
             for (int i = 0; i < texts.Length; i++)
             {
@@ -700,6 +702,10 @@ namespace ThePlanetVRafter.UI
                 {
                     instMat.renderQueue = OverlayContentQueue;
                     instMat.SetInt(UnityGuiZTestId, (int)CompareFunction.Always);
+                }
+                if (iconAsset != null)
+                {
+                    tmp.spriteAsset = iconAsset;
                 }
             }
         }

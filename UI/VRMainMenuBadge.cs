@@ -24,9 +24,9 @@ namespace ThePlanetVRafter.UI
         private const int BadgeSortingOrder = 2200;
         private const int BadgePanelRenderQueue = 4030;
         private const int BadgeFontRenderQueue = 4035;
-        private const float CanvasWidth = 720f;
-        private const float CanvasHeight = 320f;
-        private const float BasePhysicalScale = 0.00080f;
+        private const float CanvasWidth = 760f;
+        private const float CanvasHeight = 400f;
+        private const float BasePhysicalScale = 0.00086f;
 
         private static ManualLogSource? _log;
         private static GameObject? _go;
@@ -74,6 +74,7 @@ namespace ThePlanetVRafter.UI
         private int _eyeResHeight;
         private float _eyeRefreshHz;
         private bool _eyeResHooked;
+        private int _currentTipIndex = -1;
         private string _currentTip = string.Empty;
 
         private PlayMode _lastTrackingPlayMode = (PlayMode)(-1);
@@ -129,6 +130,7 @@ namespace ThePlanetVRafter.UI
             _panelMaterial ??= VRUiOverlayPrimitives.CreatePanelMaterial(BadgePanelRenderQueue);
             BuildBadgeCanvas();
             VRUpdateChecker.OnStatusChanged += RefreshUpdateBanner;
+            VRInputMarkup.OnPresentationChanged += OnPresentationChanged;
             SceneManager.sceneLoaded += OnSceneLoaded;
             HookEyeResCapture();
             UpdateRuntimeInfoLine();
@@ -140,8 +142,19 @@ namespace ThePlanetVRafter.UI
         {
             UnhookEyeResCapture();
             VRUpdateChecker.OnStatusChanged -= RefreshUpdateBanner;
+            VRInputMarkup.OnPresentationChanged -= OnPresentationChanged;
             SceneManager.sceneLoaded -= OnSceneLoaded;
             DestroyVisuals();
+        }
+
+        private void OnPresentationChanged()
+        {
+            string[] tips = VRControlBindingsRegistry.BuildMainMenuTips();
+            if (tips.Length > 0 && _currentTipIndex >= 0 && _currentTipIndex < tips.Length)
+            {
+                _currentTip = tips[_currentTipIndex];
+            }
+            RefreshUpdateBanner();
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -404,10 +417,16 @@ namespace ThePlanetVRafter.UI
             return null;
         }
 
-        private static string PickRandomTip()
+        private string PickRandomTip()
         {
             string[] tips = VRControlBindingsRegistry.BuildMainMenuTips();
-            return tips.Length > 0 ? tips[UnityEngine.Random.Range(0, tips.Length)] : string.Empty;
+            if (tips.Length == 0)
+            {
+                _currentTipIndex = -1;
+                return string.Empty;
+            }
+            _currentTipIndex = UnityEngine.Random.Range(0, tips.Length);
+            return tips[_currentTipIndex];
         }
 
         private void RefreshUpdateBanner()
@@ -520,7 +539,7 @@ namespace ThePlanetVRafter.UI
                 23f,
                 TextAlignmentOptions.Left,
                 ColAccent);
-            VRUiOverlayPrimitives.SetTopLeftBox(titleTxt.rectTransform, 22f, 14f, 512f, 30f);
+            VRUiOverlayPrimitives.SetTopLeftBox(titleTxt.rectTransform, 22f, 14f, 552f, 30f);
             titleTxt.enableAutoSizing = true;
             titleTxt.fontSizeMin = 17f;
             titleTxt.fontSizeMax = 23f;
@@ -532,7 +551,7 @@ namespace ThePlanetVRafter.UI
                 17f,
                 TextAlignmentOptions.Right,
                 ColTextMain);
-            VRUiOverlayPrimitives.SetTopLeftBox(authorTxt.rectTransform, 540f, 16f, 158f, 26f);
+            VRUiOverlayPrimitives.SetTopLeftBox(authorTxt.rectTransform, 580f, 16f, 158f, 26f);
 
             var divider = VRUiOverlayPrimitives.CreateImage(
                 _canvasGo.transform,
@@ -598,22 +617,24 @@ namespace ThePlanetVRafter.UI
                 ColCard,
                 _panelMaterial,
                 raycastTarget: false);
-            VRUiOverlayPrimitives.SetTopLeftBox(bottomCard.rectTransform, 22f, 160f, CanvasWidth - 44f, 140f);
+            VRUiOverlayPrimitives.SetTopLeftBox(bottomCard.rectTransform, 22f, 160f, CanvasWidth - 44f, 220f);
 
             _statusText = VRUiOverlayPrimitives.CreateText(
                 bottomCard.transform,
                 "BottomStatus",
                 string.Empty,
-                19f,
+                22f,
                 TextAlignmentOptions.TopLeft,
                 ColTextDim);
+            _statusText.richText = true;
+            _statusText.lineSpacing = 12f;
             VRUiOverlayPrimitives.StretchFill(_statusText.rectTransform, 14f, 12f, 14f, 12f);
             _statusText.textWrappingMode = TextWrappingModes.Normal;
             _statusText.enableAutoSizing = true;
-            _statusText.fontSizeMin = 15f;
-            _statusText.fontSizeMax = 19f;
+            _statusText.fontSizeMin = 17f;
+            _statusText.fontSizeMax = 23f;
 
-            const float updateBtnTop = 28f;
+            const float updateBtnTop = 68f;
             const float updateBtnHeight = 84f;
             const float btnGap = 12f;
             const float btnWidthTotal = CanvasWidth - 44f - 32f;

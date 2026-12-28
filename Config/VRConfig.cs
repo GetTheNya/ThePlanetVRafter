@@ -50,6 +50,13 @@ namespace ThePlanetVRafter.Config {
         HoldForWheel,
         TapForWheel
     }
+
+    public enum ControllerIconProfile {
+        Auto,
+        MetaQuest,
+        PSVR2,
+        ValveIndex
+    }
     
     /// <summary>
     /// SSOT tag placed in BepInEx ConfigDescription.Tags to expose an entry
@@ -95,6 +102,7 @@ namespace ThePlanetVRafter.Config {
         // --- Menus & Windows UI ---
         public static ConfigEntry<float> MenuDistance { get; private set; } = null!;
         public static ConfigEntry<float> MenuScale { get; private set; } = null!;
+        public static ConfigEntry<ControllerIconProfile> ControllerIcons { get; private set; } = null!;
         public static ConfigEntry<PlayMode> PlayStyle { get; private set; } = null!;
         public static ConfigEntry<float> PlayerHeight { get; private set; } = null!;
         public static ConfigEntry<bool> ShowHandGloves { get; private set; } = null!;
@@ -212,6 +220,15 @@ namespace ThePlanetVRafter.Config {
                 new ConfigDescription("Scale factor for 3D menus and windows (0.001 = ~1.92m wide for 1080p).",
                     new AcceptableValueRange<float>(0.0006f, 0.002f),
                     new VRUiOption("VR UI & View", "Menu Scale", 220, step: 0.00005f, format: "{0:0.00}x", displayMultiplier: 1000f))
+            );
+
+            ControllerIcons = config.Bind(
+                "UI - Menus & Windows",
+                "ControllerIcons",
+                ControllerIconProfile.Auto,
+                new ConfigDescription("Button icon style used across menus, hints, and overlays (Auto detects your connected headset/controllers).",
+                    null,
+                    new VRUiOption("VR UI & View", "Controller Icons", 225))
             );
 
             PlayStyle = config.Bind(

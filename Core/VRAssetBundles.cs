@@ -126,37 +126,51 @@ namespace ThePlanetVRafter.Core
             if (s_PrefabCache.TryGetValue(cacheKey, out var cached))
                 return cached;
 
+            GameObject? prefab = LoadAsset<GameObject>(bundleName, prefabName, unloadObjectsOnShutdown);
+            s_PrefabCache[cacheKey] = prefab;
+            return prefab;
+        }
+
+        public static T? LoadAsset<T>(string bundleName, string assetName, bool unloadObjectsOnShutdown = true) where T : UnityEngine.Object
+        {
+            if (string.IsNullOrEmpty(bundleName) || string.IsNullOrEmpty(assetName))
+                return null;
+
             var bundle = LoadBundle(bundleName, unloadObjectsOnShutdown);
             if (bundle == null || !s_Bundles.TryGetValue(bundleName, out var entry))
                 return null;
 
-            GameObject? prefab = bundle.LoadAsset<GameObject>(prefabName);
-            if (prefab == null)
+            T? asset = bundle.LoadAsset<T>(assetName);
+            if (asset == null)
             {
                 string[] assetNames = entry.AssetNames;
                 for (int i = 0; i < assetNames.Length; i++)
                 {
-                    string asset = assetNames[i];
-                    if (asset.IndexOf(prefabName, StringComparison.OrdinalIgnoreCase) >= 0)
+                    string candidate = assetNames[i];
+                    if (candidate.IndexOf(assetName, StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        prefab = bundle.LoadAsset<GameObject>(asset);
-                        if (prefab != null)
+                        asset = bundle.LoadAsset<T>(candidate);
+                        if (asset != null)
                             break;
                     }
                 }
             }
 
-            s_PrefabCache[cacheKey] = prefab;
-            return prefab;
+            return asset;
+        }
+
+        public static T[] LoadAllAssets<T>(string bundleName, bool unloadObjectsOnShutdown = true) where T : UnityEngine.Object
+        {
+            var bundle = LoadBundle(bundleName, unloadObjectsOnShutdown);
+            if (bundle == null)
+                return Array.Empty<T>();
+
+            return bundle.LoadAllAssets<T>();
         }
 
         public static Shader[] LoadAllShaders(string bundleName, bool unloadObjectsOnShutdown = false)
         {
-            var bundle = LoadBundle(bundleName, unloadObjectsOnShutdown);
-            if (bundle == null)
-                return Array.Empty<Shader>();
-
-            return bundle.LoadAllAssets<Shader>();
+            return LoadAllAssets<Shader>(bundleName, unloadObjectsOnShutdown);
         }
 
         public static string? ResolveBundlePath(string? pluginDir, string bundleName)

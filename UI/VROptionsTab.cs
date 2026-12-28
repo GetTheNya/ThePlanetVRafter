@@ -799,6 +799,15 @@ namespace ThePlanetVRafter.UI
             {
                 VRHandGloves.ApplyLiveSetting();
             }
+            else if (entry == VRConfig.DominantHand ||
+                     entry == VRConfig.BuildWheelTrigger ||
+                     entry == VRConfig.ControllerIcons ||
+                     entry == VRConfig.LocomotionType ||
+                     entry == VRConfig.TurningMode ||
+                     entry == VRConfig.SnapTurnAngle)
+            {
+                VRInputMarkup.NotifyPresentationChanged();
+            }
         }
 
         internal static void FindTemplates(

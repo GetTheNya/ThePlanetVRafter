@@ -164,7 +164,8 @@ namespace ThePlanetVRafter.UI
             GameObject canvasRoot,
             ref TMP_FontAsset? appliedFont,
             ref Material? fontMaterial,
-            int fontRenderQueue)
+            int fontRenderQueue,
+            CompareFunction zTest = CompareFunction.Always)
         {
             if (canvasRoot == null)
                 return;
@@ -182,8 +183,10 @@ namespace ThePlanetVRafter.UI
                     hideFlags = HideFlags.HideAndDontSave,
                     renderQueue = fontRenderQueue
                 };
-                fontMaterial.SetInt(UnityGuizTestModeID, (int)CompareFunction.Always);
+                fontMaterial.SetInt(UnityGuizTestModeID, (int)zTest);
             }
+
+            TMP_SpriteAsset? iconAsset = VRControlIconAtlas.GetSpriteAssetForQueue(fontRenderQueue, zTest);
 
             var texts = canvasRoot.GetComponentsInChildren<TMP_Text>(true);
             for (int i = 0; i < texts.Length; i++)
@@ -194,6 +197,33 @@ namespace ThePlanetVRafter.UI
                 if (fontMaterial != null)
                 {
                     t.fontSharedMaterial = fontMaterial;
+                }
+                if (iconAsset != null)
+                {
+                    t.spriteAsset = iconAsset;
+                }
+            }
+        }
+
+        public static void ApplyControlIconSprites(
+            GameObject? root,
+            int renderQueue,
+            CompareFunction zTest = CompareFunction.Always)
+        {
+            if (root == null)
+                return;
+
+            TMP_SpriteAsset? iconAsset = VRControlIconAtlas.GetSpriteAssetForQueue(renderQueue, zTest);
+            if (iconAsset == null)
+                return;
+
+            var texts = root.GetComponentsInChildren<TMP_Text>(true);
+            for (int i = 0; i < texts.Length; i++)
+            {
+                var t = texts[i];
+                if (t != null)
+                {
+                    t.spriteAsset = iconAsset;
                 }
             }
         }

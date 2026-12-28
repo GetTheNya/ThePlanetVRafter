@@ -1598,7 +1598,9 @@ namespace ThePlanetVRafter.UI
                     }
                 }
 
-                var label = CreateText(cardImg.transform, "Label", entry.Text, 14f, TextAlignmentOptions.MidlineLeft, ColTextMain);
+                var label = CreateText(cardImg.transform, "Label", entry.Text, 15f, TextAlignmentOptions.MidlineLeft, ColTextMain);
+                label.richText = true;
+                label.lineSpacing = 8f;
                 label.textWrappingMode = TextWrappingModes.Normal;
                 ApplyWatchTextStyle(label);
                 var labelLe = label.gameObject.AddComponent<LayoutElement>();
@@ -2397,6 +2399,7 @@ namespace ThePlanetVRafter.UI
             SetAnchorBox(_toastHeaderText.rectTransform, 0f, 1f, 1f, 1f, 12f, -34f, -12f, -6f);
 
             _toastBodyText = CreateText(toastGo.transform, "Body", string.Empty, 23f, TextAlignmentOptions.Center, ColTextMain);
+            _toastBodyText.richText = true;
             SetAnchorBox(_toastBodyText.rectTransform, 0f, 0f, 1f, 1f, 14f, 8f, -14f, -34f);
             _toastBodyText.enableAutoSizing = true;
             _toastBodyText.fontSizeMin = 15f;
@@ -2653,6 +2656,13 @@ namespace ThePlanetVRafter.UI
             {
                 tmp.fontSharedMaterial = _watchFontMaterial;
             }
+            TMP_SpriteAsset? watchIcons = VRControlIconAtlas.GetSpriteAssetForQueue(
+                VRShaderFixup.WristClockFontRenderQueue,
+                CompareFunction.LessEqual);
+            if (watchIcons != null)
+            {
+                tmp.spriteAsset = watchIcons;
+            }
         }
 
         private void TryApplyGameFont()
@@ -2717,6 +2727,10 @@ namespace ThePlanetVRafter.UI
                 }
             }
 
+            TMP_SpriteAsset? iconAsset = VRControlIconAtlas.GetSpriteAssetForQueue(
+                overlayZTestAlways ? VisorFontRenderQueue : VRShaderFixup.WristClockFontRenderQueue,
+                overlayZTestAlways ? CompareFunction.Always : CompareFunction.LessEqual);
+
             for (int i = 0; i < texts.Length; i++)
             {
                 var t = texts[i];
@@ -2726,6 +2740,10 @@ namespace ThePlanetVRafter.UI
                 if (targetMat != null)
                 {
                     t.fontSharedMaterial = targetMat;
+                }
+                if (iconAsset != null)
+                {
+                    t.spriteAsset = iconAsset;
                 }
             }
         }

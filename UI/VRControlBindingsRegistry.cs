@@ -15,16 +15,20 @@ namespace ThePlanetVRafter.UI
 
     public readonly struct VRBindingEntry
     {
+        public readonly string InputMarkup;
         public readonly string InputLabel;
         public readonly string ActionLabel;
         public readonly string? Notes;
 
-        public VRBindingEntry(string inputLabel, string actionLabel, string? notes = null)
+        public VRBindingEntry(string inputMarkup, string actionLabel, string? notes = null)
         {
-            InputLabel = inputLabel;
+            InputMarkup = inputMarkup;
+            InputLabel = VRInputMarkup.Format(inputMarkup);
             ActionLabel = actionLabel;
-            Notes = notes;
+            Notes = notes != null ? VRInputMarkup.Format(notes) : null;
         }
+
+        public string FormatBadge() => VRInputMarkup.Badge(InputMarkup);
     }
 
     public sealed class VRControlCategory
@@ -82,8 +86,10 @@ namespace ThePlanetVRafter.UI
 
         public static string GetControlsNoteText()
         {
-            return $"In {DominantHandName}-Handed mode, Dominant ({DominantHandName}) and Offhand ({OffhandName}) triggers/grips handle tools, teleport, and wrist watch, " +
-                   "while Left/Right Sticks and A / B / X / Y / Left Menu remain on their physical controllers. Adjust VR options in the VR tab.";
+            return VRInputMarkup.Format(
+                $"In {DominantHandName}-Handed mode, Dominant ({DominantHandName}) and Offhand ({OffhandName}) " +
+                "{vr:dom_trigger} / {vr:dom_grip} / {vr:off_trigger} / {vr:off_grip} handle tools, teleport, and wrist watch, " +
+                "while {vr:l_stick} / {vr:r_stick} and {vr:btn_a} / {vr:btn_b} / {vr:btn_x} / {vr:btn_y} / {vr:menu} remain on their physical controllers. Adjust VR options in the VR tab.");
         }
 
         public static List<VRControlCategory> BuildAllCategories()
@@ -124,24 +130,29 @@ namespace ThePlanetVRafter.UI
                 ? $"Snap Turn ({snapAngle:0}° per flick) — configurable in Options -> VR"
                 : "Smooth Turn — configurable in Options -> VR";
 
+            string teleportInput = loco == LocomotionMode.Teleport ? "{vr:l_stick_up}" : "{vr:off_grip}";
+            string teleportNote = loco == LocomotionMode.Hybrid
+                ? "Hold to aim arc, release to teleport"
+                : (loco == LocomotionMode.Teleport ? "Push forward to aim arc, release to teleport" : $"Current locomotion mode: {loco}");
+
             var entries = new List<VRBindingEntry>(16)
             {
-                new VRBindingEntry("Left Stick", "Move / Strafe / Swim", moveNote),
-                new VRBindingEntry("Left Stick Click (L3)", "Toggle Sprint", loco == LocomotionMode.Teleport ? "Available in Smooth / Hybrid locomotion" : "Active while moving; resets when you stop"),
-                new VRBindingEntry("Right Stick (Left / Right)", "Turn Camera", turnNote),
-                new VRBindingEntry("Right Stick (Up / Down)", "Cycle Multitool / Rotate Build", "Cycles tool chips normally; rotates hologram while placing"),
-                new VRBindingEntry("Right Stick Click (R3)", "Open Chat", null),
-                new VRBindingEntry(DominantTriggerLabel, "Primary Action (Mine / Interact / Build)", holdToMine ? "Hold Trigger to Mine is ON" : "Vanilla single-press mine toggle"),
-                new VRBindingEntry(DominantGripLabel, "Deconstruct / Cancel Build", "Also cancels active teleport aiming"),
-                new VRBindingEntry(OffhandGripLabel, "Aim Teleport (Hybrid mode)", loco == LocomotionMode.Hybrid ? "Hold to aim arc, release to teleport" : $"Current locomotion mode: {loco}"),
-                new VRBindingEntry(OffhandTriggerLabel, "Cancel Teleport (while aiming)", null),
-                new VRBindingEntry($"{OffhandTriggerShort} + Right Stick (U/D)", "Adjust Building Distance", "Pushes or pulls hologram (2.5–22 m)"),
-                new VRBindingEntry("A  (Right Lower)", "Jump / Jetpack / Swim Up", "Hold for Jetpack; direction follows Options -> VR"),
-                new VRBindingEntry("B  (Right Upper)", "Open Inventory", null),
-                new VRBindingEntry($"X  (Left Lower — {(IsHoldForWheel ? "Tap" : "Hold")})", "Open Construction Menu", "Mode configurable in Options -> VR"),
-                new VRBindingEntry($"X  (Left Lower — {(IsHoldForWheel ? "Hold" : "Tap")})", "Build Wheel (Pinned / Recent)", $"Inner: Pinned | Outer: Recent | {DominantTriggerShort} confirm"),
-                new VRBindingEntry("Y  (Left Upper)", "Toggle Flashlight", "Mountable on multitool, offhand, or helmet"),
-                new VRBindingEntry("Left Menu", "Open Pause Menu", null)
+                new VRBindingEntry("{vr:l_stick}", "Move / Strafe / Swim", moveNote),
+                new VRBindingEntry("{vr:l_stick_click}", "Toggle Sprint", loco == LocomotionMode.Teleport ? "Available in Smooth / Hybrid locomotion" : "Active while moving; resets when you stop"),
+                new VRBindingEntry("{vr:r_stick_lr}", "Turn Camera", turnNote),
+                new VRBindingEntry("{vr:r_stick_ud}", "Cycle Multitool / Rotate Build", "Cycles tool chips normally; rotates hologram while placing"),
+                new VRBindingEntry("{vr:r_stick_click}", "Open Chat", null),
+                new VRBindingEntry("{vr:dom_trigger}", "Primary Action (Mine / Interact / Build)", holdToMine ? "Hold Trigger to Mine is ON" : "Vanilla single-press mine toggle"),
+                new VRBindingEntry("{vr:dom_grip}", "Deconstruct / Cancel Build", "Also cancels active teleport aiming"),
+                new VRBindingEntry(teleportInput, "Aim Teleport", teleportNote),
+                new VRBindingEntry("{vr:off_trigger}", "Cancel Teleport (while aiming)", null),
+                new VRBindingEntry("{vr:off_trigger} + {vr:r_stick_ud}", "Adjust Building Distance", "Pushes or pulls hologram (2.5–22 m)"),
+                new VRBindingEntry("{vr:btn_a}", "Jump / Jetpack / Swim Up", "Hold for Jetpack; direction follows Options -> VR"),
+                new VRBindingEntry("{vr:btn_b}", "Open Inventory", null),
+                new VRBindingEntry($"{{vr:btn_x}}  <size=82%>({(IsHoldForWheel ? "Tap" : "Hold")})</size>", "Open Construction Menu", "Mode configurable in Options -> VR"),
+                new VRBindingEntry($"{{vr:btn_x}}  <size=82%>({(IsHoldForWheel ? "Hold" : "Tap")})</size>", "Build Wheel (Pinned / Recent)", "Inner: Pinned | Outer: Recent | {vr:dom_trigger} confirm"),
+                new VRBindingEntry("{vr:btn_y}", "Toggle Flashlight", "Mountable on multitool, offhand, or helmet"),
+                new VRBindingEntry("{vr:menu}", "Open Pause Menu", null)
             };
 
             return new VRControlCategory(
@@ -155,20 +166,20 @@ namespace ThePlanetVRafter.UI
         {
             var entries = new List<VRBindingEntry>(14)
             {
-                new VRBindingEntry("Active Trigger  (or A on Right)", "Click / Drag / Virtual Keyboard", "Selects UI buttons, drags sliders, types on VR keyboard"),
-                new VRBindingEntry("Inactive Trigger  (Other Hand)", "Hand Off Laser Pointer", "First press transfers laser cleanly without clicking"),
-                new VRBindingEntry($"{ActiveGripLabel}  (Click)", "Right-Click Action", "Quick-consume food/water/O2 or pin/unpin recipe"),
-                new VRBindingEntry("Any Grip + Active Trigger", "Transfer Full Stack", "Transfers matching items in containers and crafters"),
-                new VRBindingEntry("Active Stick (Up / Down)", "Scroll Lists", "Smoothly scrolls lists (locked while pointing at slider)"),
-                new VRBindingEntry("Active Stick (Left / Right)", "Adjust Slider Value", "Precise step adjustment on hovered slider"),
-                new VRBindingEntry("B  (Right Upper)", "Close Window / Back", null),
-                new VRBindingEntry("X  (Left Lower)", "Close Construction Menu", null),
-                new VRBindingEntry("Star Icon (Build Card)", "Pin / Unpin to Build Wheel", "Keeps up to 6 favorites on the inner wheel ring"),
-                new VRBindingEntry("Left Menu", "Toggle Pause Menu", null),
-                new VRBindingEntry("Left Stick  (in Map)", "Pan Overhead Map", null),
-                new VRBindingEntry("Right Stick (U/D in Map)", "Zoom Map", null),
-                new VRBindingEntry($"Raise {OffhandName} Wrist", "Open Holographic Wrist Watch", "Shows Vitals, Terra, Tasks, Pinned Recipes & Map shortcut"),
-                new VRBindingEntry($"{DominantHandName} Index / Trigger", "Tap Watch Tabs / Swipe", "Tap VITALS, TERRA, TASKS, MAP or swipe horizontally")
+                new VRBindingEntry("{vr:trigger_any}  /  {vr:btn_a}", "Click / Drag / Virtual Keyboard", "Selects UI buttons, drags sliders, types on VR keyboard"),
+                new VRBindingEntry("{vr:trigger_any} <size=82%>(Other Hand)</size>", "Hand Off Laser Pointer", "First press transfers laser cleanly without clicking"),
+                new VRBindingEntry("{vr:grip_any}", "Right-Click Action", "Quick-consume food/water/O2 or pin/unpin recipe"),
+                new VRBindingEntry("{vr:grip_any} + {vr:trigger_any}", "Transfer Full Stack", "Transfers matching items in containers and crafters"),
+                new VRBindingEntry("{vr:stick_any_ud}", "Scroll Lists", "Smoothly scrolls lists (locked while pointing at slider)"),
+                new VRBindingEntry("{vr:stick_any_lr}", "Adjust Slider Value", "Precise step adjustment on hovered slider"),
+                new VRBindingEntry("{vr:btn_b}", "Close Window / Back", null),
+                new VRBindingEntry("{vr:btn_x}", "Close Construction Menu", null),
+                new VRBindingEntry("{vr:star}", "Pin / Unpin to Build Wheel", "Keeps up to 6 favorites on the inner wheel ring"),
+                new VRBindingEntry("{vr:menu}", "Toggle Pause Menu", null),
+                new VRBindingEntry("{vr:l_stick}", "Pan Overhead Map", "Active while Map window is open"),
+                new VRBindingEntry("{vr:r_stick_ud}", "Zoom Map", "Active while Map window is open"),
+                new VRBindingEntry("{vr:off_ctrl} {vr:watch}", $"Raise {OffhandName} Wrist Watch", "Shows Vitals, Terra, Tasks, Pinned Recipes & Map shortcut"),
+                new VRBindingEntry("{vr:dom_ctrl} / {vr:dom_trigger}", "Tap Watch Tabs / Swipe", "Tap VITALS, TERRA, TASKS, MAP or swipe horizontally")
             };
 
             return new VRControlCategory(
@@ -182,17 +193,17 @@ namespace ThePlanetVRafter.UI
         {
             var entries = new List<VRBindingEntry>(11)
             {
-                new VRBindingEntry("Right Trigger  (Analog)", "Accelerate / Brake Reverse", "Blocked while interacting with wrist watch"),
-                new VRBindingEntry("Left Trigger  (Analog)", "Brake / Reverse", "Rover auto-brakes when any menu opens"),
-                new VRBindingEntry("Left Stick (Left / Right)", "Steer Rover", null),
-                new VRBindingEntry("Right Stick (Left / Right)", "Cockpit View Turn", "Uses your Snap or Smooth turn setting"),
-                new VRBindingEntry("A  (Right Lower)", "Rover Jetpack (Hold)", "Requires Vehicle Jetpack chip"),
-                new VRBindingEntry("Left Stick Click (L3)", "Vertical Hover Control", "Airborne with jetpack and no throttle/steering input"),
-                new VRBindingEntry("B  (Right Upper)", "Exit Rover", null),
-                new VRBindingEntry("Y  (Left Upper)", "Toggle Headlights", "Requires Vehicle Lights chip"),
-                new VRBindingEntry("X  (Left Lower)", "Unflip / Reset Rover", null),
-                new VRBindingEntry("Left Menu", "Open Pause Menu", null),
-                new VRBindingEntry("Right Stick Click (R3)", "Open Chat", null)
+                new VRBindingEntry("{vr:r_trigger}", "Accelerate / Brake Reverse", "Blocked while interacting with wrist watch"),
+                new VRBindingEntry("{vr:l_trigger}", "Brake / Reverse", "Rover auto-brakes when any menu opens"),
+                new VRBindingEntry("{vr:l_stick_lr}", "Steer Rover", null),
+                new VRBindingEntry("{vr:r_stick_lr}", "Cockpit View Turn", "Uses your Snap or Smooth turn setting"),
+                new VRBindingEntry("{vr:btn_a}  <size=82%>(Hold)</size>", "Rover Jetpack", "Requires Vehicle Jetpack chip"),
+                new VRBindingEntry("{vr:l_stick_click}", "Vertical Hover Control", "Airborne with jetpack and no throttle/steering input"),
+                new VRBindingEntry("{vr:btn_b}", "Exit Rover", null),
+                new VRBindingEntry("{vr:btn_y}", "Toggle Headlights", "Requires Vehicle Lights chip"),
+                new VRBindingEntry("{vr:btn_x}", "Unflip / Reset Rover", null),
+                new VRBindingEntry("{vr:menu}", "Open Pause Menu", null),
+                new VRBindingEntry("{vr:r_stick_click}", "Open Chat", null)
             };
 
             return new VRControlCategory(
@@ -204,12 +215,12 @@ namespace ThePlanetVRafter.UI
 
         private static VRControlCategory BuildEmoteCategory()
         {
-            var entries = new List<VRBindingEntry>(5)
+            var entries = new List<VRBindingEntry>(4)
             {
-                new VRBindingEntry("Right Stick (Left / Right)", "Orbit 3rd-Person Camera", "Rotates view around your astronaut"),
-                new VRBindingEntry($"Left Stick / A / B / {DominantGripShort}", "Exit Emote / Stand Up", null),
-                new VRBindingEntry("Left Menu", "Open Pause Menu", null),
-                new VRBindingEntry("Right Stick Click (R3)", "Open Chat", null)
+                new VRBindingEntry("{vr:r_stick_lr}", "Orbit 3rd-Person Camera", "Rotates view around your astronaut"),
+                new VRBindingEntry("{vr:l_stick} / {vr:btn_a} / {vr:btn_b} / {vr:dom_grip}", "Exit Emote / Stand Up", null),
+                new VRBindingEntry("{vr:menu}", "Open Pause Menu", null),
+                new VRBindingEntry("{vr:r_stick_click}", "Open Chat", null)
             };
 
             return new VRControlCategory(
@@ -224,10 +235,11 @@ namespace ThePlanetVRafter.UI
         /// </summary>
         public static string BuildMainMenuQuickGuideText()
         {
-            return $"• {DominantTriggerShort}: Click UI / Use Tool / Mine\n" +
-                   $"• {ActiveGripLabel}: Interact / Consume / Stack (+Trigger)\n" +
-                   "• Left Menu: Pause   • B: Backpack\n" +
-                   $"• {OffhandTriggerShort} (in UI): Swap Menu Laser";
+            return VRInputMarkup.Format(
+                "• {vr:dom_trigger}: Click UI / Use Tool / Mine\n" +
+                "• {vr:grip_any}: Interact / Consume / Stack (+{vr:trigger_any})\n" +
+                "• {vr:menu}: Pause   • {vr:btn_b}: Backpack\n" +
+                "• {vr:off_trigger} (in UI): Swap Menu Laser");
         }
 
         /// <summary>
@@ -235,26 +247,29 @@ namespace ThePlanetVRafter.UI
         /// </summary>
         public static void BuildQuickFieldManualBodies(out string leftBody, out string rightBody)
         {
-            leftBody =
-                "Left Stick  —  Walk  (Click L3 = Sprint)\n" +
-                "Right Stick  —  Turn / Cycle Tool / Rotate Build\n" +
-                $"{DominantTriggerLabel}  —  Mine / Harvest / Build\n" +
-                $"{DominantGripLabel}  —  Deconstruct / Cancel Build\n" +
-                $"{OffhandGripLabel}  —  Teleport Arc (Hybrid mode)\n" +
-                "A  —  Jump / Hold for Jetpack\n" +
-                $"B  —  Inventory / Back   |   {ConstructionMenuHintShort}  —  Build Menu\n" +
-                $"{BuildWheelHintShort}  —  Build Wheel (Pinned & Recent)\n" +
-                "Y  —  Flashlight   |   Left Menu  —  Pause";
+            string buildMenuVerb = IsHoldForWheel ? "Tap" : "Hold";
+            string buildWheelVerb = IsHoldForWheel ? "Hold" : "Tap";
 
-            rightBody =
-                $"Raise {OffhandName} Wrist  —  Holographic Watch\n" +
+            leftBody = VRInputMarkup.Format(
+                "{vr:l_stick}  —  Walk  ({vr:l_stick_click} = Sprint)\n" +
+                "{vr:r_stick}  —  Turn / Cycle Tool / Rotate Build\n" +
+                "{vr:dom_trigger}  —  Mine / Harvest / Build\n" +
+                "{vr:dom_grip}  —  Deconstruct / Cancel Build\n" +
+                "{vr:off_grip}  —  Teleport Arc (Hybrid mode)\n" +
+                "{vr:btn_a}  —  Jump / Hold for Jetpack\n" +
+                $"{{vr:btn_b}}  —  Inventory / Back   |   {buildMenuVerb} {{vr:btn_x}}  —  Build Menu\n" +
+                $"{buildWheelVerb} {{vr:btn_x}}  —  Build Wheel (Pinned & Recent)\n" +
+                "{vr:btn_y}  —  Flashlight   |   {vr:menu}  —  Pause");
+
+            rightBody = VRInputMarkup.Format(
+                $"Raise {{vr:off_ctrl}} {{vr:watch}}  —  Holographic Watch\n" +
                 "   (Tap/swipe tabs with your other hand!)\n" +
-                $"{OffhandTriggerShort} + R-Stick (U/D)  —  Build Distance\n" +
-                "Any Grip + Trigger (UI)  —  Transfer Whole Stack\n" +
-                $"{ActiveGripLabel} Click (UI)  —  Consume / Right-Click\n" +
+                "{vr:off_trigger} + {vr:r_stick_ud}  —  Build Distance\n" +
+                "{vr:grip_any} + {vr:trigger_any} (UI)  —  Transfer Whole Stack\n" +
+                "{vr:grip_any} Click (UI)  —  Consume / Right-Click\n" +
                 "Nomad Rover:\n" +
-                "   R-Trigger Gas  |  L-Trigger Brake & Reverse\n" +
-                "   L-Stick Steer  |  A Jetpack  |  B Exit  |  Y Lights";
+                "   {vr:r_trigger} Gas  |  {vr:l_trigger} Brake & Reverse\n" +
+                "   {vr:l_stick_lr} Steer  |  {vr:btn_a} Jetpack  |  {vr:btn_b} Exit  |  {vr:btn_y} Lights");
         }
 
         /// <summary>
@@ -262,17 +277,19 @@ namespace ThePlanetVRafter.UI
         /// </summary>
         public static string[] BuildMainMenuTips()
         {
+            string buildWheelVerb = IsHoldForWheel ? "Hold" : "Tap";
+
             return new[]
             {
-                $"TIP: Pull {OffhandTriggerShort} (or Trigger on your other hand) in any menu to hand off the laser pointer.",
-                "TIP: Hold Any Grip + Active Trigger in inventory or storage to transfer an entire stack at once.",
-                $"TIP: Click {ActiveGripLabel} on food, water, or oxygen in inventory to consume it.",
-                $"TIP: Raise your {OffhandName} wrist to view oxygen, compass, Ti, objectives, and pinned recipes.",
-                $"TIP: Bring your {DominantHandName} hand near the wrist watch to tap tabs or swipe Vitals / Terra.",
-                $"TIP: While building, hold {OffhandTriggerShort} + Right Stick Up/Down to adjust hologram distance.",
-                "TIP: In the Nomad Rover, press Y for headlights, X to unflip, and A for Rover jetpack.",
+                VRInputMarkup.Format("TIP: Pull {vr:off_trigger} (or {vr:trigger_any} on your other hand) in any menu to hand off the laser pointer."),
+                VRInputMarkup.Format("TIP: Hold {vr:grip_any} + {vr:trigger_any} in inventory or storage to transfer an entire stack at once."),
+                VRInputMarkup.Format("TIP: Click {vr:grip_any} on food, water, or oxygen in inventory to consume it."),
+                VRInputMarkup.Format($"TIP: Raise your {{vr:off_ctrl}} wrist {{vr:watch}} to view oxygen, compass, Ti, objectives, and pinned recipes."),
+                VRInputMarkup.Format($"TIP: Bring your {{vr:dom_ctrl}} hand near the wrist watch {{vr:watch}} to tap tabs or swipe Vitals / Terra."),
+                VRInputMarkup.Format("TIP: While building, hold {vr:off_trigger} + {vr:r_stick_ud} to adjust hologram distance."),
+                VRInputMarkup.Format("TIP: In the Nomad Rover, press {vr:btn_y} for headlights, {vr:btn_x} to unflip, and {vr:btn_a} for Rover jetpack."),
                 "TIP: Reopen Quick Setup or calibrate your height anytime from Options -> VR.",
-                $"TIP: {BuildWheelHintShort} to open the 2-ring Build Wheel; tap the star on any build card to pin favorites.",
+                VRInputMarkup.Format($"TIP: {buildWheelVerb} {{vr:btn_x}} to open the 2-ring Build Wheel; tap {{vr:star}} on any build card to pin favorites."),
                 "SENTINEL CORP: Reminder — falling meteors are not collectible resources.",
                 "SENTINEL CORP: Please refrain from deconstructing your own habitat while standing inside it."
             };
@@ -280,7 +297,7 @@ namespace ThePlanetVRafter.UI
 
         /// <summary>
         /// Maps vanilla InputAction names (from UpdateInputBindingText and {binding:...} localization tags)
-        /// to concise VR controller labels while KBM mode remains enforced under the hood.
+        /// to concise VR controller icon/label markup while KBM mode remains enforced under the hood.
         /// </summary>
         public static bool TryGetVrBindingText(string? actionName, int bindingIndex, out string vrLabel)
         {
@@ -293,95 +310,97 @@ namespace ThePlanetVRafter.UI
             switch (actionName)
             {
                 case "Move":
-                    vrLabel = "L-Stick";
+                    vrLabel = VRInputMarkup.Format("{vr:l_stick}");
                     return true;
                 case "LookDirection":
                 case "ThirdPersonLookDirection":
-                    vrLabel = "R-Stick";
+                    vrLabel = VRInputMarkup.Format("{vr:r_stick}");
                     return true;
                 case "Run":
-                    vrLabel = "L3";
+                    vrLabel = VRInputMarkup.Format("{vr:l_stick_click}");
                     return true;
                 case "Jump":
-                    vrLabel = "A";
+                    vrLabel = VRInputMarkup.Format("{vr:btn_a}");
                     return true;
                 case "Action":
-                    vrLabel = DominantTriggerShort;
+                    vrLabel = VRInputMarkup.Format("{vr:dom_trigger}");
                     return true;
                 case "CancelAction":
-                    vrLabel = DominantGripShort;
+                    vrLabel = VRInputMarkup.Format("{vr:dom_grip}");
                     return true;
                 case "OpenInventory":
-                    vrLabel = "B";
+                    vrLabel = VRInputMarkup.Format("{vr:btn_b}");
                     return true;
                 case "OpenConstruction":
-                    vrLabel = ConstructionMenuHintShort;
+                    vrLabel = VRInputMarkup.Format(IsHoldForWheel ? "{vr:btn_x} (Tap)" : "{vr:btn_x} (Hold)");
                     return true;
                 case "ToggleLight":
-                    vrLabel = "Y";
+                    vrLabel = VRInputMarkup.Format("{vr:btn_y}");
                     return true;
                 case "RotateObject":
                 case "RotateObjectKey":
                 case "RotateObjectKey2":
-                    vrLabel = "R-Stick U/D";
+                    vrLabel = VRInputMarkup.Format("{vr:r_stick_ud}");
                     return true;
                 case "Escape":
-                    vrLabel = "Left Menu";
+                    vrLabel = VRInputMarkup.Format("{vr:menu}");
                     return true;
                 case "CloseUi":
                 case "Cancel":
-                    vrLabel = "B";
+                    vrLabel = VRInputMarkup.Format("{vr:btn_b}");
                     return true;
                 case "OpenChatWindow":
-                    vrLabel = "R3";
+                    vrLabel = VRInputMarkup.Format("{vr:r_stick_click}");
                     return true;
                 case "ShowMap":
-                    vrLabel = "Watch (MAP)";
+                    vrLabel = VRInputMarkup.Format("{vr:watch} (MAP)");
                     return true;
                 case "AccessibilityKey":
-                    vrLabel = "Any Grip + Trigger";
+                    vrLabel = VRInputMarkup.Format("{vr:grip_any} + {vr:active_trigger}");
                     return true;
                 case "RecipePin":
-                    vrLabel = ActiveGripLabel;
+                    vrLabel = VRInputMarkup.Format("{vr:active_grip}");
                     return true;
                 case "EquipItem":
-                    vrLabel = "Active Trigger";
+                    vrLabel = VRInputMarkup.Format("{vr:active_trigger}");
                     return true;
                 case "VehicleGamepadThrottle":
-                    vrLabel = "R-Trigger";
+                    vrLabel = VRInputMarkup.Format("{vr:r_trigger}");
                     return true;
                 case "VehicleGamepadBrake":
-                    vrLabel = "L-Trigger";
+                    vrLabel = VRInputMarkup.Format("{vr:l_trigger}");
                     return true;
                 case "VehicleJetpack":
-                    vrLabel = "A";
+                    vrLabel = VRInputMarkup.Format("{vr:btn_a}");
                     return true;
                 case "Unstuck":
-                    vrLabel = VRVehicleController.IsDriving ? "X" : "Pause -> Unstuck";
+                    vrLabel = VRVehicleController.IsDriving
+                        ? VRInputMarkup.Format("{vr:btn_x}")
+                        : VRInputMarkup.Format("{vr:menu} -> Unstuck");
                     return true;
                 case "ResetVehicle":
-                    vrLabel = "X";
+                    vrLabel = VRInputMarkup.Format("{vr:btn_x}");
                     return true;
                 case "SwitchThirdPersonView":
                     vrLabel = "VR 1st-Person";
                     return true;
                 case "Submit":
-                    vrLabel = "Trigger / A";
+                    vrLabel = VRInputMarkup.Format("{vr:active_trigger} / {vr:btn_a}");
                     return true;
                 case "Click":
-                    vrLabel = "Active Trigger";
+                    vrLabel = VRInputMarkup.Format("{vr:active_trigger}");
                     return true;
                 case "RightClick":
-                    vrLabel = ActiveGripLabel;
+                    vrLabel = VRInputMarkup.Format("{vr:active_grip}");
                     return true;
                 case "ScrollWheel":
-                    vrLabel = "Active Stick";
+                    vrLabel = VRInputMarkup.Format("{vr:stick_any_ud}");
                     return true;
                 case "Navigate":
-                    vrLabel = "Active Stick";
+                    vrLabel = VRInputMarkup.Format("{vr:stick_any}");
                     return true;
                 case "Point":
-                    vrLabel = "VR Laser";
+                    vrLabel = VRInputMarkup.Format("{vr:dom_ctrl}");
                     return true;
                 default:
                     vrLabel = string.Empty;

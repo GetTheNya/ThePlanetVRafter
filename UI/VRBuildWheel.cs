@@ -785,8 +785,8 @@ namespace ThePlanetVRafter.UI
                 else
                 {
                     string actionHint = _openedByHold
-                        ? "RELEASE X TO BUILD"
-                        : $"{VRControlBindingsRegistry.DominantTriggerShort} TO BUILD";
+                        ? VRInputMarkup.Format("RELEASE {vr:btn_x} TO BUILD")
+                        : VRInputMarkup.Format("{vr:dom_trigger} TO BUILD");
                     _headerStatus.text = _freeCraft
                         ? $"{tag}  •  FREE CRAFT  •  {actionHint}"
                         : $"{tag}  •  {actionHint}";
@@ -801,13 +801,13 @@ namespace ThePlanetVRafter.UI
                 if (_openedByHold)
                 {
                     _headerTitle.text = "BUILD WHEEL";
-                    _headerStatus.text = "RELEASE X TO KEEP OPEN";
+                    _headerStatus.text = VRInputMarkup.Format("RELEASE {vr:btn_x} TO KEEP OPEN");
                     _headerStatus.color = VRUiOverlayPrimitives.ColTextDim;
                 }
                 else
                 {
                     _headerTitle.text = "FULL BUILD MENU";
-                    _headerStatus.text = $"{VRControlBindingsRegistry.DominantTriggerShort} TO OPEN";
+                    _headerStatus.text = VRInputMarkup.Format("{vr:dom_trigger} TO OPEN");
                     _headerStatus.color = ColCyan;
                 }
             }
@@ -816,8 +816,8 @@ namespace ThePlanetVRafter.UI
                 HideIngredientChips();
                 _headerTitle.text = "BUILD WHEEL";
                 _headerStatus.text = _openedByHold
-                    ? "POINT AT PETAL & RELEASE X  •  CENTER KEEPS OPEN"
-                    : $"{VRControlBindingsRegistry.DominantTriggerShort}: BUILD  •  {VRControlBindingsRegistry.DominantGripShort} / B / X: CLOSE";
+                    ? VRInputMarkup.Format("POINT AT PETAL & RELEASE {vr:btn_x}  •  CENTER KEEPS OPEN")
+                    : VRInputMarkup.Format("{vr:dom_trigger}: BUILD  •  {vr:dom_grip} / {vr:btn_b} / {vr:btn_x}: CLOSE");
                 _headerStatus.color = VRUiOverlayPrimitives.ColTextDim;
             }
         }
@@ -834,9 +834,9 @@ namespace ThePlanetVRafter.UI
             }
 
             _ingredientsRowGo.SetActive(true);
-            _headerPillRt.sizeDelta = new Vector2(490f, 108f);
-            _headerTitle.rectTransform.anchoredPosition = new Vector2(0f, 32f);
-            _headerStatus.rectTransform.anchoredPosition = new Vector2(0f, 7f);
+            _headerPillRt.sizeDelta = new Vector2(540f, 118f);
+            _headerTitle.rectTransform.anchoredPosition = new Vector2(0f, 38f);
+            _headerStatus.rectTransform.anchoredPosition = new Vector2(0f, 9f);
 
             int displayCount = Mathf.Min(total, MaxIngredientChips);
             bool hasOverflow = total > MaxIngredientChips;
@@ -887,9 +887,9 @@ namespace ThePlanetVRafter.UI
         private void HideIngredientChips()
         {
             _ingredientsRowGo.SetActive(false);
-            _headerPillRt.sizeDelta = new Vector2(490f, 66f);
-            _headerTitle.rectTransform.anchoredPosition = new Vector2(0f, 12f);
-            _headerStatus.rectTransform.anchoredPosition = new Vector2(0f, -14f);
+            _headerPillRt.sizeDelta = new Vector2(540f, 76f);
+            _headerTitle.rectTransform.anchoredPosition = new Vector2(0f, 16f);
+            _headerStatus.rectTransform.anchoredPosition = new Vector2(0f, -16f);
         }
 
         private void BuildUi()
@@ -964,19 +964,22 @@ namespace ThePlanetVRafter.UI
                 _contentRoot, "HeaderPill", VRUiOverlayPrimitives.PanelSprite, new Color(0.055f, 0.085f, 0.135f, 0.94f), _panelMat, raycastTarget: false);
             _headerPillRt = headerBg.rectTransform;
             _headerPillRt.anchoredPosition = new Vector2(0f, 352f);
-            _headerPillRt.sizeDelta = new Vector2(490f, 66f);
+            _headerPillRt.sizeDelta = new Vector2(540f, 76f);
 
             _headerTitle = VRUiOverlayPrimitives.CreateText(
                 headerBg.transform, "Title", "BUILD WHEEL", 21f, TextAlignmentOptions.Center, VRUiOverlayPrimitives.ColTextMain);
-            _headerTitle.rectTransform.anchoredPosition = new Vector2(0f, 12f);
-            _headerTitle.rectTransform.sizeDelta = new Vector2(464f, 28f);
+            _headerTitle.rectTransform.anchoredPosition = new Vector2(0f, 16f);
+            _headerTitle.rectTransform.sizeDelta = new Vector2(512f, 28f);
             _headerTitle.overflowMode = TextOverflowModes.Ellipsis;
             _headerTitle.textWrappingMode = TextWrappingModes.NoWrap;
 
             _headerStatus = VRUiOverlayPrimitives.CreateText(
-                headerBg.transform, "Status", string.Empty, 12.5f, TextAlignmentOptions.Center, VRUiOverlayPrimitives.ColTextDim);
-            _headerStatus.rectTransform.anchoredPosition = new Vector2(0f, -14f);
-            _headerStatus.rectTransform.sizeDelta = new Vector2(464f, 20f);
+                headerBg.transform, "Status", string.Empty, 16.5f, TextAlignmentOptions.Center, VRUiOverlayPrimitives.ColTextDim);
+            _headerStatus.rectTransform.anchoredPosition = new Vector2(0f, -16f);
+            _headerStatus.rectTransform.sizeDelta = new Vector2(512f, 28f);
+            _headerStatus.enableAutoSizing = true;
+            _headerStatus.fontSizeMin = 13f;
+            _headerStatus.fontSizeMax = 16.5f;
             _headerStatus.overflowMode = TextOverflowModes.Ellipsis;
             _headerStatus.textWrappingMode = TextWrappingModes.NoWrap;
 
@@ -984,7 +987,7 @@ namespace ThePlanetVRafter.UI
             _ingredientsRowGo.transform.SetParent(headerBg.transform, false);
             _ingredientsRowGo.layer = VRUiOverlayPrimitives.UiLayer;
             var ingRowRt = _ingredientsRowGo.GetComponent<RectTransform>();
-            ingRowRt.anchoredPosition = new Vector2(0f, -26f);
+            ingRowRt.anchoredPosition = new Vector2(0f, -30f);
             ingRowRt.sizeDelta = new Vector2(480f, 38f);
 
             for (int i = 0; i < MaxIngredientChips; i++)

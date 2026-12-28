@@ -1111,6 +1111,7 @@ namespace ThePlanetVRafter.UI
             s_CanvasList.Clear();
 
             bool preventClipping = VRConfig.PreventTerrainClipping.Value;
+            VRControlIconAtlas.EnsureGlobalRegistration();
 
             // 1. One cached clone of the standard UI material with ZTest Always
             if (preventClipping && s_OverlayDefaultMat == null)
@@ -1134,6 +1135,11 @@ namespace ThePlanetVRafter.UI
 
                 if (uiLayer >= 0 && tmp.gameObject.layer != uiLayer)
                     tmp.gameObject.layer = uiLayer;
+
+                if (tmp.spriteAsset != null)
+                {
+                    VRControlIconAtlas.EnsureFallbackOn(tmp.spriteAsset);
+                }
 
                 if (!preventClipping)
                     continue;
@@ -1163,7 +1169,7 @@ namespace ThePlanetVRafter.UI
                 if (graphic is TMP_SubMeshUI subMesh)
                 {
                     var subMat = subMesh.sharedMaterial;
-                    if (subMat != null && !s_OwnedOverlayMaterials.Contains(subMat))
+                    if (subMat != null && subMat.renderQueue <= 4000 && !s_OwnedOverlayMaterials.Contains(subMat))
                     {
                         subMesh.sharedMaterial = GetOrCloneOverlayMaterial(subMat, s_FontMaterialClones);
                     }

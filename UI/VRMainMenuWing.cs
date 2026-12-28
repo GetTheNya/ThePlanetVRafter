@@ -20,9 +20,9 @@ namespace ThePlanetVRafter.UI
         private const int WingSortingOrder = 2201;
         private const int WingPanelRenderQueue = 4030;
         private const int WingFontRenderQueue = 4035;
-        private const float CanvasWidth = 720f;
-        private const float CanvasHeight = 320f;
-        private const float BasePhysicalScale = 0.00080f;
+        private const float CanvasWidth = 760f;
+        private const float CanvasHeight = 400f;
+        private const float BasePhysicalScale = 0.00086f;
 
         private static ManualLogSource? _log;
         private static GameObject? _go;
@@ -97,13 +97,24 @@ namespace ThePlanetVRafter.UI
             _panelMaterial ??= VRUiOverlayPrimitives.CreatePanelMaterial(WingPanelRenderQueue);
             BuildWingCanvas();
             RefreshPlayModeLabel();
+            VRInputMarkup.OnPresentationChanged += OnPresentationChanged;
             SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
         private void OnDestroy()
         {
+            VRInputMarkup.OnPresentationChanged -= OnPresentationChanged;
             SceneManager.sceneLoaded -= OnSceneLoaded;
             DestroyVisuals();
+        }
+
+        private void OnPresentationChanged()
+        {
+            if (_hintsBodyText != null)
+            {
+                _hintsBodyText.text = VRControlBindingsRegistry.BuildMainMenuQuickGuideText();
+            }
+            _lastDisplayedHandedness = VRConfig.DominantHand != null ? VRConfig.DominantHand.Value : Handedness.Right;
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
@@ -333,7 +344,7 @@ namespace ThePlanetVRafter.UI
                 VRUiOverlayPrimitives.ColCard,
                 _panelMaterial,
                 raycastTarget: false);
-            VRUiOverlayPrimitives.SetTopLeftBox(hintsCard.rectTransform, 22f, 160f, CanvasWidth - 44f, 140f);
+            VRUiOverlayPrimitives.SetTopLeftBox(hintsCard.rectTransform, 22f, 160f, CanvasWidth - 44f, 220f);
 
             var hintsHeader = VRUiOverlayPrimitives.CreateText(
                 hintsCard.transform,
@@ -348,15 +359,16 @@ namespace ThePlanetVRafter.UI
                 hintsCard.transform,
                 "HintsBody",
                 VRControlBindingsRegistry.BuildMainMenuQuickGuideText(),
-                16f,
+                21f,
                 TextAlignmentOptions.TopLeft,
                 VRUiOverlayPrimitives.ColTextDim);
-            VRUiOverlayPrimitives.SetTopLeftBox(_hintsBodyText.rectTransform, 14f, 34f, CanvasWidth - 72f, 98f);
+            VRUiOverlayPrimitives.SetTopLeftBox(_hintsBodyText.rectTransform, 14f, 36f, CanvasWidth - 72f, 174f);
+            _hintsBodyText.richText = true;
             _hintsBodyText.textWrappingMode = TextWrappingModes.Normal;
             _hintsBodyText.enableAutoSizing = true;
-            _hintsBodyText.fontSizeMin = 13f;
-            _hintsBodyText.fontSizeMax = 16f;
-            _hintsBodyText.lineSpacing = 4f;
+            _hintsBodyText.fontSizeMin = 16f;
+            _hintsBodyText.fontSizeMax = 22f;
+            _hintsBodyText.lineSpacing = 14f;
             _lastDisplayedHandedness = VRConfig.DominantHand != null ? VRConfig.DominantHand.Value : Handedness.Right;
 
             VRGameContext.SetLayerRecursively(_canvasGo, uiLayer);

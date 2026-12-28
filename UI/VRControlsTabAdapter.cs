@@ -58,11 +58,11 @@ namespace ThePlanetVRafter.UI
         private readonly List<GameObject> _hiddenVanillaObjects = new List<GameObject>(16);
         private bool _built;
 
-        private const float RowHeightCompact = 90f;
-        private const float RowHeightWithNotes = 112f;
-        private const float RowHeightWithLongNotes = 152f;
+        private const float RowHeightCompact = 100f;
+        private const float RowHeightWithNotes = 124f;
+        private const float RowHeightWithLongNotes = 160f;
         private const float BadgeWidth = 490f;
-        private const float BadgeHeight = 58f;
+        private const float BadgeHeight = 76f;
 
         public static void EnsureAdapted(OptionsPanel? panel)
         {
@@ -140,6 +140,11 @@ namespace ThePlanetVRafter.UI
             }
         }
 
+        private void OnDestroy()
+        {
+            VRInputMarkup.OnPresentationChanged -= Refresh;
+        }
+
         private void Build(OptionsPanel panel)
         {
             _scrollRect = GetComponent<ScrollRect>();
@@ -193,8 +198,8 @@ namespace ThePlanetVRafter.UI
             // 4. Add top note banner
             if (headerTemplate != null)
             {
-                var noteRow = VROptionsTab.CloneRow(headerTemplate, _content, "VR_Ctrl_TopNote", 148f);
-                ApplyRowHeight(noteRow, 148f);
+                var noteRow = VROptionsTab.CloneRow(headerTemplate, _content, "VR_Ctrl_TopNote", 176f);
+                ApplyRowHeight(noteRow, 176f);
                 _noteText = noteRow.GetComponentInChildren<TMP_Text>(true);
                 if (_noteText != null)
                 {
@@ -204,9 +209,11 @@ namespace ThePlanetVRafter.UI
                     {
                         _noteText.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 1050f);
                     }
-                    _noteText.fontSize = Mathf.Max(20f, _noteText.fontSize * 0.68f);
+                    _noteText.fontSize = Mathf.Max(22f, _noteText.fontSize * 0.72f);
+                    _noteText.lineSpacing = 12f;
                     _noteText.color = new Color(0.72f, 0.88f, 0.98f, 0.95f);
                     _noteText.alignment = TextAlignmentOptions.MidlineLeft;
+                    _noteText.richText = true;
                     _noteText.textWrappingMode = TextWrappingModes.Normal;
                     _noteText.overflowMode = TextOverflowModes.Overflow;
                     _noteText.text = VRControlBindingsRegistry.GetControlsNoteText();
@@ -253,6 +260,8 @@ namespace ThePlanetVRafter.UI
             VRUiOverlayPrimitives.ScheduleScrollReset(_scrollRect);
 
             _built = true;
+            VRInputMarkup.OnPresentationChanged -= Refresh;
+            VRInputMarkup.OnPresentationChanged += Refresh;
             SuppressVanillaControls();
             Plugin.Logger.LogInfo($"[VRControlsTabAdapter] Replaced Controls tab in '{panel.gameObject.name}' with {_rows.Count} read-only VR bindings across {categories.Count} categories (suppressed {_hiddenVanillaObjects.Count} vanilla objects).");
         }
@@ -444,7 +453,7 @@ namespace ThePlanetVRafter.UI
             {
                 StretchLabelVertically(row.transform, actionLabel.rectTransform, paddingY: 8f);
                 actionLabel.alignment = TextAlignmentOptions.MidlineLeft;
-                actionLabel.lineSpacing = 6f;
+                actionLabel.lineSpacing = 10f;
                 actionLabel.richText = true;
                 actionLabel.textWrappingMode = TextWrappingModes.Normal;
                 actionLabel.overflowMode = TextOverflowModes.Overflow;
@@ -518,7 +527,15 @@ namespace ThePlanetVRafter.UI
                 DestroyImmediate(oldControl.gameObject);
             }
 
-            if (badgeGo.TryGetComponent<Image>(out var bgImg))
+            if (VRControlIconAtlas.IsAvailable)
+            {
+                Image[] badgeImages = badgeGo.GetComponentsInChildren<Image>(true);
+                for (int i = 0; i < badgeImages.Length; i++)
+                {
+                    badgeImages[i].enabled = false;
+                }
+            }
+            else if (badgeGo.TryGetComponent<Image>(out var bgImg))
             {
                 bgImg.color = new Color(0.11f, 0.22f, 0.34f, 0.90f);
             }
@@ -526,14 +543,17 @@ namespace ThePlanetVRafter.UI
             TMP_Text? badgeTxt = badgeGo.GetComponentInChildren<TMP_Text>(true);
             if (badgeTxt != null)
             {
+                VRUiOverlayPrimitives.StretchFill(badgeTxt.rectTransform, 6f, 0f, 6f, 0f);
+                badgeTxt.margin = Vector4.zero;
                 badgeTxt.color = new Color(0.86f, 0.96f, 1.00f, 1.0f);
+                badgeTxt.richText = true;
                 badgeTxt.enableAutoSizing = true;
-                badgeTxt.fontSizeMin = 15f;
-                badgeTxt.fontSizeMax = 25f;
+                badgeTxt.fontSizeMin = 18f;
+                badgeTxt.fontSizeMax = 36f;
                 badgeTxt.textWrappingMode = TextWrappingModes.NoWrap;
-                badgeTxt.overflowMode = TextOverflowModes.Ellipsis;
+                badgeTxt.overflowMode = TextOverflowModes.Overflow;
                 badgeTxt.alignment = TextAlignmentOptions.Center;
-                badgeTxt.text = entry.InputLabel;
+                badgeTxt.text = entry.FormatBadge();
             }
 
             _rows.Add(new BindingRowBinding(categoryId, entryIndex, row, actionLabel, badgeTxt));
@@ -579,7 +599,7 @@ namespace ThePlanetVRafter.UI
                 }
                 if (row.BadgeText != null)
                 {
-                    row.BadgeText.text = entry.InputLabel;
+                    row.BadgeText.text = entry.FormatBadge();
                 }
             }
 

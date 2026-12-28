@@ -21,9 +21,9 @@ namespace ThePlanetVRafter.UI
         private const int WingSortingOrder = 2202;
         private const int WingPanelRenderQueue = 4030;
         private const int WingFontRenderQueue = 4035;
-        private const float CanvasWidth = 780f;
-        private const float CanvasHeight = 680f;
-        private const float BasePhysicalScale = 0.00080f;
+        private const float CanvasWidth = 860f;
+        private const float CanvasHeight = 900f;
+        private const float BasePhysicalScale = 0.00086f;
         private const int MaxBindingRows = 16;
 
         private sealed class BindingRowWidget
@@ -139,11 +139,13 @@ namespace ThePlanetVRafter.UI
             _panelMaterial ??= VRUiOverlayPrimitives.CreatePanelMaterial(WingPanelRenderQueue);
             BuildWingCanvas();
             RefreshContent();
+            VRInputMarkup.OnPresentationChanged += RefreshContent;
             SceneManager.sceneLoaded += OnSceneLoaded;
         }
 
         private void OnDestroy()
         {
+            VRInputMarkup.OnPresentationChanged -= RefreshContent;
             SceneManager.sceneLoaded -= OnSceneLoaded;
             DestroyVisuals();
         }
@@ -352,7 +354,7 @@ namespace ThePlanetVRafter.UI
                 {
                     var entry = cat.Entries[i];
                     row.Root.SetActive(true);
-                    row.KeyText.text = entry.InputLabel;
+                    row.KeyText.text = entry.FormatBadge();
                     row.ActionText.text = entry.ActionLabel;
                 }
                 else
@@ -480,7 +482,7 @@ namespace ThePlanetVRafter.UI
 
             // Card containing category title + binding rows
             const float cardTop = 108f;
-            const float cardH = 524f;
+            const float cardH = 744f;
             var card = VRUiOverlayPrimitives.CreateImage(
                 _canvasGo.transform,
                 "BindingsCard",
@@ -494,15 +496,15 @@ namespace ThePlanetVRafter.UI
                 card.transform,
                 "CategoryHeading",
                 "ON FOOT & BASE BUILDING",
-                17f,
+                19f,
                 TextAlignmentOptions.Left,
                 VRUiOverlayPrimitives.ColAccent);
-            VRUiOverlayPrimitives.SetTopLeftBox(_categoryHeadingText.rectTransform, 14f, 10f, CanvasWidth - 72f, 24f);
+            VRUiOverlayPrimitives.SetTopLeftBox(_categoryHeadingText.rectTransform, 14f, 10f, CanvasWidth - 72f, 26f);
 
             float innerW = CanvasWidth - 68f;
-            const float rowsStartY = 38f;
-            const float rowStep = 30f;
-            const float keyBadgeW = 285f;
+            const float rowsStartY = 42f;
+            const float rowStep = 43f;
+            float keyBadgeW = VRControlIconAtlas.IsAvailable ? 240f : 300f;
             float actionW = innerW - keyBadgeW - 14f;
 
             for (int i = 0; i < MaxBindingRows; i++)
@@ -530,32 +532,42 @@ namespace ThePlanetVRafter.UI
                     new Color(0.12f, 0.27f, 0.40f, 0.90f),
                     _panelMaterial,
                     raycastTarget: false);
-                VRUiOverlayPrimitives.SetTopLeftBox(keyBg.rectTransform, 4f, 2f, keyBadgeW, rowStep - 6f);
+                if (VRControlIconAtlas.IsAvailable)
+                {
+                    keyBg.enabled = false;
+                    VRUiOverlayPrimitives.SetTopLeftBox(keyBg.rectTransform, 4f, 0f, keyBadgeW, rowStep - 2f);
+                }
+                else
+                {
+                    VRUiOverlayPrimitives.SetTopLeftBox(keyBg.rectTransform, 4f, 2f, keyBadgeW, rowStep - 6f);
+                }
 
                 var keyTxt = VRUiOverlayPrimitives.CreateText(
                     keyBg.transform,
                     "KeyLabel",
                     string.Empty,
-                    15f,
+                    20f,
                     TextAlignmentOptions.Center,
                     VRUiOverlayPrimitives.ColTextMain);
-                VRUiOverlayPrimitives.StretchFill(keyTxt.rectTransform, 6f, 1f, 6f, 1f);
+                VRUiOverlayPrimitives.StretchFill(keyTxt.rectTransform, 6f, 0f, 6f, 0f);
+                keyTxt.richText = true;
                 keyTxt.enableAutoSizing = true;
-                keyTxt.fontSizeMin = 12f;
-                keyTxt.fontSizeMax = 15.5f;
+                keyTxt.fontSizeMin = 14f;
+                keyTxt.fontSizeMax = 24f;
                 keyTxt.textWrappingMode = TextWrappingModes.NoWrap;
+                keyTxt.overflowMode = TextOverflowModes.Overflow;
 
                 var actionTxt = VRUiOverlayPrimitives.CreateText(
                     rowGo.transform,
                     "ActionLabel",
                     string.Empty,
-                    15.5f,
+                    18f,
                     TextAlignmentOptions.Left,
                     VRUiOverlayPrimitives.ColTextDim);
                 VRUiOverlayPrimitives.SetTopLeftBox(actionTxt.rectTransform, keyBadgeW + 14f, 2f, actionW, rowStep - 6f);
                 actionTxt.enableAutoSizing = true;
-                actionTxt.fontSizeMin = 12f;
-                actionTxt.fontSizeMax = 16f;
+                actionTxt.fontSizeMin = 14f;
+                actionTxt.fontSizeMax = 20f;
                 actionTxt.textWrappingMode = TextWrappingModes.NoWrap;
 
                 _rows[i] = new BindingRowWidget
@@ -572,10 +584,10 @@ namespace ThePlanetVRafter.UI
                 _canvasGo.transform,
                 "FooterStatus",
                 string.Empty,
-                15f,
+                16f,
                 TextAlignmentOptions.Center,
                 VRUiOverlayPrimitives.ColTextDim);
-            VRUiOverlayPrimitives.SetTopLeftBox(_footerStatusText.rectTransform, 22f, CanvasHeight - 38f, CanvasWidth - 44f, 26f);
+            VRUiOverlayPrimitives.SetTopLeftBox(_footerStatusText.rectTransform, 22f, CanvasHeight - 40f, CanvasWidth - 44f, 28f);
 
             VRGameContext.SetLayerRecursively(_canvasGo, uiLayer);
             _canvasGo.SetActive(false);

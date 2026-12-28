@@ -67,6 +67,12 @@ namespace ThePlanetVRafter.Patches
             TMP_Text? tmp = __instance.GetComponent<TMP_Text>();
             if (tmp != null)
             {
+                VRControlIconAtlas.EnsureGlobalRegistration();
+                if (tmp.spriteAsset != null)
+                {
+                    VRControlIconAtlas.EnsureFallbackOn(tmp.spriteAsset);
+                }
+                tmp.richText = true;
                 tmp.text = ResolveOrFallback(actionRef.action.name, idx);
             }
             return false;
@@ -97,6 +103,13 @@ namespace ThePlanetVRafter.Patches
             if (!Plugin.IsVrEnabled || !VRManager.IsInitialized || string.IsNullOrEmpty(stringCode) || string.IsNullOrEmpty(__result))
                 return;
 
+            if (stringCode == "UI_ClickEquipable")
+            {
+                string triggerGlyph = VRInputMarkup.Glyph(VRInputGlyph.ActiveLaserTrigger, compact: false);
+                ApplyActionPromptReplacement(ref __result, triggerGlyph, @"Left[\s-]+Click|Click", VRInputMarkup.GetPlainLabel(VRInputGlyph.ActiveLaserTrigger));
+                return;
+            }
+
             if (stringCode != "UI_ClickUsable" &&
                 stringCode != "Ui_clickbuildable" &&
                 stringCode != "UI_ClickGainTokens" &&
@@ -105,14 +118,22 @@ namespace ThePlanetVRafter.Patches
                 return;
             }
 
-            string vrGripLabel = VRControlBindingsRegistry.ActiveGripLabel;
-            if (__result.IndexOf("Right Click", StringComparison.OrdinalIgnoreCase) >= 0)
+            string gripGlyph = VRInputMarkup.Glyph(VRInputGlyph.ActiveLaserGrip, compact: false);
+            ApplyActionPromptReplacement(ref __result, gripGlyph, @"Right[\s-]+Click", VRControlBindingsRegistry.ActiveGripLabel);
+        }
+
+        private static void ApplyActionPromptReplacement(ref string result, string glyphOrLabel, string englishPattern, string plainGuard)
+        {
+            if (result.IndexOf("<sprite ", StringComparison.Ordinal) >= 0)
+                return;
+
+            if (Regex.IsMatch(result, englishPattern, RegexOptions.IgnoreCase))
             {
-                __result = Regex.Replace(__result, "Right Click", vrGripLabel, RegexOptions.IgnoreCase);
+                result = Regex.Replace(result, englishPattern, glyphOrLabel, RegexOptions.IgnoreCase);
             }
-            else if (__result.IndexOf(vrGripLabel, StringComparison.OrdinalIgnoreCase) < 0)
+            else if (result.IndexOf(plainGuard, StringComparison.OrdinalIgnoreCase) < 0)
             {
-                __result = $"{vrGripLabel}: {__result}";
+                result = $"{glyphOrLabel} {result}";
             }
         }
     }

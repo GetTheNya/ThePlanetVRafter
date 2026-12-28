@@ -139,6 +139,7 @@ namespace ThePlanetVRafter
 
             VRAssetBundles.Initialize(Logger);
             VRPostProcessFixup.Initialize(Logger);
+            VRControlIconAtlas.Initialize(Logger);
             VRUIManager.Initialize(Logger);
             VRCameraController.Initialize(Logger);
             VRControllerManager.Initialize(Logger);
@@ -215,6 +216,7 @@ namespace ThePlanetVRafter
             VRCameraController.Shutdown();
             VRPostProcessFixup.Shutdown();
             VRShaderFixup.Shutdown();
+            VRControlIconAtlas.Shutdown();
             VRAssetBundles.Shutdown();
             VRManager.Shutdown(Logger);
         }
