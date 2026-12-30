@@ -28,9 +28,14 @@ namespace ThePlanetVRafter.VR
         private static readonly Vector3 GripLocalEuler = new Vector3(42.15f, 13.13f, 0.28f);
         private const float GloveScaleMultiplier = 1.0f;
 
-        // Calibrated right-hand index-tip laser & watch-tap point (mirrored for Left)
-        public static readonly Vector3 LaserLocalPos = new Vector3(0.0214f, -0.0402f, 0.0918f);
-        public static readonly Vector3 LaserLocalEuler = new Vector3(40.95f, -12.21f, 1.71f);
+        // Calibrated right-hand index-tip laser & watch-tap point (mirrored for Left).
+        // StraightPointerLocalEuler matches the forearm/wrist pitch with 0° yaw so the ray goes straight ahead.
+        public static readonly Vector3 StraightPointerLocalEuler = new Vector3(42.15f, 0f, 0f);
+        private const float DistalTipForwardPadding = 0.006f;
+
+        // Fallback controller-local pointer pose used only when glove rigs are not built yet.
+        public static readonly Vector3 LaserLocalPos = new Vector3(0.0412f, -0.0403f, 0.0832f);
+        public static readonly Vector3 LaserLocalEuler = StraightPointerLocalEuler;
 
         private const float FingerLerpSpeed = 18f;
 
@@ -57,10 +62,6 @@ namespace ThePlanetVRafter.VR
 
         private GloveRig? _leftGlove;
         private GloveRig? _rightGlove;
-
-        private XRNode _lastMenuLaserNode = XRNode.RightHand;
-        private bool _prevLeftTrigger;
-        private bool _prevRightTrigger;
 
         public static bool IsActiveForNode(XRNode node)
         {
@@ -100,12 +101,36 @@ namespace ThePlanetVRafter.VR
                 return false;
             }
 
+            GloveRig? glove = node == XRNode.LeftHand ? _instance!._leftGlove : _instance!._rightGlove;
+            if (glove != null && glove.TryGetStraightPointerRay(controllerTransform, out origin, out forward))
+                return true;
+
             Vector3 localPos = new Vector3(handSign * LaserLocalPos.x, LaserLocalPos.y, LaserLocalPos.z);
             Quaternion localRot = Quaternion.Euler(LaserLocalEuler.x, handSign * LaserLocalEuler.y, handSign * LaserLocalEuler.z);
 
             origin = controllerTransform.TransformPoint(localPos);
             forward = (controllerTransform.rotation * localRot) * Vector3.forward;
             return true;
+        }
+
+        /// <summary>
+        /// Returns the default controller-local pointer pose derived from the straightened index finger.
+        /// Falls back to static constants when glove rigs are not built yet.
+        /// </summary>
+        public static void GetDefaultPointerLocalPose(XRNode node, out Vector3 localPos, out Quaternion localRot)
+        {
+            GloveRig? glove = _instance == null
+                ? null
+                : (node == XRNode.LeftHand ? _instance._leftGlove : _instance._rightGlove);
+            if (glove != null)
+            {
+                glove.GetControllerLocalPointerPose(out localPos, out localRot);
+                return;
+            }
+
+            float handSign = node == XRNode.LeftHand ? -1f : 1f;
+            localPos = new Vector3(handSign * LaserLocalPos.x, LaserLocalPos.y, LaserLocalPos.z);
+            localRot = Quaternion.Euler(StraightPointerLocalEuler.x, handSign * StraightPointerLocalEuler.y, handSign * StraightPointerLocalEuler.z);
         }
 
         /// <summary>
@@ -170,7 +195,6 @@ namespace ThePlanetVRafter.VR
         private void InitInternal()
         {
             SceneManager.sceneLoaded += OnSceneLoaded;
-            _lastMenuLaserNode = VRControllerManager.IsLeftHanded ? XRNode.LeftHand : XRNode.RightHand;
         }
 
         private void OnDestroy()
@@ -337,28 +361,16 @@ namespace ThePlanetVRafter.VR
 
         private void UpdateFingerPoses()
         {
-            float leftTrig = ReadAxis(XRNode.LeftHand, CommonUsages.trigger);
-            float leftGrip = ReadAxis(XRNode.LeftHand, CommonUsages.grip);
-            float rightTrig = ReadAxis(XRNode.RightHand, CommonUsages.trigger);
-            float rightGrip = ReadAxis(XRNode.RightHand, CommonUsages.grip);
+            InputDevice leftDev = VRControllerManager.LeftDevice;
+            InputDevice rightDev = VRControllerManager.RightDevice;
+            float leftTrig = VRControllerInput.ReadTriggerValue(XRNode.LeftHand, leftDev);
+            float leftGrip = VRControllerInput.ReadGripValue(XRNode.LeftHand, leftDev);
+            float rightTrig = VRControllerInput.ReadTriggerValue(XRNode.RightHand, rightDev);
+            float rightGrip = VRControllerInput.ReadGripValue(XRNode.RightHand, rightDev);
 
             bool menuOpen = VRGameContext.IsAnyWindowOrMenuOpen();
             bool isLeftDom = VRControllerManager.IsLeftHanded;
-
-            // Track laser hand-off in menus (mirrors VRLaserPointer trigger hand-off)
-            bool leftTrigDown = leftTrig > 0.55f;
-            bool rightTrigDown = rightTrig > 0.55f;
-            if (menuOpen)
-            {
-                if (leftTrigDown && !_prevLeftTrigger) _lastMenuLaserNode = XRNode.LeftHand;
-                if (rightTrigDown && !_prevRightTrigger) _lastMenuLaserNode = XRNode.RightHand;
-            }
-            else
-            {
-                _lastMenuLaserNode = isLeftDom ? XRNode.LeftHand : XRNode.RightHand;
-            }
-            _prevLeftTrigger = leftTrigDown;
-            _prevRightTrigger = rightTrigDown;
+            XRNode activeUiLaserNode = VRControllerManager.ActiveUiLaserNode;
 
             // Follow VRWristHud's authoritative proximity state (covers both WatchCanvas and WingCanvas)
             bool nearWatch = !menuOpen && UI.VRWristHud.IsInteractingWithWatch;
@@ -384,7 +396,7 @@ namespace ThePlanetVRafter.VR
                 _leftGlove!,
                 isDominant: isLeftDom,
                 allowVanillaGrip: true,
-                isLaserHand: (menuOpen && _lastMenuLaserNode == XRNode.LeftHand) || (buildWheelOpen && isLeftDom),
+                isLaserHand: (menuOpen && activeUiLaserNode == XRNode.LeftHand) || (buildWheelOpen && isLeftDom),
                 holdingMultitool: isLeftDom && holdingMultitool,
                 nearWatchPoint: isLeftDom && !menuOpen && nearWatch,
                 teleportPoint: !isLeftDom && teleportAiming,
@@ -396,7 +408,7 @@ namespace ThePlanetVRafter.VR
                 _rightGlove!,
                 isDominant: !isLeftDom,
                 allowVanillaGrip: true,
-                isLaserHand: (menuOpen && _lastMenuLaserNode == XRNode.RightHand) || (buildWheelOpen && !isLeftDom),
+                isLaserHand: (menuOpen && activeUiLaserNode == XRNode.RightHand) || (buildWheelOpen && !isLeftDom),
                 holdingMultitool: !isLeftDom && holdingMultitool,
                 nearWatchPoint: !isLeftDom && !menuOpen && nearWatch,
                 teleportPoint: isLeftDom && teleportAiming,
@@ -433,12 +445,14 @@ namespace ThePlanetVRafter.VR
             }
 #endif
             bool useVanillaGrip = allowVanillaGrip && holdingMultitool && isDominant && glove.HasVanillaGrip;
+            bool isPointing = isLaserHand || nearWatchPoint || teleportPoint;
 
             float tThumb, tIndex, tMiddle, tRing, tPinky;
-            if (isLaserHand || nearWatchPoint || teleportPoint)
+            if (isPointing)
             {
+                // Keep index finger completely straight along the laser ray even when pulling trigger
                 tThumb = 0.50f;
-                tIndex = isLaserHand ? Mathf.Lerp(0.04f, 0.24f, trigger) : 0.04f;
+                tIndex = 0f;
                 tMiddle = 0.84f;
                 tRing = 0.88f;
                 tPinky = 0.90f;
@@ -462,15 +476,7 @@ namespace ThePlanetVRafter.VR
                 tThumb = Mathf.Lerp(0.12f, 0.62f, Mathf.Max(grip, trigger * 0.65f));
             }
 
-            glove.ApplyPose(tThumb, tIndex, tMiddle, tRing, tPinky, useVanillaGrip, trigger, dt);
-        }
-
-        private static float ReadAxis(XRNode node, InputFeatureUsage<float> usage)
-        {
-            var dev = InputDevices.GetDeviceAtXRNode(node);
-            if (dev.isValid && dev.TryGetFeatureValue(usage, out float val))
-                return Mathf.Clamp01(val);
-            return 0f;
+            glove.ApplyPose(tThumb, tIndex, tMiddle, tRing, tPinky, straightenIndex: isPointing, useVanillaGrip, trigger, dt);
         }
 
         // =====================================================================
@@ -484,6 +490,7 @@ namespace ThePlanetVRafter.VR
                 public readonly Transform Bone;
                 public readonly Transform OrigBone;
                 public readonly Quaternion RestRot;
+                public Quaternion StraightRot;
                 public Quaternion VanillaGripRot;
                 public readonly Vector3 CurlAxis;
                 public readonly float MaxAngle;
@@ -493,6 +500,7 @@ namespace ThePlanetVRafter.VR
                     Bone = bone;
                     OrigBone = origBone;
                     RestRot = restRot;
+                    StraightRot = restRot;
                     VanillaGripRot = origBone != null ? origBone.localRotation : restRot;
                     CurlAxis = curlAxis;
                     MaxAngle = maxAngle;
@@ -505,6 +513,9 @@ namespace ThePlanetVRafter.VR
             private readonly Quaternion _alignRot;
             private readonly Phalanx[][] _fingers; // 0=Thumb, 1=Index, 2=Middle, 3=Ring, 4=Pinky
             private readonly float[] _curls = new float[5];
+            private readonly Vector3 _straightTipInRoot;
+            private readonly Vector3 _straightDirInRoot;
+            private float _indexStraightBlend;
             private float _vanillaGripBlend;
             private bool _capturedVanillaGrip;
             private Material? _sourceMaterial;
@@ -514,13 +525,22 @@ namespace ThePlanetVRafter.VR
             public bool HasVanillaGrip => _capturedVanillaGrip;
             public Transform RootTransform => _rootGo.transform;
 
-            private GloveRig(GameObject rootGo, SkinnedMeshRenderer smr, float handSign, Quaternion alignRot, Phalanx[][] fingers)
+            private GloveRig(
+                GameObject rootGo,
+                SkinnedMeshRenderer smr,
+                float handSign,
+                Quaternion alignRot,
+                Phalanx[][] fingers,
+                Vector3 straightTipInRoot,
+                Vector3 straightDirInRoot)
             {
                 _rootGo = rootGo;
                 _smr = smr;
                 _handSign = handSign;
                 _alignRot = alignRot;
                 _fingers = fingers;
+                _straightTipInRoot = straightTipInRoot;
+                _straightDirInRoot = straightDirInRoot;
             }
 
             public static GloveRig? Create(
@@ -553,10 +573,11 @@ namespace ThePlanetVRafter.VR
                 Matrix4x4[] bindposes = origSmr.sharedMesh.bindposes;
                 bool hasBindposes = bindposes != null && bindposes.Length == origBones.Length;
 
-                // Root mounted on VR_*Controller_Target with mirrored grip offset
+                // Root mounted on VR_*Controller_Target starting at canonical grip offset so bindpose
+                // curl axes and straight-index math are deterministic even during debug calibration
                 var rootGo = new GameObject(handSign < 0f ? "VRHandGlove_Left" : "VRHandGlove_Right");
                 rootGo.transform.SetParent(parentTarget, false);
-                ApplyRootOffset(rootGo.transform, handSign);
+                ApplyCanonicalRootOffset(rootGo.transform, handSign);
 
                 // Alignment pivot rotated so fingers point +Z and Index->Pinky points +Y (pistol grip)
                 var alignGo = new GameObject("HandAlignPivot");
@@ -635,11 +656,43 @@ namespace ThePlanetVRafter.VR
                 smr.shadowCastingMode = ShadowCastingMode.Off;
                 smr.receiveShadows = false;
 
-                log?.LogInfo($"[VRHandGloves] Created {rootGo.name}: bindposes={hasBindposes} | alignEuler={alignRot.eulerAngles} | scale={cloneHand.localScale}");
+                // Compute straight index finger pose & fingertip pointer ray in canonical glove root space
+                Quaternion canonicalGripRot = Quaternion.Euler(GripLocalEuler.x, handSign * GripLocalEuler.y, handSign * GripLocalEuler.z);
+                Quaternion straightPointerRot = Quaternion.Euler(StraightPointerLocalEuler.x, handSign * StraightPointerLocalEuler.y, handSign * StraightPointerLocalEuler.z);
+                Vector3 straightDirInRoot = (Quaternion.Inverse(canonicalGripRot) * (straightPointerRot * Vector3.forward)).normalized;
 
-                var rig = new GloveRig(rootGo, smr, handSign, alignRot, fingers);
+                ComputeStraightIndexPose(
+                    rootGo.transform,
+                    fingers[1],
+                    sidePrefix + "Index4",
+                    straightDirInRoot,
+                    out Vector3 straightTipInRoot,
+                    out bool hasIndexTipBone,
+                    out float[] bindposeBends);
+
+                // Apply any live DEBUG calibrator override only after canonical straight-index computation
+                ApplyRootOffset(rootGo.transform, handSign);
+
+                var rig = new GloveRig(rootGo, smr, handSign, alignRot, fingers, straightTipInRoot, straightDirInRoot);
                 rig.SetMaterial(origSmr.sharedMaterial);
+
+                rig.GetControllerLocalPointerPose(out Vector3 ctrlTipPos, out Quaternion ctrlTipRot);
+                float bend0 = bindposeBends.Length > 0 ? bindposeBends[0] : 0f;
+                float bend1 = bindposeBends.Length > 1 ? bindposeBends[1] : 0f;
+                float bend2 = bindposeBends.Length > 2 ? bindposeBends[2] : 0f;
+                log?.LogInfo(
+                    $"[VRHandGloves] Created {rootGo.name}: bindposes={hasBindposes} | alignEuler={alignRot.eulerAngles} | scale={cloneHand.localScale} | " +
+                    $"hasIndexTipBone={hasIndexTipBone} | indexBindposeBend=({bend0:F1}°, {bend1:F1}°, {bend2:F1}°) | " +
+                    $"straightTipLocal=({ctrlTipPos.x:F4}, {ctrlTipPos.y:F4}, {ctrlTipPos.z:F4}) | straightEuler={ctrlTipRot.eulerAngles}");
+
                 return rig;
+            }
+
+            private static void ApplyCanonicalRootOffset(Transform root, float handSign)
+            {
+                root.localPosition = new Vector3(handSign * GripLocalPos.x, GripLocalPos.y, GripLocalPos.z);
+                root.localRotation = Quaternion.Euler(GripLocalEuler.x, handSign * GripLocalEuler.y, handSign * GripLocalEuler.z);
+                root.localScale = Vector3.one;
             }
 
             private static void ApplyRootOffset(Transform root, float handSign)
@@ -653,9 +706,121 @@ namespace ThePlanetVRafter.VR
                     return;
                 }
 #endif
-                root.localPosition = new Vector3(handSign * GripLocalPos.x, GripLocalPos.y, GripLocalPos.z);
-                root.localRotation = Quaternion.Euler(GripLocalEuler.x, handSign * GripLocalEuler.y, handSign * GripLocalEuler.z);
-                root.localScale = Vector3.one;
+                ApplyCanonicalRootOffset(root, handSign);
+            }
+
+            private static void ComputeStraightIndexPose(
+                Transform rootTransform,
+                Phalanx[] indexChain,
+                string tipBoneToken,
+                Vector3 straightDirInRoot,
+                out Vector3 straightTipInRoot,
+                out bool hasIndexTipBone,
+                out float[] bindposeBends)
+            {
+                if (indexChain.Length == 0)
+                {
+                    straightTipInRoot = new Vector3(0f, 0.035f, 0.165f);
+                    hasIndexTipBone = false;
+                    bindposeBends = Array.Empty<float>();
+                    return;
+                }
+
+                for (int i = 0; i < indexChain.Length; i++)
+                {
+                    indexChain[i].Bone.localRotation = indexChain[i].RestRot;
+                }
+
+                Transform pLast = indexChain[indexChain.Length - 1].Bone;
+                Transform? tipChild = FindChildContaining(pLast, tipBoneToken);
+                if (tipChild == null)
+                {
+                    for (int c = 0; c < pLast.childCount; c++)
+                    {
+                        Transform candidate = pLast.GetChild(c);
+                        if (candidate.localPosition.sqrMagnitude > 1e-8f)
+                        {
+                            tipChild = candidate;
+                            break;
+                        }
+                    }
+                }
+                hasIndexTipBone = tipChild != null;
+
+                var boneDirLocal = new Vector3[indexChain.Length];
+                for (int i = 0; i < indexChain.Length; i++)
+                {
+                    if (i + 1 < indexChain.Length && indexChain[i + 1].Bone.localPosition.sqrMagnitude > 1e-8f)
+                    {
+                        boneDirLocal[i] = indexChain[i + 1].Bone.localPosition.normalized;
+                    }
+                    else if (tipChild != null && tipChild.localPosition.sqrMagnitude > 1e-8f)
+                    {
+                        boneDirLocal[i] = tipChild.localPosition.normalized;
+                    }
+                    else if (i > 0)
+                    {
+                        boneDirLocal[i] = boneDirLocal[i - 1];
+                    }
+                    else
+                    {
+                        boneDirLocal[i] = Vector3.up;
+                    }
+                }
+
+                float fallbackDistalLenWorld = 0.028f;
+                if (tipChild == null)
+                {
+                    float prevSegLenWorld = indexChain.Length >= 2
+                        ? Vector3.Distance(indexChain[indexChain.Length - 2].Bone.position, pLast.position)
+                        : 0f;
+                    fallbackDistalLenWorld = prevSegLenWorld > 0.005f ? prevSegLenWorld * 1.05f : 0.028f;
+                }
+
+                Vector3 targetDirWorld = rootTransform.TransformDirection(straightDirInRoot).normalized;
+                bindposeBends = new float[indexChain.Length];
+
+                // Straighten parent-to-child so each phalanx measures its direction after its parent has aligned
+                for (int i = 0; i < indexChain.Length; i++)
+                {
+                    ref var p = ref indexChain[i];
+                    Transform bone = p.Bone;
+
+                    Vector3 curDirWorld;
+                    if (i + 1 < indexChain.Length)
+                    {
+                        Vector3 diff = indexChain[i + 1].Bone.position - bone.position;
+                        curDirWorld = diff.sqrMagnitude > 1e-8f
+                            ? diff.normalized
+                            : bone.TransformDirection(boneDirLocal[i]).normalized;
+                    }
+                    else if (tipChild != null)
+                    {
+                        Vector3 diff = tipChild.position - bone.position;
+                        curDirWorld = diff.sqrMagnitude > 1e-8f
+                            ? diff.normalized
+                            : bone.TransformDirection(boneDirLocal[i]).normalized;
+                    }
+                    else
+                    {
+                        curDirWorld = bone.TransformDirection(boneDirLocal[i]).normalized;
+                    }
+
+                    bindposeBends[i] = Vector3.Angle(curDirWorld, targetDirWorld);
+                    Quaternion deltaWorld = Quaternion.FromToRotation(curDirWorld, targetDirWorld);
+                    bone.rotation = deltaWorld * bone.rotation;
+                    p.StraightRot = bone.localRotation;
+                }
+
+                Vector3 tipWorld = tipChild != null
+                    ? tipChild.position + targetDirWorld * DistalTipForwardPadding
+                    : pLast.position + targetDirWorld * fallbackDistalLenWorld;
+                straightTipInRoot = rootTransform.InverseTransformPoint(tipWorld);
+
+                for (int i = 0; i < indexChain.Length; i++)
+                {
+                    indexChain[i].Bone.localRotation = indexChain[i].RestRot;
+                }
             }
 
             private static Transform CloneSubtree(
@@ -743,9 +908,13 @@ namespace ThePlanetVRafter.VR
                     {
                         boneDirLocal = chain[i + 1]!.localPosition.normalized;
                     }
+                    else if (bone.childCount > 0 && bone.GetChild(0).localPosition.sqrMagnitude > 1e-8f)
+                    {
+                        boneDirLocal = bone.GetChild(0).localPosition.normalized;
+                    }
                     else if (bone.localPosition.sqrMagnitude > 1e-8f)
                     {
-                        boneDirLocal = Quaternion.Inverse(bone.localRotation) * bone.localPosition.normalized;
+                        boneDirLocal = bone.localPosition.normalized;
                     }
                     else
                     {
@@ -940,17 +1109,51 @@ namespace ThePlanetVRafter.VR
                 _capturedVanillaGrip = true;
             }
 
+            public bool TryGetStraightPointerRay(Transform controllerTransform, out Vector3 origin, out Vector3 forward)
+            {
+                if (_rootGo == null)
+                {
+                    origin = default;
+                    forward = Vector3.forward;
+                    return false;
+                }
+
+                Transform root = _rootGo.transform;
+                if (root.parent == controllerTransform)
+                {
+                    origin = root.TransformPoint(_straightTipInRoot);
+                    forward = root.TransformDirection(_straightDirInRoot).normalized;
+                    return true;
+                }
+
+                GetControllerLocalPointerPose(out Vector3 localPos, out Quaternion localRot);
+                origin = controllerTransform.TransformPoint(localPos);
+                forward = (controllerTransform.rotation * localRot) * Vector3.forward;
+                return true;
+            }
+
+            public void GetControllerLocalPointerPose(out Vector3 localPos, out Quaternion localRot)
+            {
+                Transform root = _rootGo.transform;
+                localPos = root.localPosition + root.localRotation * Vector3.Scale(root.localScale, _straightTipInRoot);
+                Vector3 localDir = (root.localRotation * _straightDirInRoot).normalized;
+                Vector3 upRef = Mathf.Abs(localDir.y) > 0.99f ? (root.localRotation * Vector3.up) : Vector3.up;
+                localRot = Quaternion.LookRotation(localDir, upRef);
+            }
+
             public void ApplyPose(
                 float thumb,
                 float index,
                 float middle,
                 float ring,
                 float pinky,
+                bool straightenIndex,
                 bool useVanillaGrip,
                 float trigger,
                 float dt)
             {
                 float step = 1f - Mathf.Exp(-FingerLerpSpeed * dt);
+                _indexStraightBlend = Mathf.Lerp(_indexStraightBlend, straightenIndex ? 1f : 0f, step);
                 _vanillaGripBlend = Mathf.Lerp(_vanillaGripBlend, useVanillaGrip ? 1f : 0f, step);
 
                 ApplyFinger(0, thumb, trigger, step);
@@ -970,6 +1173,13 @@ namespace ThePlanetVRafter.VR
                 {
                     ref readonly var p = ref chain[i];
                     Quaternion procRot = p.RestRot * Quaternion.AngleAxis(p.MaxAngle * cur, p.CurlAxis);
+
+                    if (fingerIdx == 1 && _indexStraightBlend > 0.001f)
+                    {
+                        procRot = _indexStraightBlend >= 0.999f
+                            ? p.StraightRot
+                            : Quaternion.Slerp(procRot, p.StraightRot, _indexStraightBlend);
+                    }
 
                     if (_vanillaGripBlend > 0.001f)
                     {

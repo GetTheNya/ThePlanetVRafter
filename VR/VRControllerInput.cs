@@ -246,6 +246,32 @@ namespace ThePlanetVRafter.VR
             return 0f;
         }
 
+        public static float ReadGripValue(XRNode node, InputDevice device)
+        {
+            if (device.isValid)
+            {
+                if (device.TryGetFeatureValue(CommonUsages.grip, out float val))
+                    return Mathf.Clamp01(val);
+                if (device.TryGetFeatureValue(CommonUsages.gripButton, out bool pressed) && pressed)
+                    return 1f;
+            }
+
+            var cache = GetCache(node);
+            if (cache != null)
+            {
+                try
+                {
+                    if (cache.GripAxis != null)
+                        return Mathf.Clamp01(cache.GripAxis.ReadValue());
+                    if (cache.GripButton != null && cache.GripButton.isPressed)
+                        return 1f;
+                }
+                catch { }
+            }
+
+            return 0f;
+        }
+
         public static bool ReadGripPressed(XRNode node, InputDevice device, float threshold = GripPressThreshold)
         {
             if (device.isValid)

@@ -409,19 +409,13 @@ namespace ThePlanetVRafter.Diagnostics
             var laserState = _states[(int)TargetKind.Laser];
             if (!laserState.Initialized)
             {
-                float domSign = VRControllerManager.DominantHandSign;
+                VRHandGloves.GetDefaultPointerLocalPose(VRControllerManager.DominantNode, out Vector3 defaultPos, out Quaternion defaultRot);
                 laserState.Initialized = true;
-                laserState.InitPos = new Vector3(
-                    domSign * VRHandGloves.LaserLocalPos.x,
-                    VRHandGloves.LaserLocalPos.y,
-                    VRHandGloves.LaserLocalPos.z);
-                laserState.InitRot = Quaternion.Euler(
-                    VRHandGloves.LaserLocalEuler.x,
-                    domSign * VRHandGloves.LaserLocalEuler.y,
-                    domSign * VRHandGloves.LaserLocalEuler.z);
+                laserState.InitPos = defaultPos;
+                laserState.InitRot = defaultRot;
                 laserState.InitScale = 1f;
-                laserState.LocalPos = laserState.InitPos;
-                laserState.LocalRot = laserState.InitRot;
+                laserState.LocalPos = defaultPos;
+                laserState.LocalRot = defaultRot;
                 laserState.Scale = 1f;
             }
         }
