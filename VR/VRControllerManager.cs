@@ -93,6 +93,21 @@ namespace ThePlanetVRafter.VR
 
         public static XRNode ActiveUiLaserNode => _instance != null ? _instance._activeUiLaserNode : DominantNode;
 
+        public static void SuppressActiveLaserTriggerUntilRelease()
+        {
+            if (_instance == null)
+                return;
+
+            for (int i = 0; i < _instance._hands.Length; i++)
+            {
+                Transform? target = _instance._hands[i].Target;
+                if (target != null && target.TryGetComponent<VRLaserPointer>(out var laser))
+                {
+                    laser.SuppressTriggerUntilRelease();
+                }
+            }
+        }
+
         /// <summary>
         /// Returns the calibrated astronaut index-finger pointer ray when gloves are active,
         /// falling back to the controller's PointerOrigin or controller transform.

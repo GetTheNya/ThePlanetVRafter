@@ -71,8 +71,23 @@ namespace ThePlanetVRafter.UI
         public static string OffhandGripLabel => $"Offhand Grip ({OffhandName})";
         public static string OffhandGripShort => IsLeftHanded ? "R-Grip" : "L-Grip";
         public static bool IsHoldForWheel => VRConfig.BuildWheelTrigger == null || VRConfig.BuildWheelTrigger.Value == BuildWheelTriggerMode.HoldForWheel;
+        public static bool HidePhysicalMenuButton => VRManager.IsSteamVrRuntime;
         public static string ConstructionMenuHintShort => IsHoldForWheel ? "Tap X" : "Hold X";
         public static string BuildWheelHintShort => IsHoldForWheel ? "Hold X" : "Tap X";
+
+        public static string GetWristWatchMenuOptionsNote()
+        {
+            return HidePhysicalMenuButton
+                ? VRInputMarkup.Format("SteamVR detected: hold {vr:btn_b} anytime to open the Pause Menu, or tap the Menu icon (top-right) on your {vr:watch} Wrist Watch.")
+                : VRInputMarkup.Format("Tip: You can also open the Pause Menu anytime by holding {vr:btn_b} or tapping the Menu icon (top-right) on your {vr:watch} Wrist Watch.");
+        }
+
+        public static string GetPauseWingWatchMenuHint()
+        {
+            return HidePhysicalMenuButton
+                ? VRInputMarkup.Format("STEAMVR: Open Pause Menu by holding {vr:btn_b} or tapping the Menu icon on your {vr:watch} Watch")
+                : VRInputMarkup.Format("TIP: Open Pause Menu anytime with Hold {vr:btn_b} or the Menu icon on your {vr:watch} Watch");
+        }
 
         public static string GetHandSummaryLine()
         {
@@ -86,10 +101,20 @@ namespace ThePlanetVRafter.UI
 
         public static string GetControlsNoteText()
         {
+            if (HidePhysicalMenuButton)
+            {
+                return VRInputMarkup.Format(
+                    $"In {DominantHandName}-Handed mode, Dominant ({DominantHandName}) and Offhand ({OffhandName}) " +
+                    "{vr:dom_trigger} / {vr:dom_grip} / {vr:off_trigger} / {vr:off_grip} handle tools, teleport, and wrist watch, " +
+                    "while {vr:l_stick} / {vr:r_stick} and {vr:btn_a} / {vr:btn_b} / {vr:btn_x} / {vr:btn_y} remain on their physical controllers. " +
+                    "SteamVR detected: open the Pause Menu by holding {vr:btn_b} or tapping the Menu icon on your {vr:watch} Wrist Watch. Adjust VR options in the VR tab.");
+            }
+
             return VRInputMarkup.Format(
                 $"In {DominantHandName}-Handed mode, Dominant ({DominantHandName}) and Offhand ({OffhandName}) " +
                 "{vr:dom_trigger} / {vr:dom_grip} / {vr:off_trigger} / {vr:off_grip} handle tools, teleport, and wrist watch, " +
-                "while {vr:l_stick} / {vr:r_stick} and {vr:btn_a} / {vr:btn_b} / {vr:btn_x} / {vr:btn_y} / {vr:menu} remain on their physical controllers. Adjust VR options in the VR tab.");
+                "while {vr:l_stick} / {vr:r_stick} and {vr:btn_a} / {vr:btn_b} / {vr:btn_x} / {vr:btn_y} / {vr:menu} remain on their physical controllers. " +
+                "You can also open the Pause Menu anytime by holding {vr:btn_b} or tapping the Menu icon on your {vr:watch} Wrist Watch. Adjust VR options in the VR tab.");
         }
 
         public static List<VRControlCategory> BuildAllCategories()
@@ -148,11 +173,13 @@ namespace ThePlanetVRafter.UI
                 new VRBindingEntry("{vr:off_trigger}", "Cancel Teleport (while aiming)", null),
                 new VRBindingEntry("{vr:off_trigger} + {vr:r_stick_ud}", "Adjust Building Distance", "Pushes or pulls hologram (2.5–22 m)"),
                 new VRBindingEntry("{vr:btn_a}", "Jump / Jetpack / Swim Up", "Hold for Jetpack; direction follows Options -> VR"),
-                new VRBindingEntry("{vr:btn_b}", "Open Inventory", null),
+                new VRBindingEntry("{vr:btn_b}  <size=82%>(Tap)</size>", "Open Inventory", "Hold {vr:btn_b} to open the Pause Menu"),
                 new VRBindingEntry($"{{vr:btn_x}}  <size=82%>({(IsHoldForWheel ? "Tap" : "Hold")})</size>", "Open Construction Menu", "Mode configurable in Options -> VR"),
                 new VRBindingEntry($"{{vr:btn_x}}  <size=82%>({(IsHoldForWheel ? "Hold" : "Tap")})</size>", "Build Wheel (Pinned / Recent)", "Inner: Pinned | Outer: Recent | {vr:dom_trigger} confirm"),
                 new VRBindingEntry("{vr:btn_y}", "Toggle Flashlight", "Mountable on multitool, offhand, or helmet"),
-                new VRBindingEntry("{vr:menu}", "Open Pause Menu", null)
+                HidePhysicalMenuButton
+                    ? new VRBindingEntry("{vr:btn_b} <size=80%>(Hold)</size> / {vr:watch}", "Open Pause Menu", "SteamVR: hold {vr:btn_b} or tap the Menu icon on your Wrist Watch")
+                    : new VRBindingEntry("{vr:menu} / {vr:btn_b} <size=80%>(Hold)</size> / {vr:watch}", "Open Pause Menu", "Press Left Menu, hold {vr:btn_b}, or tap the Menu icon on your Wrist Watch")
             };
 
             return new VRControlCategory(
@@ -172,14 +199,16 @@ namespace ThePlanetVRafter.UI
                 new VRBindingEntry("{vr:grip_any} + {vr:trigger_any}", "Transfer Full Stack", "Transfers matching items in containers and crafters"),
                 new VRBindingEntry("{vr:stick_any_ud}", "Scroll Lists", "Smoothly scrolls lists (locked while pointing at slider)"),
                 new VRBindingEntry("{vr:stick_any_lr}", "Adjust Slider Value", "Precise step adjustment on hovered slider"),
-                new VRBindingEntry("{vr:btn_b}", "Close Window / Back", null),
+                new VRBindingEntry("{vr:btn_b}  <size=82%>(Tap)</size>", "Close Window / Back", "Hold {vr:btn_b} to jump straight to Pause Menu (or close Pause)"),
                 new VRBindingEntry("{vr:btn_x}", "Close Construction Menu", null),
                 new VRBindingEntry("{vr:star}", "Pin / Unpin to Build Wheel", "Keeps up to 6 favorites on the inner wheel ring"),
-                new VRBindingEntry("{vr:menu}", "Toggle Pause Menu", null),
+                HidePhysicalMenuButton
+                    ? new VRBindingEntry("{vr:btn_b} <size=80%>(Hold)</size> / {vr:watch}", "Open / Toggle Pause Menu", "SteamVR: hold {vr:btn_b} from gameplay or any menu, or tap the Watch Menu icon")
+                    : new VRBindingEntry("{vr:menu} / {vr:btn_b} <size=80%>(Hold)</size> / {vr:watch}", "Open / Toggle Pause Menu", "Press Left Menu, hold {vr:btn_b} (even in menus), or tap the Watch Menu icon"),
                 new VRBindingEntry("{vr:l_stick}", "Pan Overhead Map", "Active while Map window is open"),
                 new VRBindingEntry("{vr:r_stick_ud}", "Zoom Map", "Active while Map window is open"),
-                new VRBindingEntry("{vr:off_ctrl} {vr:watch}", $"Raise {OffhandName} Wrist Watch", "Shows Vitals, Terra, Tasks, Pinned Recipes & Map shortcut"),
-                new VRBindingEntry("{vr:dom_ctrl} / {vr:dom_trigger}", "Tap Watch Tabs / Swipe", "Tap VITALS, TERRA, TASKS, MAP or swipe horizontally")
+                new VRBindingEntry("{vr:off_ctrl} {vr:watch}", $"Raise {OffhandName} Wrist Watch", "Shows Vitals, Terra, Tasks, Pins, Map & Pause Menu icon"),
+                new VRBindingEntry("{vr:dom_ctrl} / {vr:dom_trigger}", "Tap Watch Tabs / Menu / Swipe", "Tap VITALS, TERRA, TASKS, MAP, Menu icon, or swipe pages")
             };
 
             return new VRControlCategory(
@@ -199,10 +228,12 @@ namespace ThePlanetVRafter.UI
                 new VRBindingEntry("{vr:r_stick_lr}", "Cockpit View Turn", "Uses your Snap or Smooth turn setting"),
                 new VRBindingEntry("{vr:btn_a}  <size=82%>(Hold)</size>", "Rover Jetpack", "Requires Vehicle Jetpack chip"),
                 new VRBindingEntry("{vr:l_stick_click}", "Vertical Hover Control", "Airborne with jetpack and no throttle/steering input"),
-                new VRBindingEntry("{vr:btn_b}", "Exit Rover", null),
+                new VRBindingEntry("{vr:btn_b}  <size=82%>(Tap)</size>", "Exit Rover", "Hold {vr:btn_b} to open the Pause Menu"),
                 new VRBindingEntry("{vr:btn_y}", "Toggle Headlights", "Requires Vehicle Lights chip"),
                 new VRBindingEntry("{vr:btn_x}", "Unflip / Reset Rover", null),
-                new VRBindingEntry("{vr:menu}", "Open Pause Menu", null),
+                HidePhysicalMenuButton
+                    ? new VRBindingEntry("{vr:btn_b} <size=80%>(Hold)</size> / {vr:watch}", "Open Pause Menu", "SteamVR: hold {vr:btn_b} or tap the Menu icon on your Wrist Watch")
+                    : new VRBindingEntry("{vr:menu} / {vr:btn_b} <size=80%>(Hold)</size> / {vr:watch}", "Open Pause Menu", "Press Left Menu, hold {vr:btn_b}, or tap the Menu icon on your Wrist Watch"),
                 new VRBindingEntry("{vr:r_stick_click}", "Open Chat", null)
             };
 
@@ -218,8 +249,10 @@ namespace ThePlanetVRafter.UI
             var entries = new List<VRBindingEntry>(4)
             {
                 new VRBindingEntry("{vr:r_stick_lr}", "Orbit 3rd-Person Camera", "Rotates view around your astronaut"),
-                new VRBindingEntry("{vr:l_stick} / {vr:btn_a} / {vr:btn_b} / {vr:dom_grip}", "Exit Emote / Stand Up", null),
-                new VRBindingEntry("{vr:menu}", "Open Pause Menu", null),
+                new VRBindingEntry("{vr:l_stick} / {vr:btn_a} / {vr:btn_b} <size=80%>(Tap)</size> / {vr:dom_grip}", "Exit Emote / Stand Up", "Hold {vr:btn_b} to open the Pause Menu"),
+                HidePhysicalMenuButton
+                    ? new VRBindingEntry("{vr:btn_b} <size=80%>(Hold)</size> / {vr:watch}", "Open Pause Menu", "SteamVR: hold {vr:btn_b} (or exit emote and tap the Watch Menu icon)")
+                    : new VRBindingEntry("{vr:menu} / {vr:btn_b} <size=80%>(Hold)</size>", "Open Pause Menu", "Or exit emote and tap the Menu icon on your Wrist Watch"),
                 new VRBindingEntry("{vr:r_stick_click}", "Open Chat", null)
             };
 
@@ -235,10 +268,14 @@ namespace ThePlanetVRafter.UI
         /// </summary>
         public static string BuildMainMenuQuickGuideText()
         {
+            string pauseLine = HidePhysicalMenuButton
+                ? "• Hold {vr:btn_b} / {vr:watch}: Pause   • Tap {vr:btn_b}: Backpack\n"
+                : "• {vr:menu} / Hold {vr:btn_b} / {vr:watch}: Pause   • Tap {vr:btn_b}: Backpack\n";
+
             return VRInputMarkup.Format(
                 "• {vr:dom_trigger}: Click UI / Use Tool / Mine\n" +
                 "• {vr:grip_any}: Interact / Consume / Stack (+{vr:trigger_any})\n" +
-                "• {vr:menu}: Pause   • {vr:btn_b}: Backpack\n" +
+                pauseLine +
                 "• {vr:off_trigger} (in UI): Swap Menu Laser");
         }
 
@@ -250,6 +287,12 @@ namespace ThePlanetVRafter.UI
             string buildMenuVerb = IsHoldForWheel ? "Tap" : "Hold";
             string buildWheelVerb = IsHoldForWheel ? "Hold" : "Tap";
 
+            string lastLeftLine = HidePhysicalMenuButton
+                ? "{vr:btn_y}  —  Flashlight   |   Hold {vr:btn_b}  —  Pause"
+                : "{vr:btn_y}  —  Flashlight   |   {vr:menu} / Hold {vr:btn_b}  —  Pause";
+
+            string watchHintLine = "   (Tap tabs, Map, or Menu icon to Pause / swipe!)\n";
+
             leftBody = VRInputMarkup.Format(
                 "{vr:l_stick}  —  Walk  ({vr:l_stick_click} = Sprint)\n" +
                 "{vr:r_stick}  —  Turn / Cycle Tool / Rotate Build\n" +
@@ -257,13 +300,13 @@ namespace ThePlanetVRafter.UI
                 "{vr:dom_grip}  —  Deconstruct / Cancel Build\n" +
                 "{vr:off_grip}  —  Teleport Arc (Hybrid mode)\n" +
                 "{vr:btn_a}  —  Jump / Hold for Jetpack\n" +
-                $"{{vr:btn_b}}  —  Inventory / Back   |   {buildMenuVerb} {{vr:btn_x}}  —  Build Menu\n" +
+                $"Tap {{vr:btn_b}}  —  Inventory / Back   |   {buildMenuVerb} {{vr:btn_x}}  —  Build Menu\n" +
                 $"{buildWheelVerb} {{vr:btn_x}}  —  Build Wheel (Pinned & Recent)\n" +
-                "{vr:btn_y}  —  Flashlight   |   {vr:menu}  —  Pause");
+                lastLeftLine);
 
             rightBody = VRInputMarkup.Format(
                 $"Raise {{vr:off_ctrl}} {{vr:watch}}  —  Holographic Watch\n" +
-                "   (Tap/swipe tabs with your other hand!)\n" +
+                watchHintLine +
                 "{vr:off_trigger} + {vr:r_stick_ud}  —  Build Distance\n" +
                 "{vr:grip_any} + {vr:trigger_any} (UI)  —  Transfer Whole Stack\n" +
                 "{vr:grip_any} Click (UI)  —  Consume / Right-Click\n" +
@@ -285,7 +328,10 @@ namespace ThePlanetVRafter.UI
                 VRInputMarkup.Format("TIP: Hold {vr:grip_any} + {vr:trigger_any} in inventory or storage to transfer an entire stack at once."),
                 VRInputMarkup.Format("TIP: Click {vr:grip_any} on food, water, or oxygen in inventory to consume it."),
                 VRInputMarkup.Format($"TIP: Raise your {{vr:off_ctrl}} wrist {{vr:watch}} to view oxygen, compass, Ti, objectives, and pinned recipes."),
-                VRInputMarkup.Format($"TIP: Bring your {{vr:dom_ctrl}} hand near the wrist watch {{vr:watch}} to tap tabs or swipe Vitals / Terra."),
+                VRInputMarkup.Format($"TIP: Bring your {{vr:dom_ctrl}} hand near the wrist watch {{vr:watch}} to tap tabs, Map, the Pause Menu icon, or swipe Vitals / Terra."),
+                HidePhysicalMenuButton
+                    ? VRInputMarkup.Format("TIP: SteamVR detected — hold {vr:btn_b} anytime to open the Pause Menu, or tap the Menu icon on your {vr:off_ctrl} wrist watch {vr:watch}.")
+                    : VRInputMarkup.Format("TIP: Hold {vr:btn_b} or tap the Menu icon on your {vr:off_ctrl} wrist watch {vr:watch} anytime to open the Pause Menu."),
                 VRInputMarkup.Format("TIP: While building, hold {vr:off_trigger} + {vr:r_stick_ud} to adjust hologram distance."),
                 VRInputMarkup.Format("TIP: In the Nomad Rover, press {vr:btn_y} for headlights, {vr:btn_x} to unflip, and {vr:btn_a} for Rover jetpack."),
                 "TIP: Reopen Quick Setup or calibrate your height anytime from Options -> VR.",
@@ -343,7 +389,7 @@ namespace ThePlanetVRafter.UI
                     vrLabel = VRInputMarkup.Format("{vr:r_stick_ud}");
                     return true;
                 case "Escape":
-                    vrLabel = VRInputMarkup.Format("{vr:menu}");
+                    vrLabel = VRInputMarkup.Format(HidePhysicalMenuButton ? "Hold {vr:btn_b} / {vr:watch}" : "{vr:menu} / Hold {vr:btn_b}");
                     return true;
                 case "CloseUi":
                 case "Cancel":
@@ -376,7 +422,7 @@ namespace ThePlanetVRafter.UI
                 case "Unstuck":
                     vrLabel = VRVehicleController.IsDriving
                         ? VRInputMarkup.Format("{vr:btn_x}")
-                        : VRInputMarkup.Format("{vr:menu} -> Unstuck");
+                        : VRInputMarkup.Format(HidePhysicalMenuButton ? "Hold {vr:btn_b} / {vr:watch} -> Unstuck" : "{vr:menu} / Hold {vr:btn_b} -> Unstuck");
                     return true;
                 case "ResetVehicle":
                     vrLabel = VRInputMarkup.Format("{vr:btn_x}");

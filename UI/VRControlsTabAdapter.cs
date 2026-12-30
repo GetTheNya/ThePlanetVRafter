@@ -198,8 +198,8 @@ namespace ThePlanetVRafter.UI
             // 4. Add top note banner
             if (headerTemplate != null)
             {
-                var noteRow = VROptionsTab.CloneRow(headerTemplate, _content, "VR_Ctrl_TopNote", 176f);
-                ApplyRowHeight(noteRow, 176f);
+                var noteRow = VROptionsTab.CloneRow(headerTemplate, _content, "VR_Ctrl_TopNote", 220f);
+                ApplyRowHeight(noteRow, 220f);
                 _noteText = noteRow.GetComponentInChildren<TMP_Text>(true);
                 if (_noteText != null)
                 {

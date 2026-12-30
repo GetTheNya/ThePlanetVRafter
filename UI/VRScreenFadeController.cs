@@ -36,10 +36,20 @@ namespace ThePlanetVRafter.UI
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int UnityGuiZTestId = Shader.PropertyToID("unity_GUIZTestMode");
 
+        private static string FormatLoadingTip(int index)
+        {
+            if (index == 1 && VRManager.IsSteamVrRuntime)
+            {
+                return VRInputMarkup.Format("SteamVR: hold {vr:btn_b} or tap the Menu icon on your {vr:watch} wrist watch to open the Pause Menu.");
+            }
+
+            return VRInputMarkup.Format(VrLoadingTips[index]);
+        }
+
         private static readonly string[] VrLoadingTips =
         {
             "Raise your {vr:off_ctrl} wrist {vr:watch} and look at the dial to open the holographic HUD.",
-            "Tap or swipe directly on the wrist watch {vr:watch} screen with your index finger.",
+            "Hold {vr:btn_b} or tap the Menu icon on your wrist watch {vr:watch} to open the Pause Menu — tap tabs, Map, or swipe pages.",
             "Bring your multitool hand close to the wrist watch {vr:watch} to auto-holster the tool.",
             "Adjust Seated/Standing height, comfort vignette, or handedness in Options -> VR.",
             "Hold {vr:off_grip} to arc-teleport across terrain and bases.",
@@ -452,7 +462,7 @@ namespace ThePlanetVRafter.UI
                 // Fresh load started: pick next VR tip and orient widget comfortably on current horizon
                 _tipIndex = (_tipIndex + 1) % VrLoadingTips.Length;
                 if (_loadingTipText != null)
-                    _loadingTipText.text = VRInputMarkup.Format(VrLoadingTips[_tipIndex]);
+                    _loadingTipText.text = FormatLoadingTip(_tipIndex);
 
                 var cam = VRGameContext.GetActiveCamera();
                 if (cam != null)
@@ -661,7 +671,7 @@ namespace ThePlanetVRafter.UI
             barImg.material = _panelUiMat;
             barImg.raycastTarget = false;
 
-            _loadingTipText = CreatePanelText(canvasGo.transform, "Tip", VRInputMarkup.Format(VrLoadingTips[0]), 24f,
+            _loadingTipText = CreatePanelText(canvasGo.transform, "Tip", FormatLoadingTip(0), 24f,
                 new Color(0.68f, 0.82f, 0.92f, 0.88f), new Vector2(0f, -74f), new Vector2(720f, 86f));
             _loadingTipText.lineSpacing = 10f;
 

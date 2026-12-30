@@ -46,6 +46,7 @@ namespace ThePlanetVRafter.UI
         private TMP_Text? _updateBtnLabel;
         private TMP_Text? _githubBtnLabel;
         private TMP_Text? _resetCalibrationBtnLabel;
+        private TMP_Text? _wristWatchMenuNoteText;
         private float _resetCalibrationConfirmUntil;
 
         private const float SliderSaveDebounceSeconds = 0.4f;
@@ -88,6 +89,7 @@ namespace ThePlanetVRafter.UI
         private void OnEnable()
         {
             VRUpdateChecker.OnStatusChanged += RefreshUpdateRow;
+            VRInputMarkup.OnPresentationChanged += SyncAllControlsFromConfig;
             SyncAllControlsFromConfig();
             RefreshUpdateRow();
             if (_vrScrollRect != null && _vrScrollRect.gameObject.activeInHierarchy)
@@ -99,6 +101,7 @@ namespace ThePlanetVRafter.UI
         private void OnDisable()
         {
             VRUpdateChecker.OnStatusChanged -= RefreshUpdateRow;
+            VRInputMarkup.OnPresentationChanged -= SyncAllControlsFromConfig;
             FlushConfigSave();
         }
 
@@ -123,6 +126,11 @@ namespace ThePlanetVRafter.UI
             for (int i = 0; i < _syncCallbacks.Count; i++)
             {
                 _syncCallbacks[i].Invoke();
+            }
+
+            if (_wristWatchMenuNoteText != null)
+            {
+                _wristWatchMenuNoteText.text = VRControlBindingsRegistry.GetWristWatchMenuOptionsNote();
             }
         }
 
@@ -249,6 +257,10 @@ namespace ThePlanetVRafter.UI
                             VRCameraController.CalibratePlayerHeight(out _, out _);
                             SyncAllControlsFromConfig();
                         });
+                }
+                else if (opt.Entry == VRConfig.WristHudGlanceOnly)
+                {
+                    AddWristWatchMenuNote(content, headerTemplate);
                 }
             }
 
@@ -736,6 +748,73 @@ namespace ThePlanetVRafter.UI
                     ? $"Get v{VRUpdateChecker.LatestVersion}"
                     : "Open Page";
             }
+        }
+
+        private void AddWristWatchMenuNote(Transform content, GameObject? headerTemplate)
+        {
+            if (headerTemplate == null)
+                return;
+
+            const float noteHeight = 124f;
+            var row = CloneRow(headerTemplate, content, "VR_Note_WristMenu", noteHeight);
+            if (row.TryGetComponent<ContentSizeFitter>(out var rowFitter))
+            {
+                rowFitter.enabled = false;
+            }
+            if (row.TryGetComponent<LayoutElement>(out var le))
+            {
+                le.minHeight = noteHeight;
+                le.preferredHeight = noteHeight;
+                le.flexibleHeight = 0f;
+            }
+            if (row.transform is RectTransform rowRt)
+            {
+                rowRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, noteHeight);
+            }
+
+            var txt = row.GetComponentInChildren<TMP_Text>(true);
+            if (txt != null)
+            {
+                StretchLabelVertically(row.transform, txt.rectTransform, paddingY: 8f);
+                if (!Mathf.Approximately(txt.rectTransform.anchorMax.x, 1f) &&
+                    txt.rectTransform.rect.width < 800f)
+                {
+                    txt.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal, 1050f);
+                }
+
+                txt.richText = true;
+                txt.fontSize = Mathf.Max(20f, txt.fontSize * 0.68f);
+                txt.lineSpacing = 10f;
+                txt.alignment = TextAlignmentOptions.MidlineLeft;
+                txt.textWrappingMode = TextWrappingModes.Normal;
+                txt.overflowMode = TextOverflowModes.Overflow;
+                txt.color = VRManager.IsSteamVrRuntime
+                    ? new Color(1.00f, 0.80f, 0.36f, 0.96f)
+                    : new Color(0.72f, 0.88f, 0.98f, 0.95f);
+                txt.text = VRControlBindingsRegistry.GetWristWatchMenuOptionsNote();
+                _wristWatchMenuNoteText = txt;
+            }
+        }
+
+        private static void StretchLabelVertically(Transform rowRoot, RectTransform labelRt, float paddingY)
+        {
+            Transform? cur = labelRt.parent;
+            while (cur != null && cur != rowRoot)
+            {
+                if (cur is RectTransform parentRt)
+                {
+                    parentRt.anchorMin = new Vector2(parentRt.anchorMin.x, 0f);
+                    parentRt.anchorMax = new Vector2(parentRt.anchorMax.x, 1f);
+                    parentRt.offsetMin = new Vector2(parentRt.offsetMin.x, 0f);
+                    parentRt.offsetMax = new Vector2(parentRt.offsetMax.x, 0f);
+                }
+                cur = cur.parent;
+            }
+
+            labelRt.anchorMin = new Vector2(labelRt.anchorMin.x, 0f);
+            labelRt.anchorMax = new Vector2(labelRt.anchorMax.x, 1f);
+            labelRt.offsetMin = new Vector2(labelRt.offsetMin.x, paddingY);
+            labelRt.offsetMax = new Vector2(labelRt.offsetMax.x, -paddingY);
         }
 
         private static void AddConfigFooterNote(Transform content, GameObject? headerTemplate)

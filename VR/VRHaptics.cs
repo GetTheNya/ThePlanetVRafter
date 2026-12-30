@@ -232,6 +232,12 @@ namespace ThePlanetVRafter.VR
             _instance?.Enqueue(HapticHand.Offhand, 0.018f, 0.09f, 0.02f, 0f, EnvelopeShape.EaseOut, isUi: false);
         }
 
+        public static void PulsePauseHoldConfirm()
+        {
+            if (!CanPlayHaptics()) return;
+            _instance?.Enqueue(HapticHand.Right, 0.032f, 0.28f, 0.06f, 0f, EnvelopeShape.TwoStageLock, isUi: false);
+        }
+
         public static void PulseTeleportLock()
         {
             if (!CanPlayHaptics()) return;

@@ -38,6 +38,7 @@ namespace ThePlanetVRafter.UI
         private static Sprite? s_PanelSprite;
         private static Sprite? s_WhiteSprite;
         private static Sprite? s_ArrowSprite;
+        private static Sprite? s_MenuIconSprite;
         private static Sprite? s_TouchReticleSprite;
         private static Material? s_HoloUiMaterial;
         private static Material? s_VisorUiMaterial;
@@ -98,6 +99,9 @@ namespace ThePlanetVRafter.UI
         private RectTransform? _btnMapRect;
         private Image? _btnMapImg;
         private TMP_Text? _btnMapText;
+        private RectTransform? _btnMenuRect;
+        private Image? _btnMenuImg;
+        private Image? _btnMenuIconImg;
 
         // Vitals widgets
         private Image? _o2Fill;
@@ -183,7 +187,7 @@ namespace ThePlanetVRafter.UI
         private float _wingScrollAccum;
         private float _lastGestureTime;
         private bool _prevDomTrigger;
-        private int _hoveredButton = -1; // 0=Vitals, 1=Terra, 2=Wing, 3=WingUp, 4=WingDown, 5=Map
+        private int _hoveredButton = -1; // 0=Vitals, 1=Terra, 2=Wing, 3=WingUp, 4=WingDown, 5=Map, 6=Menu
         private int _activePage; // 0=Vitals, 1=Terra
         private bool _hasMapSatellite;
 
@@ -568,6 +572,7 @@ namespace ThePlanetVRafter.UI
             DestroySpriteWithTexture(ref s_PanelSprite);
             DestroySpriteWithTexture(ref s_WhiteSprite);
             DestroySpriteWithTexture(ref s_ArrowSprite);
+            DestroySpriteWithTexture(ref s_MenuIconSprite);
             DestroySpriteWithTexture(ref s_TouchReticleSprite);
             DestroyMat(ref s_HoloUiMaterial);
             DestroyMat(ref s_VisorUiMaterial);
@@ -772,7 +777,7 @@ namespace ThePlanetVRafter.UI
             // 3. WingCanvas curves slightly inward toward the player's eyes
             if (_wingCanvas != null)
             {
-                _wingCanvas.transform.localPosition = new Vector3(-offSign * 0.162f, 0f, -0.014f);
+                _wingCanvas.transform.localPosition = new Vector3(-offSign * 0.168f, 0f, -0.014f);
                 _wingCanvas.transform.localRotation = Quaternion.Euler(0f, -offSign * 16f, 0f);
             }
 
@@ -932,7 +937,7 @@ namespace ThePlanetVRafter.UI
 
             Vector3 localTip = _watchRect.InverseTransformPoint(tipWorld);
             float absZ = Mathf.Abs(localTip.z);
-            bool inPanelBounds = Mathf.Abs(localTip.x) <= 235f && Mathf.Abs(localTip.y) <= 155f;
+            bool inPanelBounds = Mathf.Abs(localTip.x) <= 251f && Mathf.Abs(localTip.y) <= 155f;
 
             Vector3 wingLocalTip = wingVisible ? _wingRect!.InverseTransformPoint(tipWorld) : Vector3.zero;
             float absWingZ = Mathf.Abs(wingLocalTip.z);
@@ -951,6 +956,7 @@ namespace ThePlanetVRafter.UI
                 else if (IsPointInRect(_btnTerraRect, tipWorld)) hovered = 1;
                 else if (IsPointInRect(_btnWingRect, tipWorld)) hovered = 2;
                 else if (IsPointInRect(_btnMapRect, tipWorld)) hovered = 5;
+                else if (IsPointInRect(_btnMenuRect, tipWorld)) hovered = 6;
             }
             if (hovered < 0 && wingCanScroll && absWingZ < 95f)
             {
@@ -975,7 +981,7 @@ namespace ThePlanetVRafter.UI
             // Physical fingertip tap & horizontal swipe across WatchCanvas
             if (touching && !_tipWasTouching && now - _lastGestureTime > 0.30f)
             {
-                if ((hovered >= 0 && hovered <= 2) || hovered == 5)
+                if ((hovered >= 0 && hovered <= 2) || hovered == 5 || hovered == 6)
                 {
                     ExecuteWatchButton(hovered);
                     _lastGestureTime = now;
@@ -1065,7 +1071,11 @@ namespace ThePlanetVRafter.UI
                     _wingScrollTarget = Mathf.Clamp(_wingScrollTarget + 85f, 0f, _wingMaxScroll);
                     break;
                 case 5:
+                    VRControllerManager.SuppressActiveLaserTriggerUntilRelease();
                     Patches.MapPatches.TryOpenMapFromWrist();
+                    break;
+                case 6:
+                    VRInputManager.TryOpenPauseMenuFromWrist();
                     break;
             }
         }
@@ -1114,6 +1124,10 @@ namespace ThePlanetVRafter.UI
             }
             if (_btnMapText != null)
                 _btnMapText.color = _hasMapSatellite ? ColTextMain : ColTextDisabled;
+            if (_btnMenuImg != null)
+                _btnMenuImg.color = _hoveredButton == 6 ? ColTabHover : ColTabIdle;
+            if (_btnMenuIconImg != null)
+                _btnMenuIconImg.color = _hoveredButton == 6 ? Color.white : ColTextMain;
         }
 
         private static bool IsPointInRect(RectTransform? rt, Vector3 worldPos)
@@ -2179,7 +2193,7 @@ namespace ThePlanetVRafter.UI
             _watchCanvas.sortingOrder = VRShaderFixup.WristClockSortingOrder;
 
             _watchRect = watchGo.GetComponent<RectTransform>();
-            _watchRect.sizeDelta = new Vector2(440f, 280f);
+            _watchRect.sizeDelta = new Vector2(472f, 280f);
             _watchRect.localScale = Vector3.one * WatchCanvasScale;
             _watchGroup = watchGo.GetComponent<CanvasGroup>();
             _watchGroup.blocksRaycasts = false;
@@ -2191,13 +2205,26 @@ namespace ThePlanetVRafter.UI
             var header = CreateImage(watchGo.transform, "Header", s_WhiteSprite, ColHeaderBg, s_HoloUiMaterial);
             SetAnchorBox(header.rectTransform, 0f, 1f, 1f, 1f, 4f, -46f, -4f, -4f);
 
-            (_btnVitalsRect, _btnVitalsImg, _) = CreateHeaderTab(header.transform, "TabVitals", "VITALS", 6f, 78f);
-            (_btnTerraRect, _btnTerraImg, _) = CreateHeaderTab(header.transform, "TabTerra", "TERRA", 89f, 72f);
-            (_btnWingRect, _btnWingImg, _) = CreateHeaderTab(header.transform, "TabWing", "TASKS", 166f, 72f);
-            (_btnMapRect, _btnMapImg, _btnMapText) = CreateHeaderTab(header.transform, "TabMap", "MAP", 243f, 60f);
+            (_btnVitalsRect, _btnVitalsImg, _) = CreateHeaderTab(header.transform, "TabVitals", "VITALS", 6f, 74f);
+            (_btnTerraRect, _btnTerraImg, _) = CreateHeaderTab(header.transform, "TabTerra", "TERRA", 85f, 68f);
+            (_btnWingRect, _btnWingImg, _) = CreateHeaderTab(header.transform, "TabWing", "TASKS", 158f, 68f);
+            (_btnMapRect, _btnMapImg, _btnMapText) = CreateHeaderTab(header.transform, "TabMap", "MAP", 231f, 56f);
 
             _compassText = CreateText(header.transform, "Compass", "---", 20f, TextAlignmentOptions.Right, ColAccent);
-            SetAnchorBox(_compassText.rectTransform, 0f, 0f, 1f, 1f, 306f, 2f, -10f, -2f);
+            SetAnchorBox(_compassText.rectTransform, 0f, 0f, 1f, 1f, 292f, 2f, -54f, -2f);
+            _compassText.enableAutoSizing = true;
+            _compassText.fontSizeMin = 15f;
+            _compassText.fontSizeMax = 20f;
+            _compassText.textWrappingMode = TextWrappingModes.NoWrap;
+
+            var btnMenuBg = CreateImage(header.transform, "TabMenu", s_WhiteSprite, ColTabIdle, s_HoloUiMaterial);
+            SetAnchorBox(btnMenuBg.rectTransform, 1f, 0f, 1f, 1f, -46f, 4f, -6f, -4f);
+            var menuIcon = CreateImage(btnMenuBg.transform, "Icon", s_MenuIconSprite, ColTextMain, s_HoloUiMaterial);
+            SetAnchorBox(menuIcon.rectTransform, 0.5f, 0.5f, 0.5f, 0.5f, -11f, -11f, 11f, 11f);
+            menuIcon.preserveAspect = true;
+            _btnMenuRect = btnMenuBg.rectTransform;
+            _btnMenuImg = btnMenuBg;
+            _btnMenuIconImg = menuIcon;
 
             // Page 0: VITALS
             _pageVitals = new GameObject("PageVitals", typeof(RectTransform));
@@ -2828,6 +2855,7 @@ namespace ThePlanetVRafter.UI
             if (s_PanelSprite == null) s_PanelSprite = GeneratePanelSprite(64);
             if (s_WhiteSprite == null) s_WhiteSprite = GenerateWhiteSprite();
             if (s_ArrowSprite == null) s_ArrowSprite = GenerateArrowSprite(32);
+            if (s_MenuIconSprite == null) s_MenuIconSprite = GenerateMenuIconSprite(64);
 
             if (s_HoloUiMaterial == null)
             {
@@ -2953,6 +2981,46 @@ namespace ThePlanetVRafter.UI
                     tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
                 }
             }
+            tex.Apply(false, false);
+
+            var sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+            sprite.hideFlags = HideFlags.HideAndDontSave;
+            return sprite;
+        }
+
+        private static Sprite GenerateMenuIconSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.HideAndDontSave,
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+
+            float xMin = size * 0.18f;
+            float xMax = size * 0.82f;
+            float radius = size * 0.068f;
+            float y0 = size * 0.25f;
+            float y1 = size * 0.50f;
+            float y2 = size * 0.75f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float px = x + 0.5f;
+                    float py = y + 0.5f;
+                    float clampedX = Mathf.Clamp(px, xMin, xMax);
+                    float dx = px - clampedX;
+                    float d0 = Mathf.Sqrt(dx * dx + (py - y0) * (py - y0)) - radius;
+                    float d1 = Mathf.Sqrt(dx * dx + (py - y1) * (py - y1)) - radius;
+                    float d2 = Mathf.Sqrt(dx * dx + (py - y2) * (py - y2)) - radius;
+                    float d = Mathf.Min(d0, Mathf.Min(d1, d2));
+                    float a = Mathf.Clamp01(0.5f - d);
+                    tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+                }
+            }
+
             tex.Apply(false, false);
 
             var sprite = Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);

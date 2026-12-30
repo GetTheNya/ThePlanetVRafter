@@ -23,6 +23,8 @@ namespace ThePlanetVRafter.VR
         public static bool IsInitialized { get; private set; }
         public static bool IsShuttingDown { get; private set; }
         public static bool IsQuitting { get; private set; }
+        public static string ActiveRuntimeName { get; private set; } = string.Empty;
+        public static bool IsSteamVrRuntime { get; private set; }
         public static XRDisplaySubsystem? DisplaySubsystem { get; private set; }
         public static XRInputSubsystem? InputSubsystem { get; private set; }
         private static float s_SuppressOriginEventUntil;
@@ -47,6 +49,19 @@ namespace ThePlanetVRafter.VR
         {
             IsQuitting = true;
             IsShuttingDown = true;
+        }
+
+        private static bool DetectSteamVrRuntime(string? runtimeName, string? fallbackDetectedRuntime)
+        {
+            string? candidate = !string.IsNullOrWhiteSpace(runtimeName)
+                ? runtimeName
+                : fallbackDetectedRuntime;
+
+            if (string.IsNullOrWhiteSpace(candidate))
+                return false;
+
+            return candidate!.IndexOf("SteamVR", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   candidate.IndexOf("steamxr", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         public static bool Initialize(ManualLogSource log)
@@ -154,13 +169,15 @@ namespace ThePlanetVRafter.VR
                 }
 
                 string? runtimeDetail = null;
+                string runtimeName = string.Empty;
                 try
                 {
                     string rtName = OpenXRRuntime.name;
                     string rtVer = OpenXRRuntime.version;
                     if (!string.IsNullOrWhiteSpace(rtName))
                     {
-                        runtimeDetail = string.IsNullOrWhiteSpace(rtVer) ? rtName : $"{rtName} v{rtVer}";
+                        runtimeName = rtName.Trim();
+                        runtimeDetail = string.IsNullOrWhiteSpace(rtVer) ? runtimeName : $"{runtimeName} v{rtVer}";
                         VRStartupDiagnostics.SetDetectedRuntime(runtimeDetail);
                     }
                 }
@@ -168,6 +185,10 @@ namespace ThePlanetVRafter.VR
                 {
                     // Runtime metadata is optional
                 }
+
+                ActiveRuntimeName = runtimeName;
+                IsSteamVrRuntime = DetectSteamVrRuntime(runtimeName, VRStartupDiagnostics.DetectedRuntime);
+                log.LogInfo($"[VRManager] Active OpenXR runtime: '{(string.IsNullOrEmpty(ActiveRuntimeName) ? "unknown" : ActiveRuntimeName)}' (IsSteamVrRuntime={IsSteamVrRuntime}).");
 
                 VRStartupDiagnostics.RecordStep(
                     "OpenXR Loader",
@@ -408,6 +429,8 @@ namespace ThePlanetVRafter.VR
                 IsInitialized = false;
                 _subsystemsRunning = false;
                 IsFloorOriginActive = false;
+                ActiveRuntimeName = string.Empty;
+                IsSteamVrRuntime = false;
                 DisplaySubsystem = null;
                 InputSubsystem = null;
             }

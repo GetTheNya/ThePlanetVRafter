@@ -22,7 +22,7 @@ namespace ThePlanetVRafter.UI
         private const int WingPanelRenderQueue = 4030;
         private const int WingFontRenderQueue = 4035;
         private const float CanvasWidth = 860f;
-        private const float CanvasHeight = 900f;
+        private const float CanvasHeight = 946f;
         private const float BasePhysicalScale = 0.00086f;
         private const int MaxBindingRows = 16;
 
@@ -62,6 +62,8 @@ namespace ThePlanetVRafter.UI
 
         private TextMeshProUGUI? _activeContextBadge;
         private TextMeshProUGUI? _categoryHeadingText;
+        private Image? _watchMenuHintBg;
+        private TextMeshProUGUI? _watchMenuHintText;
         private TextMeshProUGUI? _footerStatusText;
         private readonly VRSetupButton[] _tabButtons = new VRSetupButton[s_TabCategories.Length];
         private readonly BindingRowWidget[] _rows = new BindingRowWidget[MaxBindingRows];
@@ -233,6 +235,20 @@ namespace ThePlanetVRafter.UI
                     WingFontRenderQueue);
             }
 
+            if (_watchMenuHintBg != null)
+            {
+                _watchMenuHintBg.color = VRControlBindingsRegistry.HidePhysicalMenuButton
+                    ? new Color(0.24f, 0.16f, 0.05f, 0.90f)
+                    : new Color(0.06f, 0.16f, 0.24f, 0.90f);
+            }
+            if (_watchMenuHintText != null)
+            {
+                _watchMenuHintText.color = VRControlBindingsRegistry.HidePhysicalMenuButton
+                    ? VRUiOverlayPrimitives.ColWarn
+                    : VRUiOverlayPrimitives.ColAccent;
+                _watchMenuHintText.text = VRControlBindingsRegistry.GetPauseWingWatchMenuHint();
+            }
+
             RefreshFooterStatus();
             SyncAnchor(anchorOrigin, anchorForward);
         }
@@ -361,6 +377,20 @@ namespace ThePlanetVRafter.UI
                 {
                     row.Root.SetActive(false);
                 }
+            }
+
+            if (_watchMenuHintBg != null)
+            {
+                _watchMenuHintBg.color = VRControlBindingsRegistry.HidePhysicalMenuButton
+                    ? new Color(0.24f, 0.16f, 0.05f, 0.90f)
+                    : new Color(0.06f, 0.16f, 0.24f, 0.90f);
+            }
+            if (_watchMenuHintText != null)
+            {
+                _watchMenuHintText.color = VRControlBindingsRegistry.HidePhysicalMenuButton
+                    ? VRUiOverlayPrimitives.ColWarn
+                    : VRUiOverlayPrimitives.ColAccent;
+                _watchMenuHintText.text = VRControlBindingsRegistry.GetPauseWingWatchMenuHint();
             }
 
             RefreshFooterStatus();
@@ -578,6 +608,30 @@ namespace ThePlanetVRafter.UI
                     ActionText = actionTxt
                 };
             }
+
+            // Watch Menu icon hint banner (highlights watch-only Pause Menu on SteamVR)
+            _watchMenuHintBg = VRUiOverlayPrimitives.CreateImage(
+                _canvasGo.transform,
+                "WatchMenuHintBanner",
+                VRUiOverlayPrimitives.PanelSprite,
+                new Color(0.06f, 0.16f, 0.24f, 0.90f),
+                _panelMaterial,
+                raycastTarget: false);
+            VRUiOverlayPrimitives.SetTopLeftBox(_watchMenuHintBg.rectTransform, 22f, 860f, CanvasWidth - 44f, 38f);
+
+            _watchMenuHintText = VRUiOverlayPrimitives.CreateText(
+                _watchMenuHintBg.transform,
+                "WatchMenuHintText",
+                string.Empty,
+                16f,
+                TextAlignmentOptions.Center,
+                VRUiOverlayPrimitives.ColAccent);
+            VRUiOverlayPrimitives.StretchFill(_watchMenuHintText.rectTransform, 12f, 2f, 12f, 2f);
+            _watchMenuHintText.richText = true;
+            _watchMenuHintText.enableAutoSizing = true;
+            _watchMenuHintText.fontSizeMin = 13f;
+            _watchMenuHintText.fontSizeMax = 17f;
+            _watchMenuHintText.textWrappingMode = TextWrappingModes.NoWrap;
 
             // Footer status line
             _footerStatusText = VRUiOverlayPrimitives.CreateText(

@@ -27,6 +27,7 @@ namespace ThePlanetVRafter.VR
     public class VRInputManager : MonoBehaviour
     {
         private const float BuildWheelHoldThreshold = 0.25f;
+        private const float PauseMenuHoldThreshold = 0.45f;
 
         private static ManualLogSource? _log;
         private static GameObject? _managerGo;
@@ -116,6 +117,9 @@ namespace ThePlanetVRafter.VR
         private float _buildBtnDownTime;
         private bool _buildBtnHoldTriggered;
         private bool _buildWheelOpenedByCurrentHold;
+        private bool _pauseHoldBtnDown;
+        private float _pauseHoldBtnDownTime;
+        private bool _pauseHoldTriggered;
         private bool _teleportCancelledUntilRelease;
         private bool _emoteStickCancelArmed;
 
@@ -149,6 +153,37 @@ namespace ThePlanetVRafter.VR
                 _managerGo = null;
                 _instance = null;
             }
+        }
+
+        public static bool TryOpenPauseMenuFromWrist()
+        {
+            if (!VRManager.IsInitialized || VRManager.IsShuttingDown || VRManager.IsQuitting)
+                return false;
+
+            if (UI.VRUIManager.IsIntroScene || VRGameContext.IsAnyWindowOrMenuOpen())
+                return false;
+
+            if (UI.VRBuildWheel.IsOpen)
+            {
+                _instance?.CloseBuildWheel();
+            }
+
+            if (VRConfig.HoldToMine != null && VRConfig.HoldToMine.Value)
+            {
+                TryStopHoldMining(rehover: false);
+            }
+
+            var dispatcher = VRGameContext.GetActiveDispatcher();
+            if (dispatcher == null || s_OnEscape == null)
+                return false;
+
+            if (_instance != null)
+            {
+                _instance._suppressTriggerUntilRelease = true;
+            }
+            VRControllerManager.SuppressActiveLaserTriggerUntilRelease();
+            s_OnEscape.Invoke(dispatcher);
+            return true;
         }
 
         private static void CacheDelegates()
@@ -367,6 +402,7 @@ namespace ThePlanetVRafter.VR
             if (oldState == VRInputState.UI_Menu && newState != VRInputState.UI_Menu)
             {
                 // Prevent closing a menu with Trigger / A / B from firing tools or jumping on the same frame
+                CancelPauseHoldTracking();
                 _suppressTriggerUntilRelease = true;
                 _suppressButtonBUntilRelease = true;
                 _suppressButtonAUntilRelease = true;
@@ -375,6 +411,7 @@ namespace ThePlanetVRafter.VR
             else if (oldState == VRInputState.Driving_Vehicle && newState != VRInputState.UI_Menu)
             {
                 // Prevent exiting the rover with B or holding gas/jetpack from triggering gameplay actions
+                CancelPauseHoldTracking();
                 _suppressTriggerUntilRelease = true;
                 _suppressButtonBUntilRelease = true;
                 _suppressButtonAUntilRelease = true;
@@ -383,6 +420,7 @@ namespace ThePlanetVRafter.VR
             else if (oldState == VRInputState.Emote_ThirdPerson && newState != VRInputState.UI_Menu)
             {
                 // Prevent exiting an emote with B/A/Grip from firing tools or opening inventory on the same frame
+                CancelPauseHoldTracking();
                 _suppressTriggerUntilRelease = true;
                 _suppressButtonBUntilRelease = true;
                 _suppressButtonAUntilRelease = true;
@@ -395,6 +433,8 @@ namespace ThePlanetVRafter.VR
                 {
                     TryStopHoldMining(rehover: false);
                 }
+                CancelPauseHoldTracking();
+                if (buttonB) _suppressButtonBUntilRelease = true;
                 ResetGameplayContinuousInputs();
                 CloseBuildWheel();
             }
@@ -416,6 +456,7 @@ namespace ThePlanetVRafter.VR
                 {
                     TryStopHoldMining(rehover: false);
                 }
+                CancelPauseHoldTracking();
                 _suppressThrottleUntilRelease = true;
                 _suppressBrakeUntilRelease = true;
                 if (buttonA) _suppressButtonAUntilRelease = true;
@@ -428,6 +469,7 @@ namespace ThePlanetVRafter.VR
                 {
                     TryStopHoldMining(rehover: false);
                 }
+                CancelPauseHoldTracking();
                 _emoteStickCancelArmed = false;
                 if (buttonA) _suppressButtonAUntilRelease = true;
                 if (buttonB) _suppressButtonBUntilRelease = true;
@@ -493,8 +535,9 @@ namespace ThePlanetVRafter.VR
 
             if (UI.VRUpdateChangelogPopup.IsOpen)
             {
-                if (buttonB && !_prevButtonB)
+                if (buttonB && !_prevButtonB && !_suppressButtonBUntilRelease)
                 {
+                    _suppressButtonBUntilRelease = true;
                     UI.VRUpdateChangelogPopup.Close();
                 }
                 return;
@@ -502,11 +545,28 @@ namespace ThePlanetVRafter.VR
 
             if (UI.VRSetupWizard.IsOpen)
             {
-                if (buttonB && !_prevButtonB)
+                if (!UI.VRUIManager.IsIntroScene)
                 {
+                    if (ProcessPauseHoldButton(
+                        buttonB,
+                        onShortTap: UI.VRSetupWizard.HandleBackButton,
+                        onHold: () =>
+                        {
+                            VRHaptics.PulsePauseHoldConfirm();
+                            UI.VRSetupWizard.HandleMenuButton();
+                            return true;
+                        }))
+                    {
+                        return;
+                    }
+                }
+                else if (buttonB && !_prevButtonB && !_suppressButtonBUntilRelease)
+                {
+                    _suppressButtonBUntilRelease = true;
                     UI.VRSetupWizard.HandleBackButton();
                 }
-                else if (leftMenu && !_prevLeftMenu)
+
+                if (leftMenu && !_prevLeftMenu)
                 {
                     UI.VRSetupWizard.HandleMenuButton();
                 }
@@ -523,24 +583,39 @@ namespace ThePlanetVRafter.VR
             }
 
             var dispatcher = VRGameContext.GetActiveDispatcher();
-            if (dispatcher == null)
+            var wh = Managers.GetManager<WindowsHandler>();
+            if (dispatcher == null && wh == null)
                 return;
 
-            if (buttonB && !_prevButtonB)
+            if (ProcessPauseHoldButton(
+                buttonB,
+                onShortTap: () =>
+                {
+                    if (UI.VRVirtualKeyboard.IsVisible)
+                    {
+                        UI.VRVirtualKeyboard.Hide();
+                    }
+                    if (dispatcher != null && s_OnCloseUi != null)
+                        s_OnCloseUi(dispatcher);
+                    else if (dispatcher != null && s_OnEscape != null)
+                        s_OnEscape(dispatcher);
+                    else
+                        wh?.CloseAllWindows();
+                },
+                onHold: () => TryToggleOrJumpToPauseFromMenu(dispatcher, wh)))
             {
-                if (s_OnCloseUi != null)
-                    s_OnCloseUi(dispatcher);
-                else
-                    s_OnEscape?.Invoke(dispatcher);
+                return;
             }
             else if (leftMenu && !_prevLeftMenu)
             {
-                s_OnEscape?.Invoke(dispatcher);
+                if (dispatcher != null && s_OnEscape != null)
+                    s_OnEscape(dispatcher);
+                else
+                    wh?.ToggleUi(DataConfig.UiType.Pause);
             }
             else if (buttonX && !_prevButtonX && !_suppressButtonXUntilRelease)
             {
-                var wh = Managers.GetManager<WindowsHandler>();
-                if (wh != null && wh.GetOpenedUi() == DataConfig.UiType.Construction)
+                if (wh != null && wh.GetOpenedUi() == DataConfig.UiType.Construction && dispatcher != null)
                 {
                     _suppressButtonXUntilRelease = true;
                     s_OnCloseUi?.Invoke(dispatcher);
@@ -672,12 +747,9 @@ namespace ThePlanetVRafter.VR
                 VRVehicleController.ApplyCockpitTurn(deltaYaw);
             }
 
-            // B -> Exit Nomad Rover
-            if (buttonB && !_prevButtonB && !_suppressButtonBUntilRelease)
-            {
-                VRVehicleController.TriggerExitVehicle();
+            // B (Tap) -> Exit Nomad Rover | B (Hold) -> Pause Menu
+            if (ProcessPauseHoldButton(buttonB, VRVehicleController.TriggerExitVehicle))
                 return;
-            }
 
             // Y -> Rover Headlights
             if (buttonY && !_prevButtonY)
@@ -717,6 +789,9 @@ namespace ThePlanetVRafter.VR
         {
             if (VREmoteController.IsCutsceneActive)
             {
+                if (ProcessPauseHoldButton(buttonB, onShortTap: null))
+                    return;
+
                 if (leftMenu && !_prevLeftMenu)
                 {
                     var dispatcher = VRGameContext.GetActiveDispatcher();
@@ -735,7 +810,7 @@ namespace ThePlanetVRafter.VR
                 VREmoteController.ApplyOrbitTurn(deltaYaw);
             }
 
-            // Left Stick movement (once centered after entry) or B / A / Dominant Grip cancels the emote
+            // Left Stick movement (once centered after entry) or A / Dominant Grip cancels the emote
             if (leftStick.magnitude < 0.35f)
             {
                 _emoteStickCancelArmed = true;
@@ -743,15 +818,19 @@ namespace ThePlanetVRafter.VR
 
             bool stickCancel = _emoteStickCancelArmed && VREmoteController.CanCancelWithStick && leftStick.magnitude >= 0.65f;
             bool buttonCancel =
-                (buttonB && !_prevButtonB && !_suppressButtonBUntilRelease) ||
                 (buttonA && !_prevButtonA && !_suppressButtonAUntilRelease) ||
                 (domGrip && !_prevDomGrip && !_suppressDomGripUntilRelease);
 
             if (stickCancel || buttonCancel)
             {
+                CancelPauseHoldTracking();
                 VREmoteController.TriggerExitEmote();
                 return;
             }
+
+            // B (Tap) -> Exit Emote | B (Hold) -> Pause Menu
+            if (ProcessPauseHoldButton(buttonB, VREmoteController.TriggerExitEmote))
+                return;
 
             if (leftMenu && !_prevLeftMenu)
             {
@@ -867,11 +946,8 @@ namespace ThePlanetVRafter.VR
                 s_OnCancelAction?.Invoke(dispatcher);
             }
 
-            // B -> Inventory
-            if (buttonB && !_prevButtonB && !_suppressButtonBUntilRelease)
-            {
-                s_OnOpenInventory?.Invoke(dispatcher);
-            }
+            // B (Tap) -> Inventory | B (Hold) -> Pause Menu
+            ProcessPauseHoldButton(buttonB, () => s_OnOpenInventory?.Invoke(dispatcher));
 
             // X -> Construction Menu / 2-level Build Wheel (configurable Hold vs Tap)
             HandleBuildButtonWhenClosed(dispatcher, buttonX);
@@ -918,6 +994,100 @@ namespace ThePlanetVRafter.VR
             }
         }
 
+        private void CancelPauseHoldTracking()
+        {
+            _pauseHoldBtnDown = false;
+            _pauseHoldTriggered = false;
+        }
+
+        private bool ProcessPauseHoldButton(bool buttonB, Action? onShortTap, Func<bool>? onHold = null)
+        {
+            if (buttonB && !_prevButtonB && !_suppressButtonBUntilRelease)
+            {
+                _pauseHoldBtnDown = true;
+                _pauseHoldBtnDownTime = Time.unscaledTime;
+                _pauseHoldTriggered = false;
+            }
+
+            if (buttonB && _pauseHoldBtnDown && !_pauseHoldTriggered)
+            {
+                if (Time.unscaledTime - _pauseHoldBtnDownTime >= PauseMenuHoldThreshold)
+                {
+                    _pauseHoldTriggered = true;
+                    _pauseHoldBtnDown = false;
+                    _suppressButtonBUntilRelease = true;
+                    return onHold != null ? onHold.Invoke() : TryTriggerPauseMenuFromHold();
+                }
+            }
+            else if (!buttonB && _pauseHoldBtnDown)
+            {
+                _pauseHoldBtnDown = false;
+                if (!_pauseHoldTriggered && onShortTap != null)
+                {
+                    onShortTap.Invoke();
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool TryTriggerPauseMenuFromHold()
+        {
+            var dispatcher = VRGameContext.GetActiveDispatcher();
+            var wh = Managers.GetManager<WindowsHandler>();
+            if ((dispatcher == null || s_OnEscape == null) && wh == null)
+                return false;
+
+            if (VRConfig.HoldToMine != null && VRConfig.HoldToMine.Value)
+            {
+                TryStopHoldMining(rehover: false);
+            }
+            VRTeleportController.CancelAim();
+            VRControllerManager.SuppressActiveLaserTriggerUntilRelease();
+            VRHaptics.PulsePauseHoldConfirm();
+
+            if (dispatcher != null && s_OnEscape != null)
+                s_OnEscape.Invoke(dispatcher);
+            else
+                wh!.ToggleUi(DataConfig.UiType.Pause);
+
+            return true;
+        }
+
+        private bool TryToggleOrJumpToPauseFromMenu(PlayerInputDispatcher? dispatcher, WindowsHandler? wh)
+        {
+            if (wh == null && (dispatcher == null || s_OnEscape == null))
+                return false;
+
+            VRHaptics.PulsePauseHoldConfirm();
+            VRControllerManager.SuppressActiveLaserTriggerUntilRelease();
+            if (UI.VRVirtualKeyboard.IsVisible)
+            {
+                UI.VRVirtualKeyboard.Hide();
+            }
+
+            if (wh != null)
+            {
+                if (wh.GetOpenedUi() == DataConfig.UiType.Pause)
+                {
+                    wh.CloseAllWindows();
+                }
+                else
+                {
+                    UiWindow? opened = wh.OpenAndReturnUi(DataConfig.UiType.Pause);
+                    if (opened == null && wh.GetHasUiOpen())
+                    {
+                        wh.CloseAllWindows();
+                    }
+                }
+                return true;
+            }
+
+            s_OnEscape!.Invoke(dispatcher!);
+            return true;
+        }
+
         private void CancelBuildButtonTracking()
         {
             _buildBtnDown = false;
@@ -933,6 +1103,8 @@ namespace ThePlanetVRafter.VR
 
         private void OnBuildWheelOpened()
         {
+            CancelPauseHoldTracking();
+            if (_prevButtonB) _suppressButtonBUntilRelease = true;
             if (VRConfig.HoldToMine.Value) TryStopHoldMining(rehover: false);
             VRTeleportController.CancelAim();
         }
@@ -1004,11 +1176,20 @@ namespace ThePlanetVRafter.VR
                 return;
             }
 
-            if (buttonB && !_prevButtonB && !_suppressButtonBUntilRelease)
+            if (ProcessPauseHoldButton(
+                buttonB,
+                onShortTap: () =>
+                {
+                    CloseBuildWheel();
+                    if (buttonX) _suppressButtonXUntilRelease = true;
+                },
+                onHold: () =>
+                {
+                    CloseBuildWheel();
+                    if (buttonX) _suppressButtonXUntilRelease = true;
+                    return TryTriggerPauseMenuFromHold();
+                }))
             {
-                CloseBuildWheel();
-                _suppressButtonBUntilRelease = true;
-                if (buttonX) _suppressButtonXUntilRelease = true;
                 return;
             }
 

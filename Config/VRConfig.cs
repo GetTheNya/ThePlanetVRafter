@@ -263,7 +263,7 @@ namespace ThePlanetVRafter.Config {
                 "UI - In-Game HUD",
                 "EnableWristHud",
                 true,
-                new ConfigDescription("Moves oxygen, water, health, compass, Ti, tasks, and pinned recipes to a diegetic holographic watch on your offhand wrist.",
+                new ConfigDescription("Moves oxygen, water, health, compass, Ti, tasks, pinned recipes, Map, and a Pause Menu shortcut icon to a diegetic holographic watch on your offhand wrist.",
                     null,
                     new VRUiOption("VR UI & View", "Holographic Wrist Watch", 205))
             );
