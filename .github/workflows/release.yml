@@ -155,3 +155,66 @@ jobs:
           files: |
             dist/ThePlanetVRafter-*.zip
             dist/ThePlanetVRafter-Installer-*.exe
+
+      - name: Scan release files on VirusTotal
+        shell: pwsh
+        continue-on-error: true
+        env:
+          VT_API_KEY: ${{ secrets.VT_API_KEY }}
+        run: |
+          $blockPath = Join-Path $env:RUNNER_TEMP "vt_block.md"
+          .\scripts\update-virustotal.ps1 -DistDir "dist" -OutputBlockPath $blockPath -ReleaseTag $env:GITHUB_REF_NAME -Repository $env:GITHUB_REPOSITORY
+
+      - name: Update README with VirusTotal reports
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $blockPath = Join-Path $env:RUNNER_TEMP "vt_block.md"
+          if (-not (Test-Path $blockPath)) {
+              Write-Host "No VirusTotal block generated; skipping README update."
+              exit 0
+          }
+
+          $block = [System.IO.File]::ReadAllText($blockPath, [System.Text.Encoding]::UTF8)
+
+          git fetch origin main
+          git checkout -B main origin/main
+
+          $readmePath = Join-Path $env:GITHUB_WORKSPACE "README.md"
+          $raw = [System.IO.File]::ReadAllText($readmePath, [System.Text.Encoding]::UTF8)
+          $useCrlf = $raw.Contains("`r`n")
+          $normalizedBlock = if ($useCrlf) {
+              ($block -replace "`r?`n", "`r`n")
+          } else {
+              ($block -replace "`r`n", "`n")
+          }
+
+          $pattern = '(?s)<!-- VT_REPORTS_START -->.*?<!-- VT_REPORTS_END -->'
+          if ($raw -notmatch $pattern) {
+              Write-Host "::warning::VT_REPORTS markers not found in README.md on main; skipping update."
+              exit 0
+          }
+
+          $evaluator = [System.Text.RegularExpressions.MatchEvaluator]{ param($m) $normalizedBlock }
+          $updated = [regex]::Replace($raw, $pattern, $evaluator)
+
+          if ($updated -eq $raw) {
+              Write-Host "README.md VirusTotal reports are already up to date."
+              exit 0
+          }
+
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText($readmePath, $updated, $utf8NoBom)
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "docs: update VirusTotal reports for $env:GITHUB_REF_NAME [skip ci]"
+          git push origin main
+          if ($LASTEXITCODE -ne 0) {
+              Write-Host "Push raced with another commit; rebasing and retrying..."
+              git pull --rebase origin main
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              git push origin main
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

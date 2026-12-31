@@ -9,6 +9,13 @@ body:
       value: |
         Thanks for taking the time to report an issue! Please fill out the fields below so I can investigate it faster.
 
+        ### Game launched in flat screen instead of VR?
+        1. On the main menu, open the **STATUS LOG** badge in the top-right corner.
+        2. Follow every **Fix:** line it shows.
+        3. If none of the fixes help, continue and submit the report.
+
+        **No STATUS LOG badge, or the game crashes before the main menu?** Then the mod could not show its instructions — that's expected when the game or mod fails to load. Explain what happened in **What happened?**.
+
         **Using The Planet VRafter Installer?** Open **Diagnostics & Uninstall** → **Collect Diagnostics ZIP**, then attach that ZIP in the **Installer Diagnostics Report** field below. It bundles the logs, config, install record, and environment checks automatically (with personal paths redacted) — no need to hunt for individual files.
 
   - type: input
@@ -16,7 +23,20 @@ body:
     attributes:
       label: Mod Version
       description: Enter the exact mod version displayed in-game (or check the downloaded zip filename if the game doesn't launch).
-      placeholder: "e.g., v0.1.0"
+      placeholder: "e.g., v1.0.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: launch-mode
+    attributes:
+      label: Game Launch Result
+      description: Did the game enter VR normally, or did it launch on the flat screen / fail to start?
+      options:
+        - "VR mode (VR initialized normally)"
+        - "Flat screen — STATUS LOG badge appeared and I followed its Fix steps"
+        - "Flat screen — NO STATUS LOG badge appeared"
+        - "Game crashed, froze, or did not reach the main menu"
     validations:
       required: true
 
@@ -129,4 +149,6 @@ body:
         - label: "I checked existing issues to make sure this isn't a duplicate."
           required: true
         - label: "I checked the Troubleshooting section in the README."
+          required: true
+        - label: "If the game launched in flat screen, I followed the STATUS LOG Fix steps (or explained why no badge appeared)."
           required: true

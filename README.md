@@ -36,7 +36,7 @@
 </p>
 
 <p align="center">
-  <em>Special thanks to <strong>U W I P (DarkRipperUK)</strong> for testing the mod live on stream and allowing it to be featured in the mod description!</em>
+  <em>Special thanks to <strong>U W I P (DarkRipperUK)</strong> for playing the mod live on stream and allowing it to be featured in the mod description!</em>
 </p>
 
 ---
@@ -88,8 +88,13 @@
 3. Click **Install VR Mod**.
 4. Click **Launch VR** (or use the Desktop shortcut). Launching without `-vr` starts standard flatscreen mode.
 
+<!-- VT_REPORTS_START -->
 > [!NOTE]
-> The installer is not code-signed, so Windows SmartScreen may show **"Windows protected your PC"**. Click **More info** → **Run anyway** to continue. The [VirusTotal report](https://www.virustotal.com/gui/file/8e0685f9f3a18eca1885847ccc103e7be2c7e1ecf3275c9e2f27953ea4866223) shows 1/70 detections (Malwarebytes MachineLearning/Anomalous on an unsigned .NET executable), which is a false positive.
+> The installer is not code-signed, so Windows SmartScreen may show **"Windows protected your PC"**. Click **More info** → **Run anyway** to continue.
+>
+> **VirusTotal reports:**
+> - **Installer:** [1/70 detections](https://www.virustotal.com/gui/file/8e0685f9f3a18eca1885847ccc103e7be2c7e1ecf3275c9e2f27953ea4866223)
+<!-- VT_REPORTS_END -->
 
 On first VR launch, the **VR Quick Setup Wizard** configures handedness, play mode, height, and comfort. If the game starts on flatscreen with a mod status overlay, follow its hint.
 
@@ -119,6 +124,10 @@ When a new mod version comes out, you do **not** need to download a new installe
 
 > [!NOTE]
 > In **Left-Handed** mode, **Dominant** and **Offhand** bindings (triggers, grips, multitool, and wrist watch) automatically swap hands, while **Left/Right Sticks** and face buttons (**A / B / X / Y / Left Menu**) stay on their physical left and right controllers.
+>
+> - **B Tap vs. Hold:** **Tap B** is Inventory / Back / Exit Rover / Exit Emote, while **Hold B** opens the **Pause Menu** from gameplay or any menu.
+> - **SteamVR:** The physical **Left Menu** button is hidden from prompts because SteamVR reserves it — open the Pause Menu by **holding B** or tapping the **Menu icon** on your wrist watch.
+> - **Controller glyphs:** Prompts use button icons auto-detected for your headset/controllers. You can override the style in **Options → VR → Controller Icons** (**Auto** / **Meta Quest** / **PSVR2** / **Valve Index**).
 
 <details>
 <summary><b>On Foot, Building & Wrist Watch</b></summary>
@@ -136,15 +145,23 @@ When a new mod version comes out, you do **not** need to download a new installe
 | **Offhand Trigger** | Cancel Teleport *(while aiming)* | — |
 | **Offhand Trigger + Right Stick (Up / Down)** | Adjust Building Distance | Pushes/pulls building hologram (2.5–22 m). |
 | **A** *(right lower)* | Jump / Hold for **Jetpack** / Swim Up | Flight/swim direction follows Head, Offhand, or Dominant Hand. |
-| **B** *(right upper)* | Open **Inventory** | — |
-| **X** *(left lower)* | Open **Construction Menu** | — |
+| **B** *(right upper)* — **Tap** | Open **Inventory** | **Hold B** to open the Pause Menu. |
+| **X** *(left lower)* — **Tap** *(default)* | Open **Construction Menu** | Can be swapped with **Build Wheel** via **Options → VR → Build Wheel Trigger**. |
+| **X** *(left lower)* — **Hold** *(default)* | Open **Build Wheel** (Pinned / Recent) | Release X over a petal to build. Releasing in the center/outside keeps the wheel open: **Dominant Trigger** confirms the hovered building or opens the full Construction Menu from the center hub; **Tap X**, **B**, or **Dominant Grip** closes it. Swap hold/tap in **Options → VR → Build Wheel Trigger**. |
 | **Y** *(left upper)* | Toggle **Flashlight** | Mountable on multitool, offhand, or helmet. |
-| **Left Menu** | Open **Pause Menu** | — |
+| **Left Menu / Hold B / Watch Menu icon** | Open **Pause Menu** | On SteamVR, use **Hold B** or the wrist watch **Menu icon**. |
+| **Star** *(in Construction Menu)* | Pin / Unpin to **Build Wheel** | Keeps up to 6 favorites on the inner ring; outer ring shows recently built items. |
+
+**Build Wheel Notes:**
+- The 2-ring radial wheel opens with **Hold X** (default): **inner ring** = pinned favorites (max 6), **outer ring** = recently built items (max 6).
+- **Opened by hold:** point at a petal and **release X** to start building it. Release in the center/outside to keep the wheel open (**sticky mode**).
+- **Sticky mode:** **Dominant Trigger** confirms the hovered building; aiming at the center hub and pressing **Dominant Trigger** opens the full Construction Menu. **Tap X**, **B**, or **Dominant Grip** closes the wheel.
+- If you prefer **Tap X = Build Wheel** and **Hold X = full Construction Menu**, change **Build Wheel Trigger** in **Options → VR**.
 
 **Wrist Watch Interaction:**
-- **Raise your offhand wrist and look at the dial** to open the hologram (`Vitals` / `Terra` + side panel for objectives and pinned recipes).
+- **Raise your offhand wrist and look at the dial** to open the hologram (`Vitals` / `Terra` / `Tasks` + `Map` and **Menu icon**).
 - **Bring your dominant hand close (`≤ 28 cm`)** to auto-holster the multitool and project the touch reticle.
-- **Tap tabs (`VITALS`, `TERRA`, `TASKS`)** with your index finger (or aim and pull **Dominant Trigger**), or **swipe horizontally** across the screen to switch between `VITALS` and `TERRA`.
+- **Tap tabs (`VITALS`, `TERRA`, `TASKS`, `MAP`) or the top-right Menu icon** with your index finger (or aim and pull **Dominant Trigger**) — the **Menu icon** opens the Pause Menu. **Swipe horizontally** across the screen to switch between `VITALS` and `TERRA`.
 
 </details>
 
@@ -159,9 +176,25 @@ When a new mod version comes out, you do **not** need to download a new installe
 | **Any Grip + Active Trigger** | Transfer full stack / matching items (`Shift/Ctrl+Click` in containers and crafters) |
 | **Active Stick (Up / Down)** | Smoothly scroll lists (locked while pointing at a slider) |
 | **Active Stick (Left / Right)** *(on a slider)* | Step-adjust slider values precisely |
-| **B** | Close current window / Back (`Escape`) |
+| **B** *(Tap)* | Close current window / Back (`Escape`) |
+| **B** *(Hold)* | Jump straight to / toggle **Pause Menu** (closes Pause if already open) |
 | **X** | Close Construction Menu |
-| **Left Menu** | Toggle Pause Menu (`Escape`) |
+| **Star** *(on a Construction Menu card)* | Pin / Unpin building to the **Build Wheel** (up to 6 favorites) |
+| **Left Menu / Hold B / Watch Menu icon** | Toggle **Pause Menu** (`Escape`) — on SteamVR, use **Hold B** or the wrist watch **Menu icon** |
+
+</details>
+
+<details>
+<summary><b>3rd-Person Emotes & Sitting</b></summary>
+
+| Input | Action |
+| :--- | :--- |
+| **Right Stick (Left / Right)** | Orbit 3rd-person camera |
+| **Left Stick / A / Dominant Grip** | Exit emote / Stand up |
+| **B** *(Tap)* | Exit emote / Stand up |
+| **B** *(Hold)* | Open **Pause Menu** |
+| **Left Menu** | Open **Pause Menu** (non-SteamVR; or exit emote and use the wrist watch **Menu icon**) |
+| **Right Stick Click (R3)** | Open **Chat** |
 
 </details>
 
@@ -176,10 +209,12 @@ When a new mod version comes out, you do **not** need to download a new installe
 | **Right Stick (Left / Right)** | Cockpit View Turn | Uses your Snap or Smooth turn setting. |
 | **A** | **Rover Jetpack** *(hold)* | — |
 | **Left Stick Click (L3)** | Vertical Hover Control | Active while airborne with rover jetpack enabled and no throttle/steering input. |
-| **B** | **Exit Rover** | — |
+| **B** — **Tap** | **Exit Rover** | — |
+| **B** — **Hold** | **Open Pause Menu** | Opens Pause from driving (instead of exiting the rover). |
 | **Y** | **Toggle Headlights** | — |
 | **X** | **Unflip / Reset Rover** | — |
-| **Left Menu** | Pause Menu | — |
+| **Left Menu / Watch Menu icon** | Pause Menu | On SteamVR, use **Hold B** or the wrist watch **Menu icon**. |
+| **Right Stick Click (R3)** | Open **Chat** | — |
 
 </details>
 
@@ -220,7 +255,7 @@ Please check [Troubleshooting](#troubleshooting) and [Known Limitations](#known-
 
 ## Troubleshooting
 
-- **Game launches on flatscreen instead of VR:** Check the on-screen mod status hint first — it detects common setup issues such as a missing `-vr` flag, missing DLLs, or incomplete `boot.config` entries. Also make sure your OpenXR runtime is active and that you launch via `Run_PlanetCrafter_VR.bat` (or pass `-vr` / `--vr` / `/vr` in Steam Launch Options). You can change `RequireVrFlag` in the config file if you want VR to start automatically.
+- **Game launches on flatscreen instead of VR:** Check the on-screen mod status hint first — it detects common setup issues such as a missing `-vr` flag, missing DLLs, or incomplete `boot.config` entries. Also make sure your OpenXR runtime is active and that you launch via `Run_PlanetCrafter_VR.bat` (or pass `-vr` / `--vr` / `/vr` in Steam Launch Options). You can change `RequireVrFlag` in the config file if you want VR to start automatically. If no status badge appears at all, or the game crashes before the main menu, the mod never got to load or show instructions — use the Installer's **Update / Repair** and **Collect Diagnostics ZIP**, and include that ZIP (or `BepInEx/LogOutput.log`) in your bug report.
 - **Wrong eye height or offset seated position:** Open **Options → VR** and press **Recenter View** or **Calibrate Height** (or switch between **Seated** and **Standing** mode).
 - **Screen fades to black with `STEP BACK`:** That is the **Geometry Occlusion Guard** triggering when your physical head clips into a wall or terrain — step back or recenter your view.
 - **Controllers, UI laser, multitool, rover, or position feels off:** Open **Options → VR** and press **Reset Offsets** to restore all calibration offsets to their defaults.
