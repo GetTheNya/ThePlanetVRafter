@@ -2,6 +2,29 @@
 
 All notable changes to **Planet VRafter** are documented in this file.
 
+## [1.1.0]
+
+Happy New Year 2027 from **The Planet VRafter**! Kick off the year with a big update: a two-ring VR Build Wheel, a holographic rover windshield HUD, controller button icons, easier Pause Menu access, sharper glove pointing, and an upgraded installer with a built-in game log viewer.
+
+### Added
+- **Two-ring VR Build Wheel** — hold **X** (default) to open a radial build menu with pinned favorites on the inner ring and recently built items on the outer ring. Point at a petal and release **X** to build, or release in the center/outside to keep the wheel open. In sticky mode, **Dominant Trigger** confirms the hovered building or opens the full Construction Menu from the center hub; **Tap X**, **B**, or **Dominant Grip** closes it. Pin or unpin up to 6 favorites with the star icon, and swap hold/tap behavior in **Options → VR → Build Wheel Trigger**.
+- **Rover windshield holographic HUD** — the Nomad Rover now projects a diegetic holographic display onto its windshield: a scrolling compass strip (with the Compass chip), digital speedometer with REV/JET arc, oxygen gauge, headlights status, and trunk cargo slot usage. It replaces the old floating driving hints and can be toggled with **Options → VR → Rover Windshield Hologram**.
+- **Controller button icons** — prompts across the VR UI now show controller button glyphs instead of plain-text labels, with automatic detection for **Meta Quest**, **PSVR2**, and **Valve Index** controllers. You can override the style in **Options → VR → Controller Icons**.
+- **Easier Pause Menu access** — **hold B** (~0.45s) to open, jump to, or toggle the Pause Menu from gameplay, menus, the rover, the Build Wheel, emotes, and the setup wizard, with a haptic confirmation pulse. A short **tap B** keeps its normal action (inventory, back, exit rover, exit emote). A new **Menu icon** on the wrist watch opens the Pause Menu as well. On **SteamVR**, where the physical Left Menu button is reserved, hints automatically switch to the hold-B and wrist watch shortcuts.
+- **Game Log tab in the installer** — view `BepInEx\LogOutput.log` directly inside the installer with live refresh, severity filters with counts, **Mod only** filtering, search, word wrap, copy selected/visible/error entries, and a button to open the log file in your editor.
+
+### Fixed
+- Glove laser pointers now line up with your straightened index finger, so menus, wrist watch taps, and teleport aiming match where you point — including while pulling the trigger.
+- Fixed menu scrolling, virtual cursor scale, visor toast placement, dropdown behavior, and several rover UI issues.
+- Improved trigger and grip input reliability with fallback support for controllers that report through legacy input axes.
+- The installer's Desktop shortcut now launches through `Run_PlanetCrafter_VR.bat` (minimized) so the `-vr` launch flag is always applied.
+- Updated the bug report template and README troubleshooting for flatscreen launches, new controls, and controller icons.
+
+### Changed
+- Installer updated to **v1.1.0**.
+- Release workflow now scans release files on VirusTotal and automatically updates the VirusTotal report links in the README.
+- README controls reference updated for the Build Wheel, hold-B Pause Menu, SteamVR fallback, wrist watch Menu icon, and controller glyph profiles.
+
 ## [1.0.1]
 
 Bug-fix update for **The Planet Crafter** focused on wrist HUD visibility, low-vital warnings, and left-handed hand poses.
