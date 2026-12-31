@@ -247,6 +247,7 @@ namespace ThePlanetVRafter.Installer
     {
         private const string SteamAppId = "1284190";
         private const string GameExeName = "Planet Crafter.exe";
+        private const string StartBatName = "Run_PlanetCrafter_VR.bat";
         private const string DataFolderName = "Planet Crafter_Data";
         private const string ModPluginFolder = @"BepInEx\plugins\ThePlanetVRafter";
         private const string InstallRecordFileName = ".tpvr_install.json";
@@ -2041,7 +2042,12 @@ namespace ThePlanetVRafter.Installer
         {
             try
             {
+                string bat = Path.Combine(gameDir, StartBatName);
+                if (!File.Exists(bat))
+                    return $"could not create Desktop shortcut ({StartBatName} not found).";
+
                 string exe = Path.Combine(gameDir, GameExeName);
+
                 string lnkPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), ShortcutFileName);
 
                 Type shellType = Type.GetTypeFromProgID("WScript.Shell");
@@ -2051,10 +2057,12 @@ namespace ThePlanetVRafter.Installer
                 object shell = Activator.CreateInstance(shellType);
                 object shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
                 Type scType = shortcut.GetType();
-                scType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { exe });
-                scType.InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, new object[] { "-vr" });
+                scType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { bat });
+                scType.InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, new object[] { "" });
                 scType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { gameDir });
-                scType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { exe + ",0" });
+                scType.InvokeMember("WindowStyle", BindingFlags.SetProperty, null, shortcut, new object[] { 7 }); // Minimized
+                if (File.Exists(exe))
+                    scType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { exe + ",0" });
                 scType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { "Launch The Planet Crafter in VR (The Planet VRafter)" });
                 scType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
                 return null;
