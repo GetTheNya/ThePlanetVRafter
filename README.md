@@ -93,7 +93,7 @@
 > The installer is not code-signed, so Windows SmartScreen may show **"Windows protected your PC"**. Click **More info** → **Run anyway** to continue.
 >
 > **VirusTotal reports:**
-> - **Installer:** [2/65 detections](https://www.virustotal.com/gui/file/16bbf7039fee67d5486ed0fb162bed51f111bd1dcc5875ebae8187ab7e60ad56)
+> - **Installer:** [0/70 detections](https://www.virustotal.com/gui/file/16bbf7039fee67d5486ed0fb162bed51f111bd1dcc5875ebae8187ab7e60ad56)
 > - **Release ZIP:** [0/67 detections](https://www.virustotal.com/gui/file/96b8759c05cfab629c5848a1b05acc57b9150625de05549e22d0e982dafc5889)
 > - **Debug ZIP:** [0/68 detections](https://www.virustotal.com/gui/file/8840bc2fe34fb98af2811d51cfa689b8abee235765485f2e1f71bd7fc748bc73)
 <!-- VT_REPORTS_END -->
