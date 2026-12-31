@@ -98,6 +98,8 @@
 > - **Debug ZIP:** [0/68 detections](https://www.virustotal.com/gui/file/8840bc2fe34fb98af2811d51cfa689b8abee235765485f2e1f71bd7fc748bc73)
 <!-- VT_REPORTS_END -->
 
+A few VirusTotal flags on the installer are expected **false positives** — it is an unsigned `.NET` executable that downloads and extracts files, which commonly triggers generic ML/heuristic scanners. Both the mod and the [installer](installer/) are fully open source and built automatically via [GitHub Actions](.github/workflows/release.yml). If you prefer not to run the installer, you can inspect the code, [build from source](#building-from-source), or use the [manual ZIP installation](#manual-installation-advanced--offline).
+
 On first VR launch, the **VR Quick Setup Wizard** configures handedness, play mode, height, and comfort. If the game starts on flatscreen with a mod status overlay, follow its hint.
 
 **What the installer does:** installs **BepInEx 5** if missing, verifies the downloaded release (size + SHA256), safely replaces mod files with backup/rollback, patches `boot.config` for OpenXR, and creates the **Planet Crafter VR** shortcut.
