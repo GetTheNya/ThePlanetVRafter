@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using DocList = System.Windows.Documents.List;
 
@@ -39,10 +42,204 @@ namespace ThePlanetVRafter.Installer
         private int _compatCheckSeq;
         private int _releaseMetaSeq;
 
+        private GameLogSnapshot _currentLogSnapshot;
+        private List<GameLogRow> _allLogRows = new List<GameLogRow>();
+        private List<GameLogRow> _visibleLogRows = new List<GameLogRow>();
+        private int _logLoadSeq;
+        private bool _isLoadingLog;
+        private bool _hasLoadedLogForCurrentPath;
+        private string _lastLogPath;
+        private bool _lastLogExists;
+        private long _lastLogLength = -1;
+        private DateTime _lastLogWriteUtc = DateTime.MinValue;
+        private DispatcherTimer _logRefreshTimer;
+        private DispatcherTimer _logSearchTimer;
+
+        private sealed class GameLogRow
+        {
+            private static readonly Brush FatalAccent = CreateFrozenBrush(0xFF, 0x4D, 0x6A);
+            private static readonly Brush FatalRowBg = CreateFrozenBrush(0x2B, 0x12, 0x18);
+            private static readonly Brush FatalBadgeBg = CreateFrozenBrush(0xA4, 0x0E, 0x26);
+            private static readonly Brush FatalBadgeBorder = CreateFrozenBrush(0xF8, 0x51, 0x49);
+            private static readonly Brush FatalBadgeFg = Brushes.White;
+            private static readonly Brush FatalMsgFg = CreateFrozenBrush(0xFF, 0xD2, 0xCF);
+
+            private static readonly Brush ErrorAccent = CreateFrozenBrush(0xF8, 0x51, 0x49);
+            private static readonly Brush ErrorRowBg = CreateFrozenBrush(0x1E, 0x12, 0x15);
+            private static readonly Brush ErrorBadgeBg = CreateFrozenBrush(0x3D, 0x16, 0x1A);
+            private static readonly Brush ErrorBadgeBorder = CreateFrozenBrush(0xF8, 0x51, 0x49);
+            private static readonly Brush ErrorBadgeFg = CreateFrozenBrush(0xFF, 0x7B, 0x72);
+            private static readonly Brush ErrorMsgFg = CreateFrozenBrush(0xFF, 0xA1, 0x98);
+
+            private static readonly Brush WarnAccent = CreateFrozenBrush(0xD2, 0x99, 0x22);
+            private static readonly Brush WarnRowBg = CreateFrozenBrush(0x1D, 0x19, 0x0F);
+            private static readonly Brush WarnBadgeBg = CreateFrozenBrush(0x3A, 0x2D, 0x12);
+            private static readonly Brush WarnBadgeBorder = CreateFrozenBrush(0xD2, 0x99, 0x22);
+            private static readonly Brush WarnBadgeFg = CreateFrozenBrush(0xF0, 0xC6, 0x74);
+            private static readonly Brush WarnMsgFg = CreateFrozenBrush(0xE3, 0xB3, 0x41);
+
+            private static readonly Brush MsgAccent = CreateFrozenBrush(0x2E, 0xA0, 0x43);
+            private static readonly Brush MsgBadgeBg = CreateFrozenBrush(0x12, 0x2B, 0x1B);
+            private static readonly Brush MsgBadgeBorder = CreateFrozenBrush(0x2E, 0xA0, 0x43);
+            private static readonly Brush MsgBadgeFg = CreateFrozenBrush(0x56, 0xD3, 0x64);
+            private static readonly Brush MsgMsgFg = CreateFrozenBrush(0xE6, 0xED, 0xF3);
+
+            private static readonly Brush InfoBadgeBg = CreateFrozenBrush(0x13, 0x23, 0x3A);
+            private static readonly Brush InfoBadgeBorder = CreateFrozenBrush(0x38, 0x8B, 0xFD);
+            private static readonly Brush InfoBadgeFg = CreateFrozenBrush(0x79, 0xC0, 0xFF);
+            private static readonly Brush InfoMsgFg = CreateFrozenBrush(0xC9, 0xD1, 0xD9);
+
+            private static readonly Brush DebugBadgeBg = CreateFrozenBrush(0x21, 0x26, 0x2D);
+            private static readonly Brush DebugBadgeBorder = CreateFrozenBrush(0x48, 0x4F, 0x58);
+            private static readonly Brush DebugBadgeFg = CreateFrozenBrush(0x8B, 0x94, 0x9E);
+            private static readonly Brush DebugMsgFg = CreateFrozenBrush(0x8B, 0x94, 0x9E);
+
+            private static readonly Brush OtherBadgeBg = CreateFrozenBrush(0x16, 0x1B, 0x22);
+            private static readonly Brush OtherBadgeBorder = CreateFrozenBrush(0x30, 0x36, 0x3D);
+            private static readonly Brush OtherBadgeFg = CreateFrozenBrush(0x6E, 0x76, 0x81);
+            private static readonly Brush OtherMsgFg = CreateFrozenBrush(0x8B, 0x94, 0x9E);
+
+            private static readonly Brush SourceModBrush = CreateFrozenBrush(0x56, 0xD4, 0xEC);
+            private static readonly Brush SourceUnityBrush = CreateFrozenBrush(0xBC, 0x8C, 0xFF);
+            private static readonly Brush SourceBepInExBrush = CreateFrozenBrush(0x8B, 0x94, 0x9E);
+            private static readonly Brush SourceOtherBrush = CreateFrozenBrush(0x79, 0xC0, 0xFF);
+
+            public GameLogRow(GameLogEntry entry)
+            {
+                Entry = entry;
+                Message = entry.Message ?? string.Empty;
+                SourceDisplay = !entry.IsContinuation && !string.IsNullOrEmpty(entry.Source)
+                    ? $"[{entry.Source}] "
+                    : string.Empty;
+                BadgeVisibility = entry.IsContinuation ? Visibility.Collapsed : Visibility.Visible;
+                MessageFontWeight = entry.Level == GameLogLevel.Fatal && !entry.IsContinuation
+                    ? FontWeights.SemiBold
+                    : FontWeights.Normal;
+
+                switch (entry.Level)
+                {
+                    case GameLogLevel.Fatal:
+                        RowAccentBrush = FatalAccent;
+                        RowBackground = FatalRowBg;
+                        BadgeBackground = FatalBadgeBg;
+                        BadgeBorderBrush = FatalBadgeBorder;
+                        BadgeForeground = FatalBadgeFg;
+                        BadgeText = "FATAL";
+                        MessageBrush = FatalMsgFg;
+                        break;
+                    case GameLogLevel.Error:
+                        RowAccentBrush = ErrorAccent;
+                        RowBackground = ErrorRowBg;
+                        BadgeBackground = ErrorBadgeBg;
+                        BadgeBorderBrush = ErrorBadgeBorder;
+                        BadgeForeground = ErrorBadgeFg;
+                        BadgeText = "ERROR";
+                        MessageBrush = ErrorMsgFg;
+                        break;
+                    case GameLogLevel.Warning:
+                        RowAccentBrush = WarnAccent;
+                        RowBackground = WarnRowBg;
+                        BadgeBackground = WarnBadgeBg;
+                        BadgeBorderBrush = WarnBadgeBorder;
+                        BadgeForeground = WarnBadgeFg;
+                        BadgeText = "WARN";
+                        MessageBrush = WarnMsgFg;
+                        break;
+                    case GameLogLevel.Message:
+                        RowAccentBrush = MsgAccent;
+                        RowBackground = Brushes.Transparent;
+                        BadgeBackground = MsgBadgeBg;
+                        BadgeBorderBrush = MsgBadgeBorder;
+                        BadgeForeground = MsgBadgeFg;
+                        BadgeText = "MSG";
+                        MessageBrush = MsgMsgFg;
+                        break;
+                    case GameLogLevel.Info:
+                        RowAccentBrush = Brushes.Transparent;
+                        RowBackground = Brushes.Transparent;
+                        BadgeBackground = InfoBadgeBg;
+                        BadgeBorderBrush = InfoBadgeBorder;
+                        BadgeForeground = InfoBadgeFg;
+                        BadgeText = "INFO";
+                        MessageBrush = InfoMsgFg;
+                        break;
+                    case GameLogLevel.Debug:
+                        RowAccentBrush = Brushes.Transparent;
+                        RowBackground = Brushes.Transparent;
+                        BadgeBackground = DebugBadgeBg;
+                        BadgeBorderBrush = DebugBadgeBorder;
+                        BadgeForeground = DebugBadgeFg;
+                        BadgeText = "DEBUG";
+                        MessageBrush = DebugMsgFg;
+                        break;
+                    default:
+                        RowAccentBrush = Brushes.Transparent;
+                        RowBackground = Brushes.Transparent;
+                        BadgeBackground = OtherBadgeBg;
+                        BadgeBorderBrush = OtherBadgeBorder;
+                        BadgeForeground = OtherBadgeFg;
+                        BadgeText = "LOG";
+                        MessageBrush = OtherMsgFg;
+                        break;
+                }
+
+                string src = entry.Source ?? string.Empty;
+                if (GameLogService.IsModSource(src))
+                    SourceBrush = SourceModBrush;
+                else if (string.Equals(src, "Unity Log", StringComparison.OrdinalIgnoreCase))
+                    SourceBrush = SourceUnityBrush;
+                else if (src.StartsWith("BepInEx", StringComparison.OrdinalIgnoreCase))
+                    SourceBrush = SourceBepInExBrush;
+                else
+                    SourceBrush = SourceOtherBrush;
+            }
+
+            public GameLogEntry Entry { get; }
+            public string BadgeText { get; }
+            public string SourceDisplay { get; }
+            public string Message { get; }
+            public Visibility BadgeVisibility { get; }
+            public FontWeight MessageFontWeight { get; }
+            public Brush RowBackground { get; }
+            public Brush RowAccentBrush { get; }
+            public Brush BadgeBackground { get; }
+            public Brush BadgeBorderBrush { get; }
+            public Brush BadgeForeground { get; }
+            public Brush SourceBrush { get; }
+            public Brush MessageBrush { get; }
+
+            private static Brush CreateFrozenBrush(byte r, byte g, byte b)
+            {
+                var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+                brush.Freeze();
+                return brush;
+            }
+        }
+
         public MainWindow()
         {
             InitializeComponent();
+
+            _logRefreshTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(1500)
+            };
+            _logRefreshTimer.Tick += LogRefreshTimer_Tick;
+
+            _logSearchTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(120)
+            };
+            _logSearchTimer.Tick += LogSearchTimer_Tick;
+
             Loaded += MainWindow_Loaded;
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _logRefreshTimer?.Stop();
+            _logSearchTimer?.Stop();
+            base.OnClosed(e);
         }
 
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -74,15 +271,27 @@ namespace ThePlanetVRafter.Installer
             if (!_uiReady || e.Source != MainTabs)
                 return;
 
-            if (MainTabs.SelectedIndex == 1)
+            if (MainTabs.SelectedItem == ReleasesTab)
             {
+                _logRefreshTimer.Stop();
                 RefreshBackups();
                 if (!_releasesLoadedOnce)
                     _ = LoadReleasesAsync(forceRefresh: false);
             }
-            else if (MainTabs.SelectedIndex == 2)
+            else if (MainTabs.SelectedItem == DiagnosticsTab)
             {
+                _logRefreshTimer.Stop();
                 RefreshDiagnostics();
+            }
+            else if (MainTabs.SelectedItem == GameLogTab)
+            {
+                bool firstLoad = !_hasLoadedLogForCurrentPath;
+                _ = LoadGameLogAsync(forceReload: firstLoad, scrollToEndIfAtBottom: true, forceScrollToEnd: firstLoad);
+                UpdateLogRefreshTimer();
+            }
+            else
+            {
+                _logRefreshTimer.Stop();
             }
         }
 
@@ -98,7 +307,18 @@ namespace ThePlanetVRafter.Installer
                 _settings.Save();
             }
 
+            _hasLoadedLogForCurrentPath = false;
+            _lastLogPath = null;
+            _lastLogExists = false;
+            _lastLogLength = -1;
+            _lastLogWriteUtc = DateTime.MinValue;
+
             RefreshStatusAndCheckCompat();
+
+            if (MainTabs.SelectedItem == GameLogTab)
+            {
+                _ = LoadGameLogAsync(forceReload: true, scrollToEndIfAtBottom: true, forceScrollToEnd: true);
+            }
         }
 
         private void ShortcutCheckBox_Changed(object sender, RoutedEventArgs e)
@@ -1194,6 +1414,405 @@ namespace ThePlanetVRafter.Installer
             catch (Exception ex)
             {
                 MessageBox.Show(this, ex.Message, "Could Not Open Browser", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void UpdateLogRefreshTimer()
+        {
+            if (_uiReady && MainTabs.SelectedItem == GameLogTab && LogLiveCheckBox.IsChecked == true)
+                _logRefreshTimer.Start();
+            else
+                _logRefreshTimer.Stop();
+        }
+
+        private void LogRefreshTimer_Tick(object sender, EventArgs e)
+        {
+            if (MainTabs.SelectedItem != GameLogTab || LogLiveCheckBox.IsChecked != true)
+            {
+                _logRefreshTimer.Stop();
+                return;
+            }
+
+            _ = LoadGameLogAsync(forceReload: false, scrollToEndIfAtBottom: true, forceScrollToEnd: false);
+        }
+
+        private void LogSearchTimer_Tick(object sender, EventArgs e)
+        {
+            _logSearchTimer.Stop();
+            ApplyLogFilters(scrollToBottom: false);
+        }
+
+        private void LogLiveCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_uiReady)
+                return;
+
+            UpdateLogRefreshTimer();
+            if (LogLiveCheckBox.IsChecked == true && MainTabs.SelectedItem == GameLogTab)
+            {
+                _ = LoadGameLogAsync(forceReload: false, scrollToEndIfAtBottom: true, forceScrollToEnd: false);
+            }
+        }
+
+        private void LogFilter_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_uiReady)
+                return;
+
+            ApplyLogFilters(scrollToBottom: false);
+        }
+
+        private void LogSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!_uiReady)
+                return;
+
+            bool hasText = !string.IsNullOrEmpty(LogSearchBox.Text);
+            LogSearchPlaceholder.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
+            ClearLogSearchButton.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
+
+            _logSearchTimer.Stop();
+            _logSearchTimer.Start();
+        }
+
+        private void ClearLogSearchButton_Click(object sender, RoutedEventArgs e)
+        {
+            LogSearchBox.Clear();
+            LogSearchBox.Focus();
+        }
+
+        private void LogWrapCheckBox_Changed(object sender, RoutedEventArgs e)
+        {
+            if (!_uiReady)
+                return;
+
+            bool wrap = LogWrapCheckBox.IsChecked == true;
+            GameLogListBox.Tag = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            ScrollViewer.SetHorizontalScrollBarVisibility(
+                GameLogListBox,
+                wrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+        }
+
+        private void RefreshLogButton_Click(object sender, RoutedEventArgs e)
+        {
+            _ = LoadGameLogAsync(forceReload: true, scrollToEndIfAtBottom: true, forceScrollToEnd: false);
+        }
+
+        private void OpenLogFileButton_Click(object sender, RoutedEventArgs e)
+        {
+            string msg = GameLogService.OpenLogFile(GamePathBox.Text.Trim());
+            LogFooterText.Text = msg;
+        }
+
+        private void LogBottomButton_Click(object sender, RoutedEventArgs e)
+        {
+            ScrollLogToBottom();
+        }
+
+        private async Task LoadGameLogAsync(bool forceReload, bool scrollToEndIfAtBottom, bool forceScrollToEnd)
+        {
+            if (_isLoadingLog && !forceReload)
+                return;
+
+            string gameDir = GamePathBox.Text.Trim();
+            GameLogService.TryGetFileStamp(gameDir, out string stampPath, out bool stampExists, out long stampLength, out DateTime stampWriteUtc);
+
+            if (!forceReload &&
+                _hasLoadedLogForCurrentPath &&
+                string.Equals(stampPath, _lastLogPath, StringComparison.OrdinalIgnoreCase) &&
+                stampExists == _lastLogExists &&
+                stampLength == _lastLogLength &&
+                stampWriteUtc == _lastLogWriteUtc)
+            {
+                return;
+            }
+
+            bool wasNearBottom = forceScrollToEnd || IsLogScrolledNearBottom();
+            int seq = ++_logLoadSeq;
+            _isLoadingLog = true;
+
+            try
+            {
+                (GameLogSnapshot snap, List<GameLogRow> rows) result = await Task.Run(() =>
+                {
+                    GameLogSnapshot loaded = GameLogService.LoadLog(gameDir);
+                    var builtRows = new List<GameLogRow>(loaded.Entries.Count);
+                    foreach (GameLogEntry entry in loaded.Entries)
+                    {
+                        builtRows.Add(new GameLogRow(entry));
+                    }
+                    return (loaded, builtRows);
+                });
+
+                if (seq != _logLoadSeq)
+                    return;
+
+                GameLogSnapshot snap = result.snap;
+                _currentLogSnapshot = snap;
+                _allLogRows = result.rows;
+                _hasLoadedLogForCurrentPath = true;
+                _lastLogPath = snap.LogFilePath ?? stampPath;
+                _lastLogExists = snap.FileExists;
+                _lastLogLength = snap.FileExists ? snap.FileSizeBytes : 0;
+                _lastLogWriteUtc = snap.FileExists ? snap.LastWriteTimeUtc : DateTime.MinValue;
+
+                UpdateLogMetaAndCounts(snap);
+                ApplyLogFilters(scrollToBottom: scrollToEndIfAtBottom && wasNearBottom);
+            }
+            catch (Exception ex)
+            {
+                if (seq == _logLoadSeq)
+                {
+                    LogMetaText.Text = "Failed to load log: " + ex.Message;
+                    LogEmptyText.Text = "Could not read LogOutput.log.\n" + ex.Message;
+                    LogEmptyText.Visibility = Visibility.Visible;
+                }
+            }
+            finally
+            {
+                if (seq == _logLoadSeq)
+                    _isLoadingLog = false;
+            }
+        }
+
+        private void UpdateLogMetaAndCounts(GameLogSnapshot snap)
+        {
+            if (!snap.GameFolderValid)
+            {
+                LogMetaText.Text = "Select a valid Planet Crafter folder on Install & Play.";
+            }
+            else if (!snap.FileExists)
+            {
+                LogMetaText.Text = snap.BepInExFolderExists
+                    ? @"BepInEx\LogOutput.log not created yet."
+                    : "BepInEx folder not found in game directory.";
+            }
+            else if (!string.IsNullOrEmpty(snap.ReadError))
+            {
+                LogMetaText.Text = "Read error: " + snap.ReadError;
+            }
+            else
+            {
+                string size = GameLogService.FormatFileSize(snap.FileSizeBytes);
+                string updated = snap.LastWriteTimeUtc != DateTime.MinValue
+                    ? snap.LastWriteTimeUtc.ToLocalTime().ToString("HH:mm:ss")
+                    : "unknown";
+                string truncated = snap.WasTruncated
+                    ? $"  •  Showing last {snap.MaxReadBytes / (1024 * 1024)} MB"
+                    : string.Empty;
+                LogMetaText.Text = $"LogOutput.log  •  {size}  •  Updated {updated}{truncated}";
+            }
+
+            FilterErrorToggle.Content = $"Errors ({snap.FatalCount + snap.ErrorCount})";
+            FilterWarnToggle.Content = $"Warn ({snap.WarningCount})";
+            FilterMsgToggle.Content = $"Msg ({snap.MessageCount})";
+            FilterInfoToggle.Content = $"Info ({snap.InfoCount})";
+            FilterDebugToggle.Content = $"Debug ({snap.DebugCount})";
+        }
+
+        private void ApplyLogFilters(bool scrollToBottom)
+        {
+            bool showError = FilterErrorToggle.IsChecked == true;
+            bool showWarn = FilterWarnToggle.IsChecked == true;
+            bool showMsg = FilterMsgToggle.IsChecked == true;
+            bool showInfo = FilterInfoToggle.IsChecked == true;
+            bool showDebug = FilterDebugToggle.IsChecked == true;
+            bool modOnly = LogModOnlyCheckBox.IsChecked == true;
+            string search = LogSearchBox.Text.Trim();
+            bool hasSearch = search.Length > 0;
+
+            var filtered = new List<GameLogRow>(_allLogRows.Count);
+            foreach (GameLogRow row in _allLogRows)
+            {
+                GameLogEntry entry = row.Entry;
+                bool levelMatch;
+                switch (entry.Level)
+                {
+                    case GameLogLevel.Fatal:
+                    case GameLogLevel.Error:
+                        levelMatch = showError;
+                        break;
+                    case GameLogLevel.Warning:
+                        levelMatch = showWarn;
+                        break;
+                    case GameLogLevel.Message:
+                        levelMatch = showMsg;
+                        break;
+                    case GameLogLevel.Info:
+                        levelMatch = showInfo;
+                        break;
+                    case GameLogLevel.Debug:
+                        levelMatch = showDebug;
+                        break;
+                    default:
+                        levelMatch = showInfo;
+                        break;
+                }
+
+                if (!levelMatch)
+                    continue;
+
+                if (modOnly && !GameLogService.IsModSource(entry.Source))
+                    continue;
+
+                if (hasSearch)
+                {
+                    string raw = entry.RawText ?? string.Empty;
+                    if (raw.IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0)
+                        continue;
+                }
+
+                filtered.Add(row);
+            }
+
+            _visibleLogRows = filtered;
+            GameLogListBox.ItemsSource = _visibleLogRows;
+
+            if (_visibleLogRows.Count == 0)
+            {
+                if (_currentLogSnapshot == null || !_currentLogSnapshot.GameFolderValid)
+                    LogEmptyText.Text = "Select a valid Planet Crafter folder on the Install & Play tab to view the game log.";
+                else if (!string.IsNullOrEmpty(_currentLogSnapshot.ReadError))
+                    LogEmptyText.Text = "Could not read LogOutput.log:\n" + _currentLogSnapshot.ReadError;
+                else if (!_currentLogSnapshot.BepInExFolderExists)
+                    LogEmptyText.Text = "BepInEx is not installed in this game folder yet.";
+                else if (!_currentLogSnapshot.FileExists)
+                    LogEmptyText.Text = "BepInEx\\LogOutput.log has not been generated yet.\nLaunch the game once to create it.";
+                else if (_allLogRows.Count == 0)
+                    LogEmptyText.Text = "LogOutput.log is currently empty.";
+                else
+                    LogEmptyText.Text = "No log entries match the current filters or search query.";
+
+                LogEmptyText.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                LogEmptyText.Visibility = Visibility.Collapsed;
+            }
+
+            LogFooterText.Text = $"Showing {_visibleLogRows.Count} of {_allLogRows.Count} entries";
+
+            if (scrollToBottom && _visibleLogRows.Count > 0)
+            {
+                ScrollLogToBottom();
+            }
+        }
+
+        private bool IsLogScrolledNearBottom()
+        {
+            ScrollViewer sv = FindVisualChild<ScrollViewer>(GameLogListBox);
+            if (sv == null || sv.ScrollableHeight <= 1)
+                return true;
+
+            return (sv.ScrollableHeight - sv.VerticalOffset) <= 32;
+        }
+
+        private void ScrollLogToBottom()
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+            {
+                if (GameLogListBox.Items.Count == 0)
+                    return;
+
+                ScrollViewer sv = FindVisualChild<ScrollViewer>(GameLogListBox);
+                if (sv != null)
+                    sv.ScrollToEnd();
+                else
+                    GameLogListBox.ScrollIntoView(GameLogListBox.Items[GameLogListBox.Items.Count - 1]);
+            }));
+        }
+
+        private static T FindVisualChild<T>(DependencyObject parent) where T : DependencyObject
+        {
+            if (parent == null)
+                return null;
+
+            int count = VisualTreeHelper.GetChildrenCount(parent);
+            for (int i = 0; i < count; i++)
+            {
+                DependencyObject child = VisualTreeHelper.GetChild(parent, i);
+                if (child is T typed)
+                    return typed;
+
+                T nested = FindVisualChild<T>(child);
+                if (nested != null)
+                    return nested;
+            }
+
+            return null;
+        }
+
+        private void GameLogListBox_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.C &&
+                (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control &&
+                GameLogListBox.SelectedItems.Count > 0)
+            {
+                CopyLogRows(GetOrderedSelectedLogRows(), "selected");
+                e.Handled = true;
+            }
+        }
+
+        private void CopyLogButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (GameLogListBox.SelectedItems.Count > 0)
+                CopyLogRows(GetOrderedSelectedLogRows(), "selected");
+            else
+                CopyLogRows(_visibleLogRows, "visible");
+        }
+
+        private void CopySelectedLogMenu_Click(object sender, RoutedEventArgs e)
+        {
+            CopyLogRows(GetOrderedSelectedLogRows(), "selected");
+        }
+
+        private void CopyVisibleLogMenu_Click(object sender, RoutedEventArgs e)
+        {
+            CopyLogRows(_visibleLogRows, "visible");
+        }
+
+        private void CopyErrorsLogMenu_Click(object sender, RoutedEventArgs e)
+        {
+            List<GameLogRow> issues = _allLogRows
+                .Where(r => r.Entry.Level == GameLogLevel.Fatal ||
+                            r.Entry.Level == GameLogLevel.Error ||
+                            r.Entry.Level == GameLogLevel.Warning)
+                .ToList();
+            CopyLogRows(issues, "error/warning");
+        }
+
+        private List<GameLogRow> GetOrderedSelectedLogRows()
+        {
+            return GameLogListBox.SelectedItems
+                .OfType<GameLogRow>()
+                .OrderBy(r => r.Entry.StartLineNumber)
+                .ToList();
+        }
+
+        private void CopyLogRows(IReadOnlyList<GameLogRow> rows, string label)
+        {
+            if (rows == null || rows.Count == 0)
+            {
+                LogFooterText.Text = $"No {label} log entries to copy.";
+                return;
+            }
+
+            var sb = new StringBuilder();
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (i > 0)
+                    sb.AppendLine();
+                sb.Append(rows[i].Entry.RawText ?? string.Empty);
+            }
+
+            try
+            {
+                Clipboard.SetText(sb.ToString());
+                LogFooterText.Text = $"Copied {rows.Count} {label} {(rows.Count == 1 ? "entry" : "entries")} to clipboard.";
+            }
+            catch (Exception ex)
+            {
+                LogFooterText.Text = "Could not copy to clipboard: " + ex.Message;
             }
         }
 
